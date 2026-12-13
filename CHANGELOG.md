@@ -12,7 +12,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
 Phase F0 (foundation): scenario A runs in lockstep with a do-nothing agent,
 inside a published container image, and the same seed gives the same KPMs
 (gate G0). A 60 s episode takes about 6 minutes in the container on a 6-core
-desktop (5.9–6.4 wall seconds per simulated second). Structural decisions and
+desktop (5.9–6.4 wall seconds per simulated second). The same seed gives the
+same KPM hash on two machines with different builds; reference hashes are in
+`docs/explanation/performance.md`. Structural decisions and
 scenario A are accepted provisionally until reviewed with the advisor.
 
 ### Added

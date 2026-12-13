@@ -76,6 +76,11 @@ Compare `kpm_sha256` for seed 1 in both `summary.csv` files: they are equal.
 Change the seed and they differ. This is gate G0, also automated in
 `tests/regression/test_determinism.py`.
 
+Your hashes should also match ours: seed 1 starts with `b1c7e667` and seed 2
+with `b4dfce29`, on the machines and builds we tried. The
+[reference table](../explanation/performance.md#reference-kpm-hashes) has the
+full values.
+
 ## Next
 
 - Change `scenario.params.ues` or `sim_time_s` and rerun.

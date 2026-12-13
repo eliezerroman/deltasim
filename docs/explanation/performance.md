@@ -9,7 +9,9 @@ time of a 60 s episode of scenario A, measured **in the container**
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-13 | desktop, AMD Ryzen 5 5500 (6 cores, 12 threads), 15 GB, Ubuntu 22.04, DeltaSim image via `docker compose` | release | **scenario A, 60 s, lockstep, T = 100 ms, seeds 1, 2, 3 (G0)** | **383.7, 372.8, 354.5 s** (mean 370.4 s) | **6.41, 6.22, 5.92** (mean 6.18) |
 | 2026-12-13 | same | release | scenario A, 10 s, lockstep, seeds 1, 2 (Quick start) | 60.3, 61.0 s | 6.09, 6.16 |
-| 2026-12-13 | cloud VM, 4 vCPU Xeon 2.1 GHz | default (debug) | scenario A, 6 UEs, 2 s, lockstep, T = 100 ms | 16.1–20.0 s | 8.5–10.5 |
+| 2026-12-13 | cloud VM, 4 vCPU Xeon 2.1 GHz, native (no Docker) | default (debug) | scenario A, 60 s, lockstep, T = 100 ms, seed 1 | 501.5 s | 8.37 |
+| 2026-12-13 | same | default (debug) | scenario A, 10 s, lockstep, seeds 1, 2 | 81.5, 82.1 s | 8.23, 8.29 |
+| 2026-12-13 | same | default (debug) | scenario A, 6 UEs, 2 s, lockstep, T = 100 ms | 16.1–20.0 s | 8.5–10.5 |
 | 2026-12-13 | same | default (debug) | scenario A, 2 s, offline (no Python) | 15.8–18.0 s | – |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | optimized (`-march=native`, since replaced) | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.4 s | 7.1 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | release | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.0 s | 6.7 |
@@ -32,7 +34,25 @@ What follows from the 60 s row:
 - The whole three-seed command took 18 min 31.8 s by `time`, 0.7 s more than
   the sum of the three episodes.
 
-Other measured facts:
+## Reference KPM hashes
+
+The same seed gives the same `kpm_sha256` on different machines and builds:
+the desktop above (container, release build) and the cloud VM (native,
+debug build) agree. Scenario A with its default parameters, T = 100 ms,
+upstream commits from `ns3/upstream.lock`:
+
+| Episode | Seed | `kpm_sha256` | Checked on |
+| --- | --- | --- | --- |
+| 10 s | 1 | `b1c7e6677d4ba2dd17c8d2e8c5477441dd9d433db7aae27986b730a6f22481b0` | both (desktop: first 8 characters) |
+| 10 s | 2 | `b4dfce299f35d99e0093119631c23d534de1f8f1de29fc3bfaa0c02f35423aac` | both (desktop: first 8 characters) |
+| 60 s | 1 | `b0c8e6404a6d7d7ac6090b75956869e01e8464a70dcc75f28aad46f9ee3303d0` | both |
+| 60 s | 2 | `63408daf52b044b0cf3a1007fabf5232deb13f699295bbc789f7dc295aba2bd9` | desktop |
+| 60 s | 3 | `7f58d5afdc417a832caa2f431bffb1e5bcbd3717189f0d7a7058849535c88331` | desktop |
+
+A different hash for the same episode means a different ns-3 or scenario
+code: check `ns3_tree` in `manifest.json` and run `deltasim doctor`.
+
+## Other measured facts
 
 - Seed 1, 1 s of scenario A gave the same `kpm_sha256` (`29d825f2…`) with the
   `optimized` (`-march=native`) and the `release` builds.

@@ -10,8 +10,8 @@ not fit DeltaSim. Everything here was read in nsoran 0.0.2
   ``./ns3 build`` (and ``./ns3 configure --enable-examples`` unless
   ``skip_configuration``). The image builds ns-3 once, so we override it.
 * ``optimized=True`` looks for libraries in ``build/optimized``. The image
-  builds the optimized profile into the default ``build/`` directory, so we
-  pass ``optimized=False``. TO CONFIRM in task F0-05.
+  builds the release profile into the default ``build/`` directory, so we
+  pass ``optimized=False``. Checked in the container image (December 2026).
 * ``scenario_configuration`` values must be non-empty lists (it keeps
   ``v[0]`` and drops falsy lists), and each becomes ``--name=value``.
 * ``reset(seed=...)`` does not reach ns-3; the seed goes as ``RngRun``.

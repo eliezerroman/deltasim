@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Base image: Ubuntu 22.04 (GCC 11) + e2sim + ns-O-RAN + oran-interface, built
-# once at the commits in ns3/upstream.lock (optimized profile, no examples, no
+# once at the commits in ns3/upstream.lock (release profile, no examples, no
 # tests). Slow (~20-40 min) but rebuilt only when the lock file changes.
 # Published as ghcr.io/eliezerroman/deltasim-ns3:<tag> by .github/workflows/ns3-image.yml.
 #
@@ -32,5 +32,7 @@ RUN cd /opt/src/e2sim/e2sim && mkdir -p build && cd build \
 COPY ns3/scripts/build-ns3.sh /usr/local/bin/build-ns3.sh
 RUN --mount=type=cache,target=/root/.ccache \
     CC=gcc-11 CXX=g++-11 build-ns3.sh /opt/ns-3
+# The image must run on any x86-64 CPU: refuse a build tuned to this machine.
+RUN grep -q '^NS3_NATIVE_OPTIMIZATIONS:BOOL=OFF' /opt/ns-3/cmake-cache/CMakeCache.txt
 
 ENV DELTASIM_NS3_PATH=/opt/ns-3

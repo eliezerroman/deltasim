@@ -32,6 +32,18 @@ docker compose -f docker/compose.yaml run --rm deltasim pytest -m ns3
 4. Update `CHANGELOG.md` under *Unreleased* and the docs the change touches.
 5. Commit messages in English, imperative mood ("Add replay backend").
 
+## Release (maintainer)
+1. In a branch: set `version` in `pyproject.toml` and in `CITATION.cff`
+   (with `date-released`), run `uv lock`, and turn *Unreleased* in
+   `CHANGELOG.md` into a section for the new version.
+2. Merge with a merge commit; wait until "Container images" is green on `main`.
+3. Publish a GitHub release with a new tag `vX.Y.Z` on `main`. The tag
+   publishes the image `ghcr.io/eliezerroman/deltasim:X.Y.Z` and runs the
+   ns-3 tests; Zenodo mints the release's DOI.
+4. In a new branch: put the DOI in `CITATION.cff`, `README.md` and the
+   changelog, and set `pyproject.toml` to the next `.dev0` version.
+   `CITATION.cff` keeps describing the latest release until the next one.
+
 ## Style
 - Python: ruff (lint + format) and mypy, configured in `pyproject.toml`.
 - C++ (`ns3/`): ns-3's `.clang-format` and naming conventions.

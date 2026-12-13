@@ -9,6 +9,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [0.1.0] - 2026-12-13
 
+DOI: [10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044).
+
 Phase F0 (foundation): scenario A runs in lockstep with a do-nothing agent,
 inside a published container image, and the same seed gives the same KPMs
 (gate G0). A 60 s episode takes about 6 minutes in the container on a 6-core

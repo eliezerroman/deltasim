@@ -1,9 +1,7 @@
 # DeltaSim
 
 [![CI](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml/badge.svg)](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml)
-<!-- The DOI badge appears with the first Zenodo release:
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
--->
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25169044.svg)](https://doi.org/10.5281/zenodo.25169044)
 
 DeltaSim lets you test decision-making agents (heuristics, RL policies, LLMs)
 on a simulated O-RAN network with edge computing, before you move to a real
@@ -106,7 +104,10 @@ byte for byte, in the same container image; `tests/regression/` checks this.
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). A DOI is minted on Zenodo for every release.
+Cite the release you used. Version 0.1.0 is
+[doi:10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044); every release gets its own DOI on
+Zenodo. [CITATION.cff](CITATION.cff) holds the full entry, which GitHub's
+"Cite this repository" button turns into APA or BibTeX.
 
 ## Contributing
 

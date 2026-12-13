@@ -14,6 +14,11 @@ cut list below. Dates are 2026–2027.
 | F4 Scenario C, pilot | 25 Apr – 22 May | negotiation protocol, scenario C, `deltasim sweep`, `deltasim collect`, pilot campaign, power analysis | G4: every hypothesis has an effect estimate with a confidence interval; seeds for the final campaign computed | a sweep starts with one command and resumes after a crash |
 | F5 Campaign, release | 23 May – 19 Jun | final campaign, figures from logs, v1.0.0 with DOI | G5: every dissertation figure regenerates with one command from published logs | someone outside regenerates one figure from the published logs |
 
+Status on 2026-12-13: F0 done and released as v0.1.0. Gate G0 passed; the
+structural decisions ([ADR-0001](docs/adr/0001-structural-decisions.md)) and
+scenario A are accepted provisionally until reviewed with the advisor; the
+usability check of F0 is still to be run.
+
 ## Cut list (first to go first)
 
 1. Demonstration with the real RIC and handover.

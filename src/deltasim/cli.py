@@ -2,7 +2,7 @@
 """The ``deltasim`` command.
 
 deltasim validate configs/experiments/f0-noop.yaml
-deltasim run configs/experiments/f0-noop.yaml --set seeds=[1]
+deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
 deltasim plugins
 deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001/ns3
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
             action="append",
             default=[],
             metavar="KEY=VALUE",
-            help="override a field, e.g. seeds=[1,2]",
+            help="override a field, e.g. 'seeds=[1,2]' (quote brackets in the shell)",
         )
         p.add_argument("--configs-dir", type=Path, default=None)
         if name == "run":
@@ -72,10 +72,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"configuration error in {exc}", file=sys.stderr)
             return 2
         if args.command == "validate":
-            print(
-                f"{args.config}: ok ({len(resolved.seeds)} seed(s), "
-                f"{resolved.sim_time_ms // resolved.control_period_ms} steps per episode)"
-            )
+            # ns-3 stops at simTime, so the last period is never delivered.
+            steps = resolved.sim_time_ms // resolved.control_period_ms - 1
+            print(f"{args.config}: ok ({len(resolved.seeds)} seed(s), {steps} control steps each)")
             return 0
         from deltasim.runner import run_experiment
 

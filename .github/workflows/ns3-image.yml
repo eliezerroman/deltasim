@@ -1,57 +1,83 @@
 # Builds the two container images and publishes them on GHCR:
-#   deltasim-ns3  the slow ns-3 base (~20-40 min), rebuilt only when asked
+#   deltasim-ns3  the slow ns-3 base (~10 min), tagged with a hash of the files
+#                 it is built from; rebuilt only when that hash has no image yet
+#                 (or when asked), so a change of pinned versions rebuilds it
 #   deltasim      what the Quick start pulls; published only after a 1 s
 #                 episode has run inside it, the way a user runs it
-# Manual for now (tasks F0-03 and F0-06). Once the first images are checked,
-# uncomment the push trigger so that a change of pinned versions rebuilds the base.
+# Tags of the DeltaSim image: sha-<commit> always, latest from main, <version>
+# from a tag v<version> (v0.1.0 -> 0.1.0).
 name: Container images
 on:
   workflow_dispatch:
     inputs:
       rebuild_base:
-        description: "Rebuild the ns-3 base image first (needed the first time and when ns3/upstream.lock changes)"
+        description: "Rebuild the ns-3 base image even if one exists for these inputs"
         type: boolean
         default: false
-  # push:
-  #   branches: [main]
-  #   paths: ["ns3/upstream.lock", "ns3/scripts/fetch-ns3.sh", "ns3/scripts/build-ns3.sh", "docker/ns3.Dockerfile"]
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md", "CITATION.cff", "studies/**", "tests/**"]
 permissions:
   contents: read
   packages: write
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false   # never stop a base build half way; queue instead
 env:
   BASE: ghcr.io/${{ github.repository_owner }}/deltasim-ns3
   IMAGE: ghcr.io/${{ github.repository_owner }}/deltasim
 jobs:
   base:
-    if: ${{ github.event_name == 'push' || inputs.rebuild_base }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    outputs:
+      image: ${{ steps.key.outputs.image }}
     steps:
-      - name: Free disk space (the ns-3 build tree takes several GB)
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
       - uses: actions/checkout@v7.0.1
-      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Base image for these ns-3 inputs
+        id: key
+        # Keep this file list in sync with ns3.yml and with the COPY lines of docker/ns3.Dockerfile.
+        run: |
+          echo "image=$BASE:${{ hashFiles('ns3/upstream.lock', 'ns3/scripts/fetch-ns3.sh', 'ns3/scripts/build-ns3.sh', 'docker/ns3.Dockerfile') }}" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Is it already published?
+        id: need
+        env:
+          REBUILD: ${{ inputs.rebuild_base }}
+          KEY: ${{ steps.key.outputs.image }}
+        run: |
+          if [ "$REBUILD" != true ] && docker buildx imagetools inspect "$KEY" > /dev/null 2>&1; then
+            echo "Reusing $KEY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Building $KEY"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Free disk space (the ns-3 build tree takes several GB)
+        if: steps.need.outputs.build == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v4.4.1
+        if: steps.need.outputs.build == 'true'
       - name: Build and push the ns-3 base image
+        if: steps.need.outputs.build == 'true'
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: docker/ns3.Dockerfile
           push: true
           tags: |
-            ${{ env.BASE }}:latest
-            ${{ env.BASE }}:${{ hashFiles('ns3/upstream.lock') }}
-      - run: df -h /
+            ${{ steps.key.outputs.image }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.BASE) || '' }}
 
   deltasim:
     needs: base
-    if: ${{ !cancelled() && needs.base.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -70,7 +96,7 @@ jobs:
           load: true
           tags: deltasim:test
           build-args: |
-            NS3_IMAGE=${{ env.BASE }}:latest
+            NS3_IMAGE=${{ needs.base.outputs.image }}
             GIT_COMMIT=${{ github.sha }}
             IMAGE_REF=${{ env.IMAGE }}:sha-${{ github.sha }}
           cache-from: type=gha,scope=deltasim
@@ -83,20 +109,28 @@ jobs:
             -v "$PWD/configs:/work/configs" -v "$PWD/runs:/work/runs" \
             -v "$PWD/ns3/upstream.lock:/work/ns3/upstream.lock:ro" -w /work \
             deltasim:test deltasim run configs/experiments/f0-noop.yaml \
-              --set seeds=[1] --set scenario.params.sim_time_s=1
+              --set 'seeds=[1]' --set scenario.params.sim_time_s=1
           cat runs/f0-noop/*/summary.csv
           python3 -c "import json,glob; m=json.load(open(glob.glob('runs/f0-noop/*/manifest.json')[0])); print(json.dumps(m['ns3_tree']))"
+      - name: Tags to publish
+        id: tags
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:sha-$GITHUB_SHA"
+            if [ "$GITHUB_REF" = refs/heads/main ]; then echo "$IMAGE:latest"; fi
+            if [ "$GITHUB_REF_TYPE" = tag ]; then echo "$IMAGE:${GITHUB_REF_NAME#v}"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       - name: Publish the DeltaSim image
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: docker/Dockerfile
           push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ steps.tags.outputs.tags }}
           build-args: |
-            NS3_IMAGE=${{ env.BASE }}:latest
+            NS3_IMAGE=${{ needs.base.outputs.image }}
             GIT_COMMIT=${{ github.sha }}
             IMAGE_REF=${{ env.IMAGE }}:sha-${{ github.sha }}
           cache-from: type=gha,scope=deltasim

@@ -21,7 +21,9 @@ docker compose -f docker/compose.yaml run --rm deltasim \
     deltasim validate configs/experiments/f0-noop.yaml
 ```
 
-Expected: `configs/experiments/f0-noop.yaml: ok (2 seed(s), 100 steps per episode)`.
+Expected: `configs/experiments/f0-noop.yaml: ok (2 seed(s), 99 control steps each)`.
+Ten simulated seconds at one step every 100 ms are 100 periods; ns-3 stops at
+the end of the last one before reporting it, so the agent acts 99 times.
 Now break it on purpose, with a typo:
 
 ```bash
@@ -34,8 +36,9 @@ DeltaSim stops before starting ns-3 and says
 
 ## 3. Run it
 
-Two seeds of 10 simulated seconds each. With the image's release build this takes a
-few minutes; see [performance](../explanation/performance.md).
+Two seeds of 10 simulated seconds each: about one minute per seed on a 6-core
+desktop (6 wall seconds per simulated second); see
+[performance](../explanation/performance.md).
 
 ```bash
 docker compose -f docker/compose.yaml run --rm deltasim \
@@ -66,12 +69,17 @@ second costs on your machine.
 
 ```bash
 docker compose -f docker/compose.yaml run --rm deltasim \
-    deltasim run configs/experiments/f0-noop.yaml --set seeds=[1]
+    deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
 ```
 
 Compare `kpm_sha256` for seed 1 in both `summary.csv` files: they are equal.
 Change the seed and they differ. This is gate G0, also automated in
 `tests/regression/test_determinism.py`.
+
+Your hashes should also match ours: seed 1 starts with `b1c7e667` and seed 2
+with `b4dfce29`, on the machines and builds we tried. The
+[reference table](../explanation/performance.md#reference-kpm-hashes) has the
+full values.
 
 ## Next
 

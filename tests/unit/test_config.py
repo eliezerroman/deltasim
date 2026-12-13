@@ -42,7 +42,10 @@ def test_override_from_command_line(f0_config: Path) -> None:
         ("scenario.params.uess=3", "did you mean 'ues'"),
         ("scenario.params.ues=0", "below the minimum"),
         ("scenario.params.ues=two", "expected int"),
-        ("scenario.params.sim_time_s=0.35", "multiple of episode.control_period_ms"),
+        (
+            "scenario.params.sim_time_s=0.35",
+            "is 0.35 s, not a multiple of episode.control_period_ms (100 ms); use 0.3 or 0.4",
+        ),
         ("scenario.ref=scenario-z", "file not found"),
     ],
 )

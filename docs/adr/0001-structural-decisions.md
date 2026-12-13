@@ -1,6 +1,9 @@
 # ADR-0001: Structural decisions for DeltaSim
 
-- Status: proposed (to be accepted with the advisor)
+- Status: accepted provisionally on 2026-12-13, so that F1 can start; to be
+  confirmed with the advisor together with scenario A
+  (`configs/scenarios/scenario-a.yaml`). Any change agreed then goes into a
+  new ADR that amends or supersedes this one.
 - Date: 2026-12-13
 - Deciders: Eliezer, advisor
 

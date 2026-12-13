@@ -10,7 +10,7 @@ readme = "README.md"
 license = "GPL-2.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-authors = [{ name = "DeltaSim contributors" }]  # TODO(F0-01): your name, as in CITATION.cff
+authors = [{ name = "Eliezer Roman" }]
 keywords = ["O-RAN", "ns-3", "edge computing", "agents", "LLM", "simulation"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
@@ -35,8 +35,8 @@ ns3 = ["nsoran==0.0.2"]
 deltasim = "deltasim.cli:main"
 
 [project.urls]
-Source = "https://github.com/OWNER/deltasim"  # TODO(F0-01): your GitHub user
-Issues = "https://github.com/OWNER/deltasim/issues"
+Source = "https://github.com/eliezerroman/deltasim"
+Issues = "https://github.com/eliezerroman/deltasim/issues"
 
 [dependency-groups]
 dev = [

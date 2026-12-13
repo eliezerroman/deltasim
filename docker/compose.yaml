@@ -1,7 +1,7 @@
 # docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f0-noop.yaml
 services:
   deltasim:
-    image: ${DELTASIM_IMAGE:-ghcr.io/OWNER/deltasim:latest}
+    image: ${DELTASIM_IMAGE:-ghcr.io/eliezerroman/deltasim:latest}
     build:
       context: ..
       dockerfile: docker/Dockerfile

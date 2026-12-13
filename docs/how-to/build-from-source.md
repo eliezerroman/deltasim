@@ -20,7 +20,7 @@ prints the command that fixes whatever is missing.
 ## Get DeltaSim
 
 ```bash
-git clone https://github.com/OWNER/deltasim.git
+git clone https://github.com/eliezerroman/deltasim.git
 cd deltasim
 uv sync --all-extras     # Python 3.11 and every dependency, as pinned in uv.lock
 uv run pytest            # unit tests, a few seconds, no ns-3 needed

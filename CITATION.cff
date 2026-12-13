@@ -1,15 +1,15 @@
-# TODO(F0-01): fill in your surname and ORCID; add your advisor if you both agree.
+# TODO: add your ORCID; add your advisor if you both agree.
 cff-version: 1.2.0
 message: "If you use DeltaSim in your research, please cite it as below."
 title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
 type: software
 version: 0.1.0.dev0
 license: GPL-2.0-or-later
-repository-code: "https://github.com/OWNER/deltasim"
+repository-code: "https://github.com/eliezerroman/deltasim"
 keywords: [O-RAN, ns-3, edge computing, multi-agent systems, LLM agents, simulation]
 authors:
   - given-names: Eliezer
-    family-names: SURNAME
+    family-names: Roman
     affiliation: "Universidade Estadual de Campinas (UNICAMP)"
     # orcid: "https://orcid.org/0000-0000-0000-0000"
 references:

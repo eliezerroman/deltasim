@@ -6,7 +6,7 @@
 #
 #   docker build -f docker/Dockerfile -t deltasim:local --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
 #   docker build -f docker/Dockerfile --build-arg NS3_IMAGE=deltasim-ns3:local .
-ARG NS3_IMAGE=ghcr.io/OWNER/deltasim-ns3:latest
+ARG NS3_IMAGE=ghcr.io/eliezerroman/deltasim-ns3:latest
 FROM ${NS3_IMAGE}
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv

@@ -4,7 +4,7 @@
 # Base image: Ubuntu 22.04 (GCC 11) + e2sim + ns-O-RAN + oran-interface, built
 # once at the commits in ns3/upstream.lock (optimized profile, no examples, no
 # tests). Slow (~20-40 min) but rebuilt only when the lock file changes.
-# Published as ghcr.io/OWNER/deltasim-ns3:<tag> by .github/workflows/ns3-image.yml.
+# Published as ghcr.io/eliezerroman/deltasim-ns3:<tag> by .github/workflows/ns3-image.yml.
 #
 #   docker build -f docker/ns3.Dockerfile -t deltasim-ns3:local .
 FROM ubuntu:22.04

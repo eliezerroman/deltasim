@@ -9,7 +9,7 @@ You need: Linux x86-64, Docker with Compose, 8 GB of RAM, a terminal.
 ## 1. Get DeltaSim
 
 ```bash
-git clone https://github.com/OWNER/deltasim.git
+git clone https://github.com/eliezerroman/deltasim.git
 cd deltasim
 docker compose -f docker/compose.yaml pull
 ```

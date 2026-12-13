@@ -1,11 +1,13 @@
 # Builds and publishes the slow ns-3 base image (~20-40 min). Runs only when the
 # pinned upstream versions or the base Dockerfile change, or by hand.
 name: ns-3 base image
+# Manual only until the first build has been checked and GHCR visibility is
+# decided (tasks F0-03 and F0-06); then uncomment the push trigger.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["ns3/upstream.lock", "ns3/scripts/fetch-ns3.sh", "ns3/scripts/build-ns3.sh", "docker/ns3.Dockerfile"]
+  # push:
+  #   branches: [main]
+  #   paths: ["ns3/upstream.lock", "ns3/scripts/fetch-ns3.sh", "ns3/scripts/build-ns3.sh", "docker/ns3.Dockerfile"]
 permissions:
   contents: read
   packages: write

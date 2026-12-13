@@ -18,8 +18,8 @@ DeltaSim runs [ns-O-RAN](https://github.com/wineslab/ns-o-ran-ns3-mmwave)
 orchestrator, through the [nsoran](https://github.com/wineslab/ns-o-ran-gym-environment)
 package.
 
-> **Status: pre-alpha (phase F0).** The lockstep loop, scenario A, a do-nothing
-> agent, validated YAML configs and run manifests work. Degradations, the edge
+> **Status: pre-alpha (v0.1.0, phase F0 done).** The lockstep loop, scenario A,
+> a do-nothing agent, validated YAML configs and run manifests work. Degradations, the edge
 > model, offloading and LLM agents arrive in phases F1–F4, see
 > [ROADMAP.md](ROADMAP.md). Interfaces may change before v1.0.
 
@@ -49,6 +49,8 @@ The first command downloads the image with ns-O-RAN already built. The run
 writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 `summary.csv` and one folder per seed. The
 [first tutorial](docs/tutorials/01-first-experiment.md) explains every file.
+`latest` follows `main`; to rerun a release exactly, pin its image, e.g.
+`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.1.0` before the command.
 
 Without Docker, on Ubuntu 22.04 and with or without an ns-O-RAN tree you
 already have, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).

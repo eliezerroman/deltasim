@@ -7,6 +7,13 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
+Phase F0 (foundation): scenario A runs in lockstep with a do-nothing agent,
+inside a published container image, and the same seed gives the same KPMs
+(gate G0). Structural decisions and scenario A are accepted provisionally until
+reviewed with the advisor.
+
 ### Added
 - Repository skeleton: package `deltasim`, configs, docs, CI, Docker images.
 - Scenario A (`ns3/scenarios/deltasim-scenario-a.cc`): 1 LTE eNB + 1 NR gNB,
@@ -34,3 +41,14 @@ break compatibility; configs and outputs carry their own `schema_version`.
 ### Changed
 - `docker/compose.yaml` runs as UID/GID 1000 by default (`DELTASIM_UID`,
   `DELTASIM_GID`), so files in `runs/` belong to the user, not to root.
+- The DeltaSim image is published on every push to `main` (`latest`) and on
+  every tag `v<version>` (`<version>`, e.g. `0.1.0`), always also as
+  `sha-<commit>`. The ns-3 base is tagged with a hash of the files it is built
+  from and rebuilt only when that hash has no image yet.
+- `deltasim validate` prints the number of control steps an episode really
+  has (99 for 10 s at 100 ms, not 100).
+- The error for a `sim_time_s` that is not a multiple of the control period
+  shows both values and the nearest valid times.
+
+[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/eliezerroman/deltasim/releases/tag/v0.1.0

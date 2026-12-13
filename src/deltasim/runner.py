@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import os
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,7 +74,7 @@ def run_episode(
         agent.reset(seed)
     t_start = time.perf_counter()
     steps_path = episode_dir / STEPS.file
-    status, k, kpm_t_ms = "ok", 0, 0
+    status, error, k, kpm_t_ms = "ok", None, 0, 0
     with steps_path.open("w", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(STEPS.header)
@@ -102,8 +103,10 @@ def run_episode(
                     ]
                 )
                 obs, done = result.observation, result.done
-        except Exception as exc:  # recorded, then re-raised by the caller's choice
-            status = f"error: {type(exc).__name__}: {exc}"
+        except Exception as exc:  # recorded; the run continues with the next seed
+            error = f"{type(exc).__name__}: {exc}"
+            status = f"error: {error.splitlines()[0]}"  # one line, for summary.csv
+            print(f"seed {seed}: {error}", file=sys.stderr)
         finally:
             info = env.close()
     wall = time.perf_counter() - t_start
@@ -122,6 +125,7 @@ def run_episode(
         episode_dir / "episode.json",
         {
             **row,
+            "error": error,
             "backend": info.kind,
             "closed_loop": info.closed_loop,
             "command": list(info.command),

@@ -3,9 +3,8 @@
 name: ns-3 tests
 on:
   workflow_dispatch:
-  # Weekly run, enabled once the base image is on GHCR (task F0-06):
-  # schedule:
-  #   - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
   push:
     tags: ["v*"]
 permissions:

@@ -18,3 +18,19 @@ break compatibility; configs and outputs carry their own `schema_version`.
   and prints the command that fixes each problem.
 - `manifest.json` records the ns-3 tree a run really used (`ns3_tree`), so runs
   on a native install are traceable.
+- Workflow "Container images": builds the ns-3 base and the DeltaSim image,
+  runs a 1 s episode inside the latter as a non-root user, then publishes both
+  on GHCR.
+
+### Fixed
+- The container image built ns-3 with `--build-profile=optimized`, which
+  adds `-march=native`: on a runner with another CPU every episode died with
+  SIGILL (exit code -4). `build-ns3.sh` now uses the `release` profile (same
+  `-O3`, portable), and the base image refuses a native-tuned build.
+- An ns-3 crash during an episode was recorded as `ok`, because nsoran ends
+  the episode as if time had run out. The backend now raises, and
+  `episode.json` keeps the error with the last lines of ns-3's stderr.
+
+### Changed
+- `docker/compose.yaml` runs as UID/GID 1000 by default (`DELTASIM_UID`,
+  `DELTASIM_GID`), so files in `runs/` belong to the user, not to root.

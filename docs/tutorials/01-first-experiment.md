@@ -34,7 +34,7 @@ DeltaSim stops before starting ns-3 and says
 
 ## 3. Run it
 
-Two seeds of 10 simulated seconds each. With the optimized build this takes a
+Two seeds of 10 simulated seconds each. With the image's release build this takes a
 few minutes; see [performance](../explanation/performance.md).
 
 ```bash

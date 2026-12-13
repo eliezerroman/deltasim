@@ -36,9 +36,6 @@ edge computing who want to test a hypothesis before building a testbed.
 
 ## Quick start
 
-> The container images are not published yet (task F0-06). Until they are,
-> use the [guide without Docker](docs/how-to/build-from-source.md).
-
 You need Docker (Linux x86-64, 8 GB of RAM). No local ns-3 build is required.
 
 ```bash

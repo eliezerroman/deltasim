@@ -10,8 +10,8 @@ not fit DeltaSim. Everything here was read in nsoran 0.0.2
   ``./ns3 build`` (and ``./ns3 configure --enable-examples`` unless
   ``skip_configuration``). The image builds ns-3 once, so we override it.
 * ``optimized=True`` looks for libraries in ``build/optimized``. The image
-  builds the optimized profile into the default ``build/`` directory, so we
-  pass ``optimized=False``. TO CONFIRM in task F0-05.
+  builds the release profile into the default ``build/`` directory, so we
+  pass ``optimized=False``. Checked in the container image (December 2026).
 * ``scenario_configuration`` values must be non-empty lists (it keeps
   ``v[0]`` and drops falsy lists), and each becomes ``--name=value``.
 * ``reset(seed=...)`` does not reach ns-3; the seed goes as ``RngRun``.
@@ -80,9 +80,12 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
 
     def read_streams(self) -> None:
         """nsoran reopens stdout/stderr with mode 'w+' on every poll, keeping
-        only the last chunk. Append instead, so the full ns-3 log survives."""
+        only the last chunk. Append instead, so the full ns-3 log survives.
+        Both files always exist: nsoran opens them to report a crash."""
         events = self.selector.select(timeout=0)
         sim_path = Path(self.sim_path)
+        for name in ("stdout", "stderr"):
+            (sim_path / name).touch(exist_ok=True)
         for key, _ in events:
             data = key.fileobj.read()
             if data:

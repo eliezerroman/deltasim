@@ -60,8 +60,10 @@ Good to know:
   (`enableE2FileLogging`), so the RIC's IP addresses play no role. The
   `oran-interface` module still has to be built with e2sim, which `doctor`
   checks.
-- Both build profiles should work; so far only `default` has been run.
-  `optimized` is expected to run episodes faster.
+- Any build profile works. `release` and `optimized` run episodes faster
+  than `default`. `optimized` adds `-march=native`, so its binaries only run
+  on CPUs like the one that built them: fine on your own machine, not for an
+  image or a cluster. `ns3/scripts/build-ns3.sh` uses `release`.
 
 ## B. From nothing
 

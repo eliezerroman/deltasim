@@ -81,3 +81,24 @@ def test_same_kpms_give_same_episode_hash(run_dir: Path) -> None:
     with (run_dir / SUMMARY.file).open() as fh:
         hashes = {row["kpm_sha256"] for row in csv.DictReader(fh)}
     assert len(hashes) == 1  # both seeds replayed the same fixture
+
+
+class CrashingBackend(ScriptedBackend):
+    """Fails on the second step with a multi-line message, as a crashed ns-3 does."""
+
+    def step(self, actions: Sequence[Action]) -> StepResult:
+        raise RuntimeError("ns-3 exited with code 1\nlast stderr line")
+
+
+def test_a_crash_is_recorded_on_one_line_with_details_in_episode_json(
+    tmp_path: Path, f0_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "make_backend", lambda resolved, ns3_path: CrashingBackend())
+    resolved = load_experiment(f0_config, ["seeds=[1]"])
+    run_dir = runner.run_experiment(resolved, output_root=tmp_path)
+    assert json.loads((run_dir / "manifest.json").read_text())["status"] == "failed"
+    with (run_dir / SUMMARY.file).open() as fh:
+        (row,) = csv.DictReader(fh)
+    assert row["status"] == "error: RuntimeError: ns-3 exited with code 1"
+    episode = json.loads((run_dir / "seed-0001" / "episode.json").read_text())
+    assert episode["error"].endswith("last stderr line")

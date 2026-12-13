@@ -1,4 +1,4 @@
-# TODO: add your ORCID; add your advisor if you both agree.
+# TODO: add the advisor if you both agree.
 cff-version: 1.2.0
 message: "If you use DeltaSim in your research, please cite it as below."
 title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
@@ -11,7 +11,7 @@ authors:
   - given-names: Eliezer
     family-names: Roman
     affiliation: "Universidade Estadual de Campinas (UNICAMP)"
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
+    orcid: "https://orcid.org/0009-0005-7835-6458"
 references:
   - type: article
     title: "Programmable and Customized Intelligence for Traffic Steering in 5G Networks Using Open RAN Architectures"

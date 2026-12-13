@@ -13,6 +13,20 @@ from deltasim.types import Action, Observation, StepResult
 if TYPE_CHECKING:
     from deltasim.backends.ns3.nsoran_adapter import LockstepEnv
 
+STDERR_TAIL_LINES = 20
+
+
+class Ns3ProcessError(RuntimeError):
+    """ns-3 exited with an error; the message ends with the tail of its stderr."""
+
+
+def stderr_tail(sim_path: Path, lines: int = STDERR_TAIL_LINES) -> str:
+    path = sim_path / "stderr"
+    if not path.is_file():
+        return "(no stderr file)"
+    text = path.read_text(errors="replace").strip()
+    return "\n".join(text.splitlines()[-lines:]) if text else "(stderr is empty)"
+
 
 class Ns3Backend:
     """Runs one ns-3 process per episode in lockstep with Python.
@@ -50,15 +64,31 @@ class Ns3Backend:
             output_folder=workdir,
         )
         kpm, _ = self._env.reset(seed=seed)
+        self._check_process()
         self._k = 1
         return Observation(t_ms=self._k * self.period_ms, kpm=kpm)
 
     def step(self, actions: Sequence[Action]) -> StepResult:
         assert self._env is not None, "call start() first"
         kpm, _reward, terminated, truncated, _ = self._env.step(list(actions))
+        self._check_process()
         self._k += 1
         obs = Observation(t_ms=self._k * self.period_ms, kpm=kpm)
         return StepResult(obs, done=bool(terminated or truncated), info={"truncated": truncated})
+
+    def _check_process(self) -> None:
+        """nsoran only prints a crash and ends the episode as if time had run out.
+        Raise instead, so that a broken run is never recorded as ok."""
+        env = self._env
+        process = getattr(env, "sim_process", None)
+        code = process.poll() if process is not None else None
+        if env is None or code in (None, 0):
+            return
+        sim_path = Path(env.sim_path)
+        raise Ns3ProcessError(
+            f"ns-3 exited with code {code} (run folder {sim_path}). "
+            f"Last lines of its stderr:\n{stderr_tail(sim_path)}"
+        )
 
     def close(self) -> BackendInfo:
         env, self._env = self._env, None

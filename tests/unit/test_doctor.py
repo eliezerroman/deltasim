@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""deltasim doctor and the ns-3 tree inspection, on a fake tree (no ns-3 needed)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+from deltasim.backends.ns3.tree import (
+    build_lock_path,
+    find_program,
+    read_build_lock,
+    tree_info,
+)
+from deltasim.doctor import FAIL, OK, WARN, check_tree, report, run_checks
+from tests.conftest import REPO
+
+PROGRAM = "deltasim-scenario-a"
+
+
+def fake_tree(
+    root: Path,
+    *,
+    link: bool = True,
+    built: bool = True,
+    e2sim: str = "/usr/local/lib/libe2sim.a",
+) -> Path:
+    """The files doctor looks at in a configured and built ns-O-RAN tree."""
+    tree = root / "ns-3"
+    (tree / "scratch").mkdir(parents=True)
+    (tree / "contrib" / "oran-interface").mkdir(parents=True)
+    (tree / "ns3").write_text("#!/usr/bin/env python3\n")
+    binary = tree / "build" / "scratch" / f"ns3.38.rc1-{PROGRAM}-default"
+    programs = [str(binary), str(tree / "build" / "scratch" / f"ns3.38.rc1-{PROGRAM}-v2-default")]
+    build_lock_path(tree).write_text(
+        "#! /usr/bin/env python3\n"
+        f"out_dir = '{tree / 'build'}'\n"
+        "NS3_ENABLED_CONTRIBUTED_MODULES = ['ns3-oran-interface', ]\n"
+        f"ns3_runnable_programs = {programs!r}\n"
+        "NOT_A_LITERAL = os.getcwd()\n"
+    )
+    (tree / "cmake-cache").mkdir()
+    (tree / "cmake-cache" / "CMakeCache.txt").write_text(
+        f"e2sim_library_internal_e2sim:FILEPATH={e2sim}\n"
+    )
+    if link:
+        (tree / "scratch" / f"{PROGRAM}.cc").symlink_to(
+            REPO / "ns3" / "scenarios" / f"{PROGRAM}.cc"
+        )
+    if built:
+        binary.parent.mkdir(parents=True)
+        binary.write_text("")
+    return tree
+
+
+def statuses(checks: list) -> dict[str, str]:
+    return {c.what: c.status for c in checks}
+
+
+def failing(checks: list) -> list:
+    return [c for c in checks if c.status == FAIL]
+
+
+def test_read_build_lock_keeps_literals_only(tmp_path: Path) -> None:
+    lock = read_build_lock(fake_tree(tmp_path))
+    assert lock is not None
+    assert lock["NS3_ENABLED_CONTRIBUTED_MODULES"] == ["ns3-oran-interface"]
+    assert "NOT_A_LITERAL" not in lock
+
+
+def test_find_program_picks_the_closest_name_like_nsoran(tmp_path: Path) -> None:
+    lock = read_build_lock(fake_tree(tmp_path))
+    assert lock is not None
+    found = find_program(lock, PROGRAM)
+    assert found is not None and found.endswith(f"{PROGRAM}-default")
+    assert find_program(lock, "other-scenario") is None
+
+
+def test_ready_tree_has_no_failures(tmp_path: Path) -> None:
+    checks = check_tree(fake_tree(tmp_path), REPO, [PROGRAM])
+    assert failing(checks) == []
+    assert any(c.status == OK and PROGRAM in c.what for c in checks)
+    # Not a git checkout: the commits cannot be compared, which is a warning only.
+    assert [c.status for c in checks if "commit" in c.what] == [WARN, WARN]
+
+
+def test_missing_tree_says_how_to_point_to_it(tmp_path: Path) -> None:
+    (check,) = check_tree(tmp_path / "nowhere", REPO, [PROGRAM])
+    assert check.status == FAIL and "DELTASIM_NS3_PATH" in check.fix
+    (check,) = check_tree(None, REPO, [PROGRAM])
+    assert check.status == FAIL and "none given" in check.what
+
+
+def test_unlinked_scenario_points_to_the_link_script(tmp_path: Path) -> None:
+    (problem,) = failing(check_tree(fake_tree(tmp_path, link=False), REPO, [PROGRAM]))
+    assert "not in scratch" in problem.what and "link-into-ns3.sh" in problem.fix
+
+
+def test_unbuilt_scenario_points_to_the_build(tmp_path: Path) -> None:
+    (problem,) = failing(check_tree(fake_tree(tmp_path, built=False), REPO, [PROGRAM]))
+    assert "not built" in problem.what and "./ns3 build" in problem.fix
+
+
+def test_binary_older_than_its_source_is_stale(tmp_path: Path) -> None:
+    tree = fake_tree(tmp_path)
+    binary = tree / "build" / "scratch" / f"ns3.38.rc1-{PROGRAM}-default"
+    os.utime(binary, (0, 0))
+    (problem,) = failing(check_tree(tree, REPO, [PROGRAM]))
+    assert "before its last change" in problem.what
+
+
+def test_missing_e2sim_fails(tmp_path: Path) -> None:
+    tree = fake_tree(tmp_path, e2sim="e2sim_library_internal_e2sim-NOTFOUND")
+    (problem,) = failing(check_tree(tree, REPO, [PROGRAM]))
+    assert "e2sim" in problem.what
+
+
+def test_unconfigured_tree_fails(tmp_path: Path) -> None:
+    tree = fake_tree(tmp_path)
+    build_lock_path(tree).unlink()
+    (problem,) = failing(check_tree(tree, REPO, [PROGRAM]))
+    assert "not configured" in problem.what and "build-ns3.sh" in problem.fix
+
+
+def test_other_commit_is_a_warning_with_the_checkout_command(tmp_path: Path) -> None:
+    tree = fake_tree(tmp_path)
+    git = ["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    checks = check_tree(tree, REPO, [PROGRAM])
+    (other,) = [c for c in checks if c.what.startswith("ns-3 is at")]
+    assert other.status == WARN and "checkout 8c42089d" in other.fix
+    info = tree_info(tree, REPO)
+    assert info["commits"]["ns-3"] and info["matches_lock"] is False
+
+
+def test_report_and_run_checks(tmp_path: Path) -> None:
+    checks = run_checks(fake_tree(tmp_path), REPO)
+    text = report(checks)
+    assert text.splitlines()[0].startswith(("ok", "fail"))  # Python line
+    assert "Ready to run experiments" in text or "problem(s)" in text
+    assert statuses(run_checks(None, REPO))["no ns-O-RAN tree (none given)"] == FAIL

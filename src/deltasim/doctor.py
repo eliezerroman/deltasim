@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""``deltasim doctor``: check that this machine can run DeltaSim, and say how to fix it.
+
+Every check prints ``ok``, ``warn`` or ``fail`` and, when it is not ``ok``, the
+command that fixes it. ``fail`` means an experiment will not run; ``warn``
+means it runs but results may differ from the published ones.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from deltasim.backends.ns3.tree import (
+    build_lock_path,
+    e2sim_library,
+    find_program,
+    oran_interface_dir,
+    pinned_commits,
+    read_build_lock,
+    tree_commits,
+)
+
+OK, WARN, FAIL = "ok", "warn", "fail"
+DOC = "docs/how-to/build-from-source.md"
+
+
+@dataclass(frozen=True)
+class Check:
+    status: str
+    what: str
+    fix: str = ""
+
+
+def check_python() -> Check:
+    """Informational: the package cannot be imported below 3.11 (``uv run`` provides 3.11)."""
+    return Check(OK, f"Python {'.'.join(map(str, sys.version_info[:3]))}")
+
+
+def check_nsoran() -> Check:
+    try:
+        import nsoran  # noqa: F401
+        import posix_ipc  # noqa: F401
+    except ImportError as exc:
+        return Check(FAIL, f"ns-3 backend not installed ({exc.name})", "uv sync --all-extras")
+    return Check(OK, f"nsoran {metadata.version('nsoran')} (ns-3 backend)")
+
+
+def check_shm(shm: Path = Path("/dev/shm")) -> Check:
+    if shm.is_dir() and os.access(shm, os.W_OK):
+        return Check(OK, f"{shm} is writable (POSIX semaphores)")
+    return Check(
+        FAIL,
+        f"{shm} is missing or read-only; the lockstep semaphores live there",
+        "in Docker, run with --shm-size=256m (docker/compose.yaml does)",
+    )
+
+
+def scenario_programs(repo: Path | None) -> list[str]:
+    """The ns-3 programs named by configs/scenarios/*.yaml."""
+    if repo is None:
+        return []
+    programs = []
+    for path in sorted((repo / "configs" / "scenarios").glob("*.yaml")):
+        program = (yaml.safe_load(path.read_text()) or {}).get("program")
+        if isinstance(program, str):
+            programs.append(program)
+    return programs
+
+
+def check_tree(tree: Path | None, repo: Path | None, programs: Sequence[str]) -> list[Check]:
+    if tree is None or not (tree / "ns3").is_file():
+        where = f"'{tree}'" if tree is not None else "none given"
+        return [
+            Check(
+                FAIL,
+                f"no ns-O-RAN tree ({where})",
+                "pass --ns3-path <your ns-O-RAN folder> or export DELTASIM_NS3_PATH=<it>",
+            )
+        ]
+    checks = [Check(OK, f"ns-O-RAN tree at {tree.resolve()}")]
+
+    pinned = pinned_commits(repo)
+    for name, actual in tree_commits(tree).items():
+        expected = pinned.get(name)
+        directory = tree if name == "ns-3" else oran_interface_dir(tree)
+        if actual is None:
+            checks.append(
+                Check(WARN, f"cannot read the {name} commit (not a git checkout?)", f"see {DOC}")
+            )
+        elif expected is None or actual == expected:
+            checks.append(Check(OK, f"{name} at {actual[:12]}"))
+        else:
+            checks.append(
+                Check(
+                    WARN,
+                    f"{name} is at {actual[:12]}; DeltaSim is tested with {expected[:12]} "
+                    "(ns3/upstream.lock), so results may differ",
+                    f"git -C {directory} checkout {expected}, then rebuild ns-3",
+                )
+            )
+
+    if not oran_interface_dir(tree).is_dir():
+        checks.append(
+            Check(FAIL, "contrib/oran-interface is missing", f"clone it as in {DOC}, then rebuild")
+        )
+
+    lock = read_build_lock(tree)
+    if lock is None:
+        checks.append(
+            Check(
+                FAIL,
+                f"ns-3 is not configured ({build_lock_path(tree).name} not found)",
+                f"ns3/scripts/build-ns3.sh {tree}",
+            )
+        )
+        return checks
+    if "ns3-oran-interface" not in lock.get("NS3_ENABLED_CONTRIBUTED_MODULES", []):
+        checks.append(Check(FAIL, "oran-interface is not enabled in the ns-3 build", f"see {DOC}"))
+    library = e2sim_library(tree)
+    if library is None:
+        checks.append(
+            Check(
+                FAIL,
+                "CMake did not find e2sim; KPM file logging needs it",
+                f"install e2sim as in {DOC}, then (cd {tree} && ./ns3 configure && ./ns3 build)",
+            )
+        )
+    else:
+        checks.append(Check(OK, f"e2sim found ({library})"))
+
+    checks.extend(check_programs(tree, repo, lock, programs))
+    return checks
+
+
+def check_programs(
+    tree: Path, repo: Path | None, lock: dict[str, Any], programs: Iterable[str]
+) -> list[Check]:
+    checks = []
+    link_fix = f"ns3/scripts/link-into-ns3.sh {tree}"
+    build_fix = f"(cd {tree} && ./ns3 build)"
+    for program in programs:
+        source = tree / "scratch" / f"{program}.cc"
+        if not source.is_file():
+            checks.append(
+                Check(FAIL, f"{program}: not in scratch/", f"{link_fix}, then {build_fix}")
+            )
+            continue
+        ours = repo / "ns3" / "scenarios" / f"{program}.cc" if repo else None
+        if ours is not None and ours.is_file() and source.resolve() != ours.resolve():
+            checks.append(
+                Check(
+                    WARN, f"{program}: scratch/ holds a copy, not this repository's file", link_fix
+                )
+            )
+        built = find_program(lock, program)
+        binary = Path(built) if built and Path(built).is_absolute() else tree / (built or "")
+        if built is None or not binary.is_file():
+            checks.append(Check(FAIL, f"{program}: not built", build_fix))
+        elif binary.stat().st_mtime < source.stat().st_mtime:
+            checks.append(Check(FAIL, f"{program}: built before its last change", build_fix))
+        else:
+            checks.append(Check(OK, f"{program}: built ({binary.name})"))
+    return checks
+
+
+def run_checks(tree: Path | None, repo: Path | None) -> list[Check]:
+    checks = [check_python(), check_nsoran(), check_shm()]
+    programs = scenario_programs(repo)
+    if repo is None:
+        checks.append(
+            Check(WARN, "not inside a DeltaSim checkout; scenario checks skipped", "cd deltasim")
+        )
+    checks.extend(check_tree(tree, repo, programs))
+    return checks
+
+
+def report(checks: Sequence[Check]) -> str:
+    lines = []
+    for check in checks:
+        lines.append(f"{check.status:<5} {check.what}")
+        if check.fix and check.status != OK:
+            lines.append(f"      fix: {check.fix}")
+    fails = sum(c.status == FAIL for c in checks)
+    warns = sum(c.status == WARN for c in checks)
+    if fails:
+        lines.append(f"\n{fails} problem(s) stop experiments from running; {warns} warning(s).")
+    else:
+        lines.append(f"\nReady to run experiments; {warns} warning(s).")
+    return "\n".join(lines)

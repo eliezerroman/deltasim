@@ -14,6 +14,7 @@ from typing import Any
 
 from deltasim.agents import Agent, registry
 from deltasim.backends.base import Backend
+from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
 from deltasim.env import EdgeAgenticEnv
 from deltasim.kpm import kpm_digest
@@ -21,6 +22,7 @@ from deltasim.outputs.manifest import (
     build_manifest,
     canonical_config,
     config_sha256,
+    find_repo_root,
     utc_now,
     write_json,
 )
@@ -37,12 +39,20 @@ def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path
     return run_dir
 
 
+def ns3_tree_path(ns3_path: Path | None) -> Path | None:
+    """The ns-3 tree to use: the argument, else $DELTASIM_NS3_PATH, else None."""
+    if ns3_path is not None:
+        return ns3_path
+    env = os.environ.get("DELTASIM_NS3_PATH")
+    return Path(env) if env else None
+
+
 def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend:
     if resolved.backend == "ns3":
         from deltasim.backends.ns3 import Ns3Backend
 
-        path = ns3_path or Path(os.environ.get("DELTASIM_NS3_PATH", ""))
-        if not (path / "ns3").is_file():
+        path = ns3_tree_path(ns3_path)
+        if path is None or not (path / "ns3").is_file():
             raise FileNotFoundError(
                 f"no ns-3 tree at '{path}'. Set DELTASIM_NS3_PATH or pass --ns3-path; "
                 "inside the container it is /opt/ns-3."
@@ -150,7 +160,10 @@ def run_experiment(
         }
         for r in rows
     ]
+    tree = ns3_tree_path(ns3_path) if resolved.backend == "ns3" else None
+    ns3_tree = tree_info(tree, find_repo_root()) if tree and (tree / "ns3").is_file() else None
     write_json(
-        run_dir / "manifest.json", build_manifest(resolved, run_dir, episodes, started, status)
+        run_dir / "manifest.json",
+        build_manifest(resolved, run_dir, episodes, started, status, ns3_tree),
     )
     return run_dir

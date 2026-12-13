@@ -6,6 +6,7 @@ deltasim run configs/experiments/f0-noop.yaml --set seeds=[1]
 deltasim plugins
 deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001/ns3
+deltasim doctor --ns3-path ~/ns-3-mmwave-oran
 """
 
 from __future__ import annotations
@@ -52,6 +53,15 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("digest", help="print the SHA-256 of every KPM file in a directory")
     p.add_argument("directory", type=Path)
     p.add_argument("--normalize-time", action="store_true")
+    p = sub.add_parser(
+        "doctor", help="check this machine and the ns-3 tree, and say how to fix them"
+    )
+    p.add_argument(
+        "--ns3-path",
+        type=Path,
+        default=None,
+        help="ns-O-RAN tree to check (default: $DELTASIM_NS3_PATH)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -92,6 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         for name, digest in kpm_digest(args.directory, normalize_time=args.normalize_time).items():
             print(f"{digest}  {name}")
         return 0
+    if args.command == "doctor":
+        from deltasim.doctor import FAIL, report, run_checks
+        from deltasim.outputs.manifest import find_repo_root
+        from deltasim.runner import ns3_tree_path
+
+        checks = run_checks(ns3_tree_path(args.ns3_path), find_repo_root())
+        print(report(checks))
+        return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
 
 

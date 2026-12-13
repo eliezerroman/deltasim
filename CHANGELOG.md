@@ -13,3 +13,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
   random-walk UEs, KPM timestamps pinned to simulated time.
 - Lockstep ns-3 backend on top of nsoran 0.0.2, a do-nothing agent, YAML
   validation with clear errors, run manifests, and the G0 determinism test.
+- `deltasim doctor`: checks Python, the ns-3 backend, `/dev/shm` and the ns-3
+  tree (commits against `ns3/upstream.lock`, e2sim, scenario linked and built),
+  and prints the command that fixes each problem.
+- `manifest.json` records the ns-3 tree a run really used (`ns3_tree`), so runs
+  on a native install are traceable.

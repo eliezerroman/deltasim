@@ -50,7 +50,9 @@ writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 `summary.csv` and one folder per seed. The
 [first tutorial](docs/tutorials/01-first-experiment.md) explains every file.
 
-Without Docker, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).
+Without Docker, on Ubuntu 22.04 and with or without an ns-O-RAN tree you
+already have, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).
+`uv run deltasim doctor` checks the setup and prints the fix for anything missing.
 
 ## How it works
 

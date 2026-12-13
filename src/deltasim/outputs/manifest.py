@@ -87,7 +87,9 @@ def build_manifest(
     episodes: list[dict[str, Any]],
     started_utc: str,
     status: str,
+    ns3_tree: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """``upstream`` holds the pinned versions; ``ns3_tree`` the tree the run really used."""
     repo = find_repo_root()
     lock = repo / "uv.lock" if repo else None
     files = {
@@ -101,6 +103,7 @@ def build_manifest(
         "experiment": resolved.name,
         "git": git_info(repo),
         "upstream": upstream_versions(repo),
+        "ns3_tree": ns3_tree,
         "container": {
             "image": os.environ.get("DELTASIM_IMAGE"),
             "digest": os.environ.get("DELTASIM_IMAGE_DIGEST"),

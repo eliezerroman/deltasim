@@ -47,7 +47,8 @@ ns-3 stops at `simTime`, so the last period is never delivered: an episode of
 ## manifest.json
 
 `schema_version`, `deltasim_version`, `experiment`, `git` (commit, dirty),
-`upstream` (commits from `ns3/upstream.lock`, nsoran version), `container`
+`upstream` (commits from `ns3/upstream.lock`, nsoran version), `ns3_tree`
+(path and commits of the ns-3 tree the run really used, and `matches_lock`), `container`
 (image, digest), `python`, `platform`, `config_sha256`, `lock_sha256`, `seeds`,
 `started_utc`, `finished_utc`, `status`, `episodes`, `files` (SHA-256 of every
 output file except the raw `ns3/` folders).

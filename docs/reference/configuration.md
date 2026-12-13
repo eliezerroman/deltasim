@@ -21,7 +21,8 @@ fields. Source of truth: `src/deltasim/config/schema.py`.
 | `output.root` | path | `runs` | Where run folders are created. |
 
 Override any field from the command line: `--set scenario.params.ues=3`,
-`--set seeds=[1,2,3]`. Values are parsed as YAML.
+`--set 'seeds=[1,2,3]'`. Values are parsed as YAML. Quote values with brackets:
+zsh refuses an unquoted `[1,2,3]`, and bash may expand it as a file pattern.
 
 ## Scenario · `configs/scenarios/<name>.yaml`
 

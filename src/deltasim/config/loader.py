@@ -66,9 +66,16 @@ def load_experiment(
     ns3_args[scenario.period_arg] = exp.episode.control_period_ms / 1000
 
     sim_time_ms = round(float(_param_value(scenario, exp.scenario.params, SIM_TIME_PARAM)) * 1000)
-    if sim_time_ms % exp.episode.control_period_ms:
+    period_ms = exp.episode.control_period_ms
+    if sim_time_ms % period_ms:
+        lower = sim_time_ms // period_ms * period_ms
+        nearest = [f"{ms / 1000:g}" for ms in (lower, lower + period_ms) if ms > 0]
         raise ConfigError(
-            path, [f"{SIM_TIME_PARAM} must be a multiple of episode.control_period_ms"]
+            path,
+            [
+                f"scenario.params.{SIM_TIME_PARAM} is {sim_time_ms / 1000:g} s, not a multiple"
+                f" of episode.control_period_ms ({period_ms} ms); use {' or '.join(nearest)}"
+            ],
         )
 
     agents = [_resolve_agent(configs_dir, ref.ref, ref.params) for ref in exp.agents]

@@ -22,7 +22,7 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
 | Column | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | seed | int | | Seed, passed to ns-3 as RngRun. |
-| status | str | | `ok`, or the error that stopped the episode. |
+| status | str | | `ok`, or the first line of the error that stopped the episode; the full message, with the tail of ns-3's stderr, is in `episode.json` (`error`). |
 | steps | int | | Control steps completed. |
 | sim_time_s | float | s | Simulated time covered (last KPM timestamp). |
 | wall_time_s | float | s | Wall time of the whole episode. |

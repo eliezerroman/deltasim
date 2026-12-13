@@ -55,7 +55,9 @@ SUMMARY = TableSchema(
     description="One row per seed (episode) of an experiment.",
     columns=(
         Column("seed", "int", "", "Seed, passed to ns-3 as RngRun."),
-        Column("status", "str", "", "ok, or the error that stopped the episode."),
+        Column(
+            "status", "str", "", "ok, or the first line of the error (full text: episode.json)."
+        ),
         Column("steps", "int", "", "Control steps completed."),
         Column("sim_time_s", "float", "s", "Simulated time covered."),
         Column("wall_time_s", "float", "s", "Wall time of the whole episode."),

@@ -22,6 +22,11 @@ break compatibility; configs and outputs carry their own `schema_version`.
   runs a 1 s episode inside the latter as a non-root user, then publishes both
   on GHCR.
 
+### Fixed
+- An ns-3 crash during an episode was recorded as `ok`, because nsoran ends
+  the episode as if time had run out. The backend now raises, and
+  `episode.json` keeps the error with the last lines of ns-3's stderr.
+
 ### Changed
 - `docker/compose.yaml` runs as UID/GID 1000 by default (`DELTASIM_UID`,
   `DELTASIM_GID`), so files in `runs/` belong to the user, not to root.

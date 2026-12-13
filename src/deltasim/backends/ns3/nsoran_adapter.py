@@ -80,9 +80,12 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
 
     def read_streams(self) -> None:
         """nsoran reopens stdout/stderr with mode 'w+' on every poll, keeping
-        only the last chunk. Append instead, so the full ns-3 log survives."""
+        only the last chunk. Append instead, so the full ns-3 log survives.
+        Both files always exist: nsoran opens them to report a crash."""
         events = self.selector.select(timeout=0)
         sim_path = Path(self.sim_path)
+        for name in ("stdout", "stderr"):
+            (sim_path / name).touch(exist_ok=True)
         for key, _ in events:
             data = key.fileobj.read()
             if data:

@@ -11,8 +11,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 Phase F0 (foundation): scenario A runs in lockstep with a do-nothing agent,
 inside a published container image, and the same seed gives the same KPMs
-(gate G0). Structural decisions and scenario A are accepted provisionally until
-reviewed with the advisor.
+(gate G0). A 60 s episode takes about 6 minutes in the container on a 6-core
+desktop (5.9–6.4 wall seconds per simulated second). Structural decisions and
+scenario A are accepted provisionally until reviewed with the advisor.
 
 ### Added
 - Repository skeleton: package `deltasim`, configs, docs, CI, Docker images.

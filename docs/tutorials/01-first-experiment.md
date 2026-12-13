@@ -36,8 +36,9 @@ DeltaSim stops before starting ns-3 and says
 
 ## 3. Run it
 
-Two seeds of 10 simulated seconds each. With the image's release build this takes a
-few minutes; see [performance](../explanation/performance.md).
+Two seeds of 10 simulated seconds each: about one minute per seed on a 6-core
+desktop (6 wall seconds per simulated second); see
+[performance](../explanation/performance.md).
 
 ```bash
 docker compose -f docker/compose.yaml run --rm deltasim \

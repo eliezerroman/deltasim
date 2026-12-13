@@ -2,16 +2,35 @@
 
 Measured numbers only; each row says where and how. Gate G0 requires the wall
 time of a 60 s episode of scenario A, measured **in the container**
-(release build). That row is still missing.
+(release build): **about 6 minutes** (354–384 s) on a 6-core desktop, that is
+5.9–6.4 wall seconds per simulated second.
 
 | Date | Where | Build profile | Episode | Wall time | Wall s per simulated s |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-13 | desktop, AMD Ryzen 5 5500 (6 cores, 12 threads), 15 GB, Ubuntu 22.04, DeltaSim image via `docker compose` | release | **scenario A, 60 s, lockstep, T = 100 ms, seeds 1, 2, 3 (G0)** | **383.7, 372.8, 354.5 s** (mean 370.4 s) | **6.41, 6.22, 5.92** (mean 6.18) |
+| 2026-12-13 | same | release | scenario A, 10 s, lockstep, seeds 1, 2 (Quick start) | 60.3, 61.0 s | 6.09, 6.16 |
 | 2026-12-13 | cloud VM, 4 vCPU Xeon 2.1 GHz | default (debug) | scenario A, 6 UEs, 2 s, lockstep, T = 100 ms | 16.1–20.0 s | 8.5–10.5 |
 | 2026-12-13 | same | default (debug) | scenario A, 2 s, offline (no Python) | 15.8–18.0 s | – |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | optimized (`-march=native`, since replaced) | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.4 s | 7.1 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | release | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.0 s | 6.7 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, root (G0 test) | release | scenario A, 2 s, lockstep, seeds 1, 1, 2 | 10.3–11.7 s | 5.4–6.2 |
-| to do (F0-07) | container | release | scenario A, 60 s, seeds 1–3 | | |
+
+Wall time is the `wall_time_s` column of `summary.csv`: the episode from
+ns-3's start to its end, Python included. A simulated episode of
+`sim_time_s` runs `sim_time_s / T − 1` steps, so 59.9 s for 60 s at 100 ms.
+
+What follows from the 60 s row:
+
+- One episode of 60 s costs about 6.2 min, so 100 episodes cost about 10.3 h
+  one after another. The cost per simulated second is the same at 10 s and
+  at 60 s: start-up is negligible, and the time is ns-3's own work.
+- T stays at 100 ms. Lockstep with Python adds little on top of ns-3 alone:
+  for the same 2 s in the debug build, 16.1–20.0 s against 15.8–18.0 s.
+- ns-3 uses one core per episode. Running seeds in parallel (planned for
+  `deltasim sweep`, F4) is the way to shorten a campaign; how far it scales on
+  a given machine is not measured yet.
+- The whole three-seed command took 18 min 31.8 s by `time`, 0.7 s more than
+  the sum of the three episodes.
 
 Other measured facts:
 

@@ -18,3 +18,10 @@ break compatibility; configs and outputs carry their own `schema_version`.
   and prints the command that fixes each problem.
 - `manifest.json` records the ns-3 tree a run really used (`ns3_tree`), so runs
   on a native install are traceable.
+- Workflow "Container images": builds the ns-3 base and the DeltaSim image,
+  runs a 1 s episode inside the latter as a non-root user, then publishes both
+  on GHCR.
+
+### Changed
+- `docker/compose.yaml` runs as UID/GID 1000 by default (`DELTASIM_UID`,
+  `DELTASIM_GID`), so files in `runs/` belong to the user, not to root.

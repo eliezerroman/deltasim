@@ -8,12 +8,16 @@
 #
 #   docker build -f docker/ns3.Dockerfile -t deltasim-ns3:local .
 FROM ubuntu:22.04
+LABEL org.opencontainers.image.source="https://github.com/eliezerroman/deltasim" \
+      org.opencontainers.image.description="ns-O-RAN (ns-3 3.38) with oran-interface and e2sim, built for DeltaSim"
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential g++-11 cmake ninja-build ccache git ca-certificates \
         python3 libsctp-dev autoconf automake libtool bison flex libboost-all-dev \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && git config --system --add safe.directory '*'
+# safe.directory: runs as a non-root user still read the ns-3 commit for the manifest.
 
 ENV CCACHE_DIR=/root/.ccache
 COPY ns3/upstream.lock /opt/deltasim-ns3/ns3/upstream.lock

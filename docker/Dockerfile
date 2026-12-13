@@ -8,6 +8,9 @@
 #   docker build -f docker/Dockerfile --build-arg NS3_IMAGE=deltasim-ns3:local .
 ARG NS3_IMAGE=ghcr.io/eliezerroman/deltasim-ns3:latest
 FROM ${NS3_IMAGE}
+LABEL org.opencontainers.image.source="https://github.com/eliezerroman/deltasim" \
+      org.opencontainers.image.description="DeltaSim: agents on a simulated O-RAN edge, with ns-O-RAN built in" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later"
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
 ENV UV_PYTHON_INSTALL_DIR=/opt/python \

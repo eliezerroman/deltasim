@@ -9,7 +9,8 @@ build/
 .ruff_cache/
 .pytest_cache/
 # DeltaSim outputs and downloaded data
-runs/
+runs/*
+!runs/.gitkeep
 data/cache/
 # Editors / OS
 .idea/

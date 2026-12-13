@@ -6,10 +6,14 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     working_dir: /work
+    # Run as your user, so that files in runs/ are yours. 1000 is the first user
+    # on Ubuntu; if `id -u` prints something else, export DELTASIM_UID and DELTASIM_GID.
+    user: "${DELTASIM_UID:-1000}:${DELTASIM_GID:-1000}"
     volumes:
       - ../configs:/work/configs        # edit configs without rebuilding
       - ../runs:/work/runs              # results land on the host
       - ../ns3/upstream.lock:/work/ns3/upstream.lock:ro   # read by the manifest
     environment:
       DELTASIM_NS3_PATH: /opt/ns-3
+      HOME: /tmp                        # the container user has no home directory
     shm_size: "256m"                    # POSIX semaphores live in /dev/shm

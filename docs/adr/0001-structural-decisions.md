@@ -1,0 +1,66 @@
+# ADR-0001: Structural decisions for DeltaSim
+
+- Status: proposed (to be accepted with the advisor)
+- Date: 2026-12-13
+- Deciders: Eliezer, advisor
+
+## Context
+
+DeltaSim must serve a master's dissertation due in June 2027, written by one
+person, and be usable by other O-RAN and edge-computing groups: understood in
+under an hour, installed with one command in a container, configured by a
+validated YAML file, with documented outputs, small extension points and
+reproducible runs. Facts checked in the code before deciding:
+
+- ns-O-RAN commit `8c42089` (ns-3 3.38). `LteEnbNetDevice::ReadControlFile`
+  is not virtual and dispatches on the control file's name
+  (`ts_actions_for_ns3.csv`, `es_actions_for_ns3.csv`, `qos_actions.csv`).
+  `SetUeQoS`, `GetRrc`, `SetStartTime` and `LteEnbRrc::TakeUeHoControl` /
+  `PerformHandoverToTargetCell` are public.
+- nsoran 0.0.2 (PyPI, GPL-3.0) runs `./ns3 build` in `setup_sim`, polls with a
+  10 s timeout, rewrites stdout/stderr on every poll, needs a `ues` parameter
+  and does not forward the seed to ns-3.
+- Same seed gives byte-identical KPM files once the timestamp offset is pinned
+  (`SetStartTime(0)`); lockstep and offline runs give identical KPMs.
+
+## Decisions
+
+1. **New C++ lives in an ns-3 contrib module** (`ns3/contrib/deltasim`, from
+   F1) linked into an ns-O-RAN checkout pinned in `ns3/upstream.lock`; no
+   patches. Timing of actions (t_apply) is done by a `ControlBridge` in that
+   module through public APIs. Fallback if a spike proves this impossible: a
+   short numbered patch series in `ns3/patches/`, applied with `git apply`.
+   Rejected: a fork (opaque diff, rebase cost), git submodules (heavy clones,
+   confusing for newcomers).
+2. **nsoran is a pinned dependency** (`nsoran==0.0.2`, optional extra `ns3`),
+   touched only by `backends/ns3/nsoran_adapter.py`, which neutralises the
+   behaviours above. Fork only if a blocking bug stays unanswered upstream for
+   two weeks. Rejected: vendoring (GPL-3.0 copy without upstream fixes).
+3. **Monorepo** for Python, C++, configs, docs and analysis; large data
+   (replay tables, LLM cache, reference runs) as Zenodo release files listed in
+   `data/registry.toml` with SHA-256.
+4. **A replay backend** (F1) implements the same `Backend` protocol from
+   recorded KPMs: agents can be developed without ns-3 and CI runs an end-to-end
+   test in under a minute. It is open loop and says so in every manifest.
+5. **Plugins by name** (decorator registry) plus `module:Class` import paths for
+   external code; entry points only if an external package appears. Only agents
+   and degradations are code; profiles and scenarios are validated YAML.
+6. **Configuration** with pydantic v2 models that forbid unknown fields; an
+   experiment composes scenario, agents, degradations and seeds by reference,
+   with `--set` overrides. Rejected: Hydra (implicit composition rules).
+7. **Outputs**: one folder per experiment run and one per seed; CSV for
+   tables, JSONL for nested records, JSON for metadata; a data dictionary in
+   code. Deviates from the implementation plan (Parquet): volumes are small
+   and CSV opens everywhere.
+8. **Language**: English for code, docs, commits and issues; Portuguese for
+   the dissertation and `docs/pt-BR/`.
+9. **License**: GPL-2.0-or-later for all code (compatible with ns-3's GPL-2.0
+   and nsoran's GPL-3.0), CC-BY-4.0 for `data/`. To confirm with Inova Unicamp.
+
+## Consequences
+
+- Installing needs only Docker; building from source is documented but
+  secondary.
+- If the `ControlBridge` spike fails, decision 1 falls back to patches and
+  this ADR is superseded.
+- Bumping any pinned upstream version is a CHANGELOG item and reruns G0.

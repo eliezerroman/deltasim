@@ -1,0 +1,15 @@
+# docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f0-noop.yaml
+services:
+  deltasim:
+    image: ${DELTASIM_IMAGE:-ghcr.io/OWNER/deltasim:latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    working_dir: /work
+    volumes:
+      - ../configs:/work/configs        # edit configs without rebuilding
+      - ../runs:/work/runs              # results land on the host
+      - ../ns3/upstream.lock:/work/ns3/upstream.lock:ro   # read by the manifest
+    environment:
+      DELTASIM_NS3_PATH: /opt/ns-3
+    shm_size: "256m"                    # POSIX semaphores live in /dev/shm

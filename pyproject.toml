@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deltasim"
+version = "0.1.0.dev0"
+description = "Test agents on a simulated O-RAN edge, with the cost of deciding modelled in simulated time."
+readme = "README.md"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "DeltaSim contributors" }]  # TODO(F0-01): your name, as in CITATION.cff
+keywords = ["O-RAN", "ns-3", "edge computing", "agents", "LLM", "simulation"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+  "Topic :: System :: Networking",
+]
+dependencies = [
+  "pydantic>=2.7,<3",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# The ns-3 backend. nsoran is GPL-3.0 and pinned: see docs/adr/0001-structural-decisions.md.
+ns3 = ["nsoran==0.0.2"]
+
+[project.scripts]
+deltasim = "deltasim.cli:main"
+
+[project.urls]
+Source = "https://github.com/OWNER/deltasim"  # TODO(F0-01): your GitHub user
+Issues = "https://github.com/OWNER/deltasim/issues"
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "types-PyYAML",
+  "pre-commit>=3.7",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deltasim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -m 'not ns3'"
+markers = [
+  "ns3: needs a built ns-O-RAN tree (DELTASIM_NS3_PATH); run inside the container with -m ns3",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_configs = true
+check_untyped_defs = true
+ignore_missing_imports = true
+files = ["src/deltasim"]
+
+# Public contracts are fully typed; the rest is checked but not strict.
+[[tool.mypy.overrides]]
+module = ["deltasim.config.*", "deltasim.plugins", "deltasim.outputs.*", "deltasim.types", "deltasim.agents.base", "deltasim.degradations.base", "deltasim.backends.base"]
+strict = true

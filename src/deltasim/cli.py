@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The ``deltasim`` command.
+
+deltasim validate configs/experiments/f0-noop.yaml
+deltasim run configs/experiments/f0-noop.yaml --set seeds=[1]
+deltasim plugins
+deltasim config-schema > experiment.schema.json
+deltasim digest runs/f0-noop/<run>/seed-0001/ns3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from deltasim.config import ConfigError, load_experiment
+from deltasim.config.schema import Experiment
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="deltasim", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    for name, help_ in (
+        ("validate", "check a config without running"),
+        ("run", "run an experiment"),
+    ):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument("config", type=Path)
+        p.add_argument(
+            "--set",
+            dest="overrides",
+            action="append",
+            default=[],
+            metavar="KEY=VALUE",
+            help="override a field, e.g. seeds=[1,2]",
+        )
+        p.add_argument("--configs-dir", type=Path, default=None)
+        if name == "run":
+            p.add_argument(
+                "--ns3-path",
+                type=Path,
+                default=None,
+                help="built ns-O-RAN tree (default: $DELTASIM_NS3_PATH)",
+            )
+            p.add_argument("--output-root", type=Path, default=None)
+
+    sub.add_parser("plugins", help="list registered agents and degradations")
+    sub.add_parser("config-schema", help="print the JSON Schema of experiment files")
+    p = sub.add_parser("digest", help="print the SHA-256 of every KPM file in a directory")
+    p.add_argument("directory", type=Path)
+    p.add_argument("--normalize-time", action="store_true")
+
+    args = parser.parse_args(argv)
+
+    if args.command in ("validate", "run"):
+        try:
+            resolved = load_experiment(args.config, args.overrides, args.configs_dir)
+        except ConfigError as exc:
+            print(f"configuration error in {exc}", file=sys.stderr)
+            return 2
+        if args.command == "validate":
+            print(
+                f"{args.config}: ok ({len(resolved.seeds)} seed(s), "
+                f"{resolved.sim_time_ms // resolved.control_period_ms} steps per episode)"
+            )
+            return 0
+        from deltasim.runner import run_experiment
+
+        run_dir = run_experiment(resolved, args.ns3_path, args.output_root)
+        manifest = json.loads((run_dir / "manifest.json").read_text())
+        print(f"{run_dir}: {manifest['status']}")
+        return 0 if manifest["status"] == "ok" else 1
+
+    if args.command == "plugins":
+        from deltasim.agents import registry as agents
+        from deltasim.degradations import registry as degradations
+
+        print("agents:      ", ", ".join(agents.names()) or "-")
+        print("degradations:", ", ".join(degradations.names()) or "-")
+        return 0
+
+    if args.command == "config-schema":
+        print(json.dumps(Experiment.model_json_schema(), indent=2))
+        return 0
+
+    if args.command == "digest":
+        from deltasim.kpm import kpm_digest
+
+        for name, digest in kpm_digest(args.directory, normalize_time=args.normalize_time).items():
+            print(f"{digest}  {name}")
+        return 0
+    return 1  # unreachable: argparse enforces the sub-commands
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

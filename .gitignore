@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+# DeltaSim outputs and downloaded data
+runs/
+data/cache/
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

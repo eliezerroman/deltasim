@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""manifest.json: everything needed to tell how a run was produced."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+import tomllib
+from datetime import UTC, datetime
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from deltasim.config.schema import ResolvedExperiment
+from deltasim.outputs.schema import OUTPUT_SCHEMA_VERSION
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def canonical_config(resolved: ResolvedExperiment) -> str:
+    """YAML text of the resolved config, stable across runs (sorted keys)."""
+    return yaml.safe_dump(resolved.model_dump(mode="json"), sort_keys=True)
+
+
+def config_sha256(resolved: ResolvedExperiment) -> str:
+    return hashlib.sha256(canonical_config(resolved).encode()).hexdigest()
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def find_repo_root(start: Path | None = None) -> Path | None:
+    """First parent that holds ns3/upstream.lock, or None outside the repository."""
+    here = (start or Path.cwd()).resolve()
+    for candidate in (here, *here.parents):
+        if (candidate / "ns3" / "upstream.lock").is_file():
+            return candidate
+    return None
+
+
+def git_info(repo: Path | None) -> dict[str, Any]:
+    """Commit of the DeltaSim checkout; inside the image, the commit it was built from."""
+    baked = {"commit": os.environ.get("DELTASIM_GIT_COMMIT"), "dirty": None}
+    if repo is None or not (repo / ".git").exists():
+        return baked
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    try:
+        return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
+    except (OSError, subprocess.CalledProcessError):
+        return baked
+
+
+def upstream_versions(repo: Path | None) -> dict[str, Any]:
+    versions: dict[str, Any] = {}
+    if repo is not None:
+        lock = tomllib.loads((repo / "ns3" / "upstream.lock").read_text())
+        versions = {name: entry["commit"] for name, entry in lock.items()}
+    for dist in ("nsoran",):
+        try:
+            versions[dist] = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            versions[dist] = None
+    return versions
+
+
+def build_manifest(
+    resolved: ResolvedExperiment,
+    run_dir: Path,
+    episodes: list[dict[str, Any]],
+    started_utc: str,
+    status: str,
+) -> dict[str, Any]:
+    repo = find_repo_root()
+    lock = repo / "uv.lock" if repo else None
+    files = {
+        str(p.relative_to(run_dir)): sha256_file(p)
+        for p in sorted(run_dir.rglob("*"))
+        if p.is_file() and p.name != "manifest.json" and "ns3" not in p.relative_to(run_dir).parts
+    }
+    return {
+        "schema_version": OUTPUT_SCHEMA_VERSION,
+        "deltasim_version": metadata.version("deltasim"),
+        "experiment": resolved.name,
+        "git": git_info(repo),
+        "upstream": upstream_versions(repo),
+        "container": {
+            "image": os.environ.get("DELTASIM_IMAGE"),
+            "digest": os.environ.get("DELTASIM_IMAGE_DIGEST"),
+        },
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "config_sha256": config_sha256(resolved),
+        "lock_sha256": sha256_file(lock) if lock and lock.is_file() else None,
+        "seeds": resolved.seeds,
+        "started_utc": started_utc,
+        "finished_utc": utc_now(),
+        "status": status,
+        "episodes": episodes,
+        "files": files,
+    }
+
+
+def write_json(path: Path, data: dict[str, Any]) -> None:
+    path.write_text(json.dumps(data, indent=2, sort_keys=False) + "\n")

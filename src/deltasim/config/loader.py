@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Load, compose and validate an experiment before anything runs.
+
+An experiment names its parts; each part lives in its own file::
+
+    configs/experiments/f0-noop.yaml   -> scenario: {ref: scenario-a}
+    configs/scenarios/scenario-a.yaml  -> program, parameters and their limits
+    configs/agents/noop.yaml           -> plugin kind and parameters
+
+Command-line overrides (``--set scenario.params.sim_time_s=5``) are applied
+to the experiment file before validation, so they are checked the same way.
+"""
+
+from __future__ import annotations
+
+import difflib
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any, TypeVar
+
+import yaml
+from pydantic import BaseModel, ValidationError
+
+from deltasim.config.schema import (
+    AgentSpec,
+    Experiment,
+    ParamSpec,
+    ParamValue,
+    ResolvedAgent,
+    ResolvedExperiment,
+    ScenarioSpec,
+)
+from deltasim.plugins import PluginError
+
+M = TypeVar("M", bound=BaseModel)
+
+SIM_TIME_PARAM = "sim_time_s"
+
+
+class ConfigError(ValueError):
+    """A configuration problem, with every message prefixed by its file."""
+
+    def __init__(self, path: Path, problems: Iterable[str]) -> None:
+        self.path = path
+        self.problems = list(problems)
+        lines = "\n".join(f"  - {p}" for p in self.problems)
+        super().__init__(f"{path}:\n{lines}")
+
+
+def load_experiment(
+    path: Path,
+    overrides: Iterable[str] = (),
+    configs_dir: Path | None = None,
+) -> ResolvedExperiment:
+    """Return the fully resolved experiment or raise :class:`ConfigError`."""
+    path = Path(path)
+    configs_dir = configs_dir or path.resolve().parent.parent
+    raw = _read_yaml(path)
+    for item in overrides:
+        _apply_override(raw, item, path)
+    exp = _validate(Experiment, raw, path)
+
+    scenario_path = configs_dir / "scenarios" / f"{exp.scenario.ref}.yaml"
+    scenario = _validate(ScenarioSpec, _read_yaml(scenario_path), scenario_path)
+    ns3_args = _resolve_scenario_args(scenario, exp.scenario.params, path)
+    ns3_args[scenario.period_arg] = exp.episode.control_period_ms / 1000
+
+    sim_time_ms = round(float(_param_value(scenario, exp.scenario.params, SIM_TIME_PARAM)) * 1000)
+    if sim_time_ms % exp.episode.control_period_ms:
+        raise ConfigError(
+            path, [f"{SIM_TIME_PARAM} must be a multiple of episode.control_period_ms"]
+        )
+
+    agents = [_resolve_agent(configs_dir, ref.ref, ref.params) for ref in exp.agents]
+
+    return ResolvedExperiment(
+        schema_version=exp.schema_version,
+        name=exp.name,
+        description=exp.description,
+        backend=exp.backend,
+        scenario_name=scenario.name,
+        program=scenario.program,
+        ns3_args=ns3_args,
+        control_period_ms=exp.episode.control_period_ms,
+        sim_time_ms=sim_time_ms,
+        agents=agents,
+        seeds=exp.seeds,
+        output_root=exp.output.root,
+    )
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ConfigError(path, ["file not found"])
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as exc:
+        raise ConfigError(path, [f"invalid YAML: {exc}"]) from exc
+    if not isinstance(data, dict):
+        raise ConfigError(path, ["the top level must be a mapping"])
+    return data
+
+
+def _validate(model: type[M], data: Mapping[str, Any], path: Path) -> M:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError(path, _explain(exc, model)) from None
+
+
+def _explain(exc: ValidationError, model: type[BaseModel]) -> list[str]:
+    problems = []
+    for err in exc.errors():
+        loc = ".".join(str(part) for part in err["loc"]) or "(top level)"
+        msg = err["msg"]
+        if err["type"] == "extra_forbidden" and len(err["loc"]) == 1:
+            close = difflib.get_close_matches(str(err["loc"][0]), model.model_fields, n=1)
+            if close:
+                msg += f"; did you mean '{close[0]}'?"
+        problems.append(f"{loc}: {msg}")
+    return problems
+
+
+def _apply_override(raw: dict[str, Any], item: str, path: Path) -> None:
+    key, sep, value = item.partition("=")
+    if not sep or not key:
+        raise ConfigError(path, [f"override '{item}' must look like key.path=value"])
+    node = raw
+    *parents, leaf = key.split(".")
+    for part in parents:
+        node = node.setdefault(part, {})
+        if not isinstance(node, dict):
+            raise ConfigError(path, [f"override '{key}': '{part}' is not a mapping"])
+    node[leaf] = yaml.safe_load(value)
+
+
+def _param_value(spec: ScenarioSpec, given: Mapping[str, ParamValue], name: str) -> ParamValue:
+    if name not in spec.params:
+        raise ConfigError(Path(f"scenario {spec.name}"), [f"scenario must declare '{name}'"])
+    return given.get(name, spec.params[name].default)
+
+
+def _resolve_scenario_args(
+    spec: ScenarioSpec, given: Mapping[str, ParamValue], path: Path
+) -> dict[str, ParamValue]:
+    problems = []
+    for name in given:
+        if name not in spec.params:
+            close = difflib.get_close_matches(name, spec.params, n=1)
+            hint = f"; did you mean '{close[0]}'?" if close else ""
+            problems.append(
+                f"scenario.params.{name}: not a parameter of scenario '{spec.name}'{hint}"
+            )
+    args: dict[str, ParamValue] = dict(spec.fixed)
+    for name, pspec in spec.params.items():
+        value = given.get(name, pspec.default)
+        problem = _check_param(name, pspec, value)
+        if problem:
+            problems.append(f"scenario.params.{name}: {problem}")
+        args[pspec.ns3] = value
+    if problems:
+        raise ConfigError(path, problems)
+    return args
+
+
+def _check_param(name: str, spec: ParamSpec, value: ParamValue) -> str | None:
+    expected = {"bool": (bool,), "int": (int,), "float": (int, float), "str": (str,)}[spec.type]
+    if isinstance(value, bool) and spec.type != "bool":
+        return f"expected {spec.type}, got a boolean"
+    if not isinstance(value, expected):
+        return f"expected {spec.type}, got {type(value).__name__}"
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        if spec.min is not None and value < spec.min:
+            return f"{value} is below the minimum {spec.min}{spec.unit and ' ' + spec.unit}"
+        if spec.max is not None and value > spec.max:
+            return f"{value} is above the maximum {spec.max}{spec.unit and ' ' + spec.unit}"
+    return None
+
+
+def _resolve_agent(configs_dir: Path, ref: str, overrides: Mapping[str, Any]) -> ResolvedAgent:
+    from deltasim.agents import registry  # registers the built-in agents
+
+    agent_path = configs_dir / "agents" / f"{ref}.yaml"
+    spec = _validate(AgentSpec, _read_yaml(agent_path), agent_path)
+    try:
+        registry.get(spec.kind)
+    except PluginError as exc:
+        raise ConfigError(agent_path, [f"kind: {exc}"]) from None
+    return ResolvedAgent(name=spec.name, kind=spec.kind, params={**spec.params, **overrides})

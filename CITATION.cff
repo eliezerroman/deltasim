@@ -1,0 +1,31 @@
+# TODO(F0-01): fill in your surname and ORCID; add your advisor if you both agree.
+cff-version: 1.2.0
+message: "If you use DeltaSim in your research, please cite it as below."
+title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
+type: software
+version: 0.1.0.dev0
+license: GPL-2.0-or-later
+repository-code: "https://github.com/OWNER/deltasim"
+keywords: [O-RAN, ns-3, edge computing, multi-agent systems, LLM agents, simulation]
+authors:
+  - given-names: Eliezer
+    family-names: SURNAME
+    affiliation: "Universidade Estadual de Campinas (UNICAMP)"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+references:
+  - type: article
+    title: "Programmable and Customized Intelligence for Traffic Steering in 5G Networks Using Open RAN Architectures"
+    authors:
+      - {family-names: Lacava, given-names: Andrea}
+      - {family-names: Polese, given-names: Michele}
+      - {family-names: Sivaraj, given-names: Rajarajan}
+      - {family-names: Soundrarajan, given-names: Rahul}
+      - {family-names: Bhati, given-names: Bhawani Shanker}
+      - {family-names: Singh, given-names: Tarunjeet}
+      - {family-names: Zugno, given-names: Tommaso}
+      - {family-names: Cuomo, given-names: Francesca}
+      - {family-names: Melodia, given-names: Tommaso}
+    journal: "IEEE Transactions on Mobile Computing"
+    year: 2024
+    doi: 10.1109/TMC.2023.3266642
+    notes: "ns-O-RAN, the simulator DeltaSim builds on"

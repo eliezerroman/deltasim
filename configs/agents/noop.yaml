@@ -1,0 +1,5 @@
+schema_version: 1
+name: noop
+kind: noop
+description: Never acts. Checks the loop and serves as the F0 baseline.
+params: {}

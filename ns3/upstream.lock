@@ -1,0 +1,20 @@
+# Exact upstream versions DeltaSim is built and tested against.
+# Read by ns3/scripts/fetch-ns3.sh, docker/Dockerfile and the run manifest.
+# Changing a commit here is a release-note item (CHANGELOG.md) and may change results.
+
+["ns-o-ran-ns3-mmwave"]
+url = "https://github.com/wineslab/ns-o-ran-ns3-mmwave"
+commit = "8c42089d0859396589f0dbb5a4dca29327ba756c"
+license = "GPL-2.0-only"
+
+["sim-ns3-o-ran-e2"]
+# ns-3 module "oran-interface", cloned into <ns-3>/contrib/oran-interface
+url = "https://github.com/o-ran-sc/sim-ns3-o-ran-e2"
+commit = "cf1a4bce7b40b09a80abff05e7a30c113d36353b"
+license = "GPL-2.0-only"
+
+["ns-o-ran-e2-sim"]
+# e2sim library, installed in /usr/local before ns-3 is configured
+url = "https://github.com/wineslab/ns-o-ran-e2-sim"
+commit = "951b3e9e99b47260f1525d2a95fa4b2f8065530e"
+license = "see upstream repository"

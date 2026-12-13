@@ -1,0 +1,13 @@
+# DeltaSim documentation
+
+Organised by what you need ([Diátaxis](https://diataxis.fr/)).
+
+| Section | For | Pages |
+| --- | --- | --- |
+| Tutorials | learning by doing, start to finish | [01 · First experiment](tutorials/01-first-experiment.md) |
+| How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [planned guides](how-to/README.md) |
+| Reference | looking something up | [Configuration](reference/configuration.md) · [Output files](reference/outputs.md) |
+| Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
+
+Reading order for a newcomer (under an hour): README → Architecture →
+Tutorial 01 → ADR-0001.

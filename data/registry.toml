@@ -1,0 +1,6 @@
+# One entry per large file. Example (F2):
+# ["replay/resnet18-int8-imagenetc.csv.gz"]
+# url = "https://zenodo.org/records/<id>/files/resnet18-int8-imagenetc.csv.gz"
+# sha256 = "<64 hex chars>"
+# license = "CC-BY-4.0"
+# description = "Accuracy and latency of ResNet-18 INT8 per ImageNet-C corruption"

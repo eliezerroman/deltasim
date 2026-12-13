@@ -1,0 +1,18 @@
+# F0: scenario A with a do-nothing agent. Checks the lockstep loop, the
+# outputs and the manifest, and measures wall time per episode (gate G0).
+schema_version: 1
+name: f0-noop
+description: Scenario A with a do-nothing agent; checks the loop and measures wall time.
+backend: ns3
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 10
+episode:
+  control_period_ms: 100
+agents:
+  - ref: noop
+degradations: []
+seeds: [1, 2]
+output:
+  root: runs

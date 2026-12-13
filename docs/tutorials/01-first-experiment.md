@@ -1,0 +1,80 @@
+# Tutorial 01 · Your first experiment
+
+You will run scenario A with an agent that does nothing, read what DeltaSim
+wrote, and check that the same seed gives the same network. About 20 minutes
+plus the image download.
+
+You need: Linux x86-64, Docker with Compose, 8 GB of RAM, a terminal.
+
+## 1. Get DeltaSim
+
+```bash
+git clone https://github.com/OWNER/deltasim.git
+cd deltasim
+docker compose -f docker/compose.yaml pull
+```
+
+## 2. Check the experiment before running it
+
+```bash
+docker compose -f docker/compose.yaml run --rm deltasim \
+    deltasim validate configs/experiments/f0-noop.yaml
+```
+
+Expected: `configs/experiments/f0-noop.yaml: ok (2 seed(s), 100 steps per episode)`.
+Now break it on purpose, with a typo:
+
+```bash
+docker compose -f docker/compose.yaml run --rm deltasim \
+    deltasim validate configs/experiments/f0-noop.yaml --set scenario.params.uess=3
+```
+
+DeltaSim stops before starting ns-3 and says
+`scenario.params.uess: not a parameter of scenario 'scenario-a'; did you mean 'ues'?`.
+
+## 3. Run it
+
+Two seeds of 10 simulated seconds each. With the optimized build this takes a
+few minutes; see [performance](../explanation/performance.md).
+
+```bash
+docker compose -f docker/compose.yaml run --rm deltasim \
+    deltasim run configs/experiments/f0-noop.yaml
+```
+
+The last line prints the run directory, for example
+`runs/f0-noop/20270108T142233Z-3f9c2a1: ok`.
+
+## 4. Read the results
+
+```text
+runs/f0-noop/20270108T142233Z-3f9c2a1/
+├── manifest.json          versions, hashes, seeds, status
+├── config.resolved.yaml   the full configuration that ran
+├── summary.csv            one row per seed
+└── seed-0001/
+    ├── episode.json       ns-3 command line, KPM file hashes
+    ├── steps.csv          one row per 100 ms control step
+    └── ns3/<id>/          raw ns-O-RAN output (du-cell-2.txt, cu-up-cell-1.txt, ...)
+```
+
+Every column is described in the [output reference](../reference/outputs.md).
+Open `summary.csv`: `wall_per_sim_s` tells how many wall seconds one simulated
+second costs on your machine.
+
+## 5. Same seed, same network
+
+```bash
+docker compose -f docker/compose.yaml run --rm deltasim \
+    deltasim run configs/experiments/f0-noop.yaml --set seeds=[1]
+```
+
+Compare `kpm_sha256` for seed 1 in both `summary.csv` files: they are equal.
+Change the seed and they differ. This is gate G0, also automated in
+`tests/regression/test_determinism.py`.
+
+## Next
+
+- Change `scenario.params.ues` or `sim_time_s` and rerun.
+- Read the [architecture](../explanation/architecture.md) to see what happened
+  at each step.

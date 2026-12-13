@@ -1,0 +1,21 @@
+# Scenario A: 1 LTE eNB + 1 co-located NR gNB, UEs with random-walk mobility.
+# Program: ns3/scenarios/deltasim-scenario-a.cc
+schema_version: 1
+name: scenario-a
+description: >
+  1 LTE eNB and 1 co-located NR gNB (EN-DC), UEs with random-walk mobility
+  and one constant UDP downlink flow each.
+program: deltasim-scenario-a
+period_arg: indicationPeriodicity   # receives episode.control_period_ms / 1000
+params:
+  sim_time_s:     {ns3: simTime, type: float, default: 10.0, min: 0.3, max: 600, unit: s, description: Simulated time of one episode.}
+  ues:            {ns3: ues, type: int, default: 6, min: 1, max: 32, description: UEs attached to the gNB.}
+  cell_radius_m:  {ns3: cellRadius, type: float, default: 200.0, min: 10, max: 2000, unit: m, description: Half side of the square where UEs walk.}
+  min_speed_mps:  {ns3: minSpeed, type: float, default: 2.0, min: 0, max: 40, unit: m/s, description: Minimum UE speed.}
+  max_speed_mps:  {ns3: maxSpeed, type: float, default: 4.0, min: 0, max: 40, unit: m/s, description: Maximum UE speed.}
+  udp_interval_us: {ns3: udpIntervalUs, type: int, default: 1000, min: 100, max: 1000000, unit: us, description: Interval between 1280-byte downlink packets per UE.}
+fixed:                               # set by DeltaSim, not editable from experiments
+  enableE2FileLogging: true
+  useSemaphores: true
+  controlFileName: qos_actions.csv
+  fixedStartTime: true

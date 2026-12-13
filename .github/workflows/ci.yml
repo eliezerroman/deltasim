@@ -1,0 +1,23 @@
+# Fast checks on every push and pull request (~2 min). No ns-3 here.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install (locked)
+        run: uv sync --frozen --all-extras
+      - name: Lint and format
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Types
+        run: uv run mypy
+      - name: Unit tests
+        run: uv run pytest
+      - name: Validate every experiment config
+        run: for f in configs/experiments/*.yaml; do uv run deltasim validate "$f"; done

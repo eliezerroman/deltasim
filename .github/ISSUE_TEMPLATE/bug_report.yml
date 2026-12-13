@@ -1,0 +1,26 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The command you ran and the experiment YAML (or its name).
+      render: shell
+    validations: {required: true}
+  - type: textarea
+    id: manifest
+    attributes:
+      label: manifest.json of the run, if one was written
+      render: json
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: "Container image tag, or OS + how you installed ns-3"

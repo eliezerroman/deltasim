@@ -25,6 +25,7 @@ repos:
         pass_filenames: false
       - id: deltasim-validate
         name: validate experiment configs
-        entry: uv run deltasim validate
+        # deltasim validate takes one file; pre-commit passes all of them
+        entry: bash -c 'for f in "$@"; do uv run deltasim validate "$f" || exit 1; done' --
         language: system
         files: ^configs/experiments/.*\.yaml$

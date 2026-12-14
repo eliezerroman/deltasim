@@ -58,4 +58,54 @@ docker compose -f docker/compose.yaml run --rm -v "$PWD/studies:/work/studies:ro
 
 ## Results
 
-Filled in when the study has run.
+Run on 2026-12-14 (105 runs, all ok, 44 minutes with 4 runs at a time on 4
+cores). The full tables are in [results/report.md](results/report.md), the
+numbers in [results/points.csv](results/points.csv) and
+[results/per_ue.csv](results/per_ue.csv). The same seeds give the same numbers
+on any machine (gate G0).
+
+1. **NR is the weaker and the more variable layer.** LTE alone carries about
+   70 Mb/s with every seed (69.5 to 70.3); NR alone carries 31 to 56 Mb/s
+   depending on the seed, that is on where the UEs walk and whether they see
+   the gNB. Both have 20 MHz; NR is at 3.5 GHz, in a street-canyon channel, with
+   single-element antennas.
+2. **At the default load (61 Mb/s) there is little to adapt.** LTE alone
+   delivers 99.6% of the packets, and sending everything over LTE is the best
+   fixed split with every seed. Room: +0.3% of packets with a split per UE,
+   +2.2% with a split per UE and period, about 1 ms of delay out of 16 ms
+   (10 ms of which is the fixed link to the remote host).
+3. **Between 77 and 108 Mb/s no fixed split delivers 99%**, and the best one
+   changes with the seed (LTE share 0.4 to 0.75; throughput is flat between
+   0.6 and 0.75). Room grows with the load: +0.7% to +2.1% with a split per UE,
+   +2.3% to +4.9% per UE and period, where 13% to 32% of the UE-periods have a
+   clearly better split than the best fixed one.
+4. **At 123 Mb/s**, above the about 116 Mb/s that LTE and NR carry together,
+   the room is largest (+3.0% per UE, +6.0% per UE and period), but every split
+   loses at least 15% of the packets.
+5. **Seeds differ more than splits.** At 92 Mb/s the best fixed split delivers
+   83.6 to 89.2 Mb/s depending on the seed, a wider range than the room
+   itself. Gate G1 must compare an agent with the baseline on the same seeds
+   (paired), with more than three of them.
+
+The room figures are upper bounds: they combine runs in which the other UEs
+had other splits.
+
+## What this means for gate G1
+
+With the current defaults, an adaptive agent has almost nothing to win over
+the best fixed split, so G1 would say little. The options, for the decision
+with the advisor:
+
+- **Raise the load** to 92 or 108 Mb/s (`udp_interval_us` 667 or 571), with
+  delivered traffic as the G1 metric. The smallest change, but the room is
+  a few percent at best.
+- **Make NR the capacity layer**, as in 5G deployments at 3.5 GHz (wider NR
+  carrier, antenna arrays), and calibrate again. This likely gives more room
+  and a more realistic trade-off (NR fast but fragile, LTE slower but steady),
+  at the cost of changing scenario A further.
+- **Keep the defaults and judge by delay**: about 1 ms of room. Not
+  recommended.
+
+Changing a default of scenario A changes the reference hashes of F0
+(`docs/explanation/performance.md`); adding a parameter whose default keeps
+today's value does not.

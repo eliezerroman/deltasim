@@ -30,6 +30,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   parameters before ns-3 starts; `--set` reaches list items
   (`agents.0.params.lte_fraction=0.7`).
 - How-to guide "Add an agent", tested end to end.
+- Calibration study of scenario A (`studies/f1-calibration`): fixed splits
+  over load x LTE share x seed, and how much room they leave to an
+  adaptive agent; scripts and results.
 
 ### Changed
 - **Breaking:** `Action(kind, target, value)` is replaced by `SetLteSplit`;

@@ -8,15 +8,21 @@
  *
  * Parameter names follow the conventions of the ns-O-RAN scenarios and of the
  * nsoran Python package (ues, simTime, indicationPeriodicity, useSemaphores,
- * controlFileName, enableE2FileLogging), because nsoran passes every scenario
- * parameter as --name=value and its datalake reads the "ues" parameter.
+ * enableE2FileLogging), because nsoran passes every scenario parameter as
+ * --name=value and its datalake reads the "ues" parameter.
  * The seed is ns-3's own global value: --RngRun=<n>.
  *
- * Example (offline, no Python side):
+ * Control actions go through DeltaSim's ControlBridge (contrib/deltasim), not
+ * through the eNB's own control file: the bridge runs the lockstep handshake
+ * and applies each action at its own simulated instant.
+ *
+ * Examples (offline, no Python side):
  *   ./ns3 run "deltasim-scenario-a --simTime=2 --RngRun=1"
+ *   ./ns3 run "deltasim-scenario-a --simTime=2 --actionsFileName=deltasim_actions.csv"
  */
 
 #include "ns3/applications-module.h"
+#include "ns3/control-bridge.h"
 #include "ns3/core-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/lte-enb-net-device.h"
@@ -62,7 +68,7 @@ main(int argc, char* argv[])
     double indicationPeriodicity = 0.1;  // s, E2 KPM period = control period T
     bool enableE2FileLogging = true;     // KPMs to CSV files in the working directory
     bool useSemaphores = false;          // lockstep with the Python side (nsoran)
-    std::string controlFileName = "";    // read by LteEnbNetDevice::ReadControlFile
+    std::string actionsFileName = "";    // read by the ControlBridge; empty = no control
     double cellRadius = 200.0;           // m, UEs walk inside [0, 2R] x [0, 2R]
     double minSpeed = 2.0;               // m/s
     double maxSpeed = 4.0;               // m/s
@@ -78,7 +84,9 @@ main(int argc, char* argv[])
     cmd.AddValue("enableE2FileLogging", "Write KPMs to CSV instead of sending them to a RIC",
                  enableE2FileLogging);
     cmd.AddValue("useSemaphores", "Run in lockstep with an external controller", useSemaphores);
-    cmd.AddValue("controlFileName", "Control file read at every period", controlFileName);
+    cmd.AddValue("actionsFileName",
+                 "Actions file read by the ControlBridge at every period (empty: no control)",
+                 actionsFileName);
     cmd.AddValue("cellRadius", "Half side of the square where UEs walk (m)", cellRadius);
     cmd.AddValue("minSpeed", "Minimum UE speed (m/s)", minSpeed);
     cmd.AddValue("maxSpeed", "Maximum UE speed (m/s)", maxSpeed);
@@ -92,6 +100,8 @@ main(int argc, char* argv[])
     NS_ABORT_MSG_IF(ues == 0, "ues must be >= 1");
     NS_ABORT_MSG_IF(simTime <= 0.2, "simTime must be > 0.2 s");
     NS_ABORT_MSG_IF(minSpeed > maxSpeed, "minSpeed must be <= maxSpeed");
+    NS_ABORT_MSG_IF(useSemaphores && actionsFileName.empty(),
+                    "useSemaphores needs actionsFileName: the ControlBridge runs the lockstep");
 
     // ---- E2 / KPM reporting
     Config::SetDefault("ns3::MmWaveHelper::E2ModeLte", BooleanValue(true));
@@ -111,9 +121,9 @@ main(int argc, char* argv[])
     Config::SetDefault("ns3::MmWaveEnbNetDevice::EnableE2FileLogging",
                        BooleanValue(enableE2FileLogging));
 
-    // ---- Lockstep with the Python side (only the LTE eNB runs the handshake)
-    Config::SetDefault("ns3::LteEnbNetDevice::UseSemaphores", BooleanValue(useSemaphores));
-    Config::SetDefault("ns3::LteEnbNetDevice::ControlFileName", StringValue(controlFileName));
+    // ---- The eNB's own control path stays off; the ControlBridge replaces it
+    Config::SetDefault("ns3::LteEnbNetDevice::UseSemaphores", BooleanValue(false));
+    Config::SetDefault("ns3::LteEnbNetDevice::ControlFileName", StringValue(""));
 
     // ---- Radio
     Config::SetDefault("ns3::MmWaveHelper::UseIdealRrc", BooleanValue(true));
@@ -225,9 +235,23 @@ main(int argc, char* argv[])
     sources.Start(MilliSeconds(100));
     sources.Stop(Seconds(simTime - 0.1));
 
+    // ---- Control: lockstep handshake and actions at their own instant
+    Ptr<deltasim::ControlBridge> bridge;
+    if (!actionsFileName.empty())
+    {
+        bridge = CreateObjectWithAttributes<deltasim::ControlBridge>(
+            "ActionsFile",
+            StringValue(actionsFileName),
+            "UseSemaphores",
+            BooleanValue(useSemaphores));
+        bridge->Install(DynamicCast<LteEnbNetDevice>(lteEnbDevs.Get(0)),
+                        Seconds(indicationPeriodicity));
+    }
+
     NS_LOG_UNCOND("deltasim-scenario-a: ues=" << ues << " simTime=" << simTime
                                               << " T=" << indicationPeriodicity
-                                              << " useSemaphores=" << useSemaphores);
+                                              << " useSemaphores=" << useSemaphores
+                                              << " actionsFileName=" << actionsFileName);
 
     Simulator::Stop(Seconds(simTime));
     Simulator::Run();

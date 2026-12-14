@@ -49,14 +49,16 @@ class Action:
             ``"qos_split"`` for the LTE/NR split of one UE.
         target: IMSI of the UE or id of the cell the action applies to.
         value: action parameter, e.g. the share of traffic sent over LTE.
-        t_apply_ms: simulated instant at which ns-3 applies it (t_aplic).
-            ``None`` means "as soon as read", the ns-O-RAN default.
+        delay_ms: simulated time between the decision instant t_dec and the
+            moment ns-3 applies the action: t_apply = t_dec + delay_ms. The
+            ControlBridge schedules it with nanosecond resolution; 0 applies
+            it at t_dec.
     """
 
     kind: str
     target: int
     value: float
-    t_apply_ms: int | None = None
+    delay_ms: float = 0.0
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,23 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+### Added
+- ns-3 module `deltasim` (`ns3/contrib/deltasim`) with the `ControlBridge`:
+  it runs the lockstep handshake, applies each action at
+  `t_dec + delay` with nanosecond resolution through public ns-O-RAN APIs
+  (no patches), and logs every action in `applied.csv`.
+- `deltasim doctor` checks that the module is linked, known to CMake, built
+  and up to date.
+
+### Changed
+- `Action.t_apply_ms` is replaced by `Action.delay_ms` (relative to the
+  decision instant `t_dec = k·T + 5 ms`).
+- Scenario A reads `deltasim_actions.csv` (parameter `actionsFileName`)
+  instead of ns-O-RAN's `qos_actions.csv` (`controlFileName`), whose
+  timestamp column ns-O-RAN ignores.
+- `ns3/scripts/build-ns3.sh` re-runs CMake on an existing tree, keeping its
+  options, so that a newly linked module is found.
+
 ## [0.1.0] - 2026-12-13
 
 DOI: [10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044).

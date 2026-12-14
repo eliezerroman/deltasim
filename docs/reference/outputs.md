@@ -60,3 +60,12 @@ output file except the raw `ns3/` folders).
 `timestamp` in simulated ms (scenario A pins the start offset to 0). Their
 columns are defined by ns-O-RAN (`src/lte/model/lte-enb-net-device.cc`,
 `src/mmwave/model/mmwave-enb-net-device.cc`).
+
+## Control files in `ns3/<nsoran run id>/`
+
+`deltasim_actions.csv` is the hand-off from Python to ns-3 and is empty after
+each step. `applied.csv` has one row per action the `ControlBridge` received:
+when it was observed, decided, due and applied, and its `status` (`applied`,
+`unknown_ue`, `episode_ended`). Both formats are in the
+[module README](../../ns3/contrib/deltasim/README.md#controlbridge). In F1,
+`applied.csv` joins the output schema above.

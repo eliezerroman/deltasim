@@ -14,13 +14,14 @@ flowchart LR
         direction TB
         SCN["scenario program<br/>deltasim-scenario-a"]
         ENB["LteEnbNetDevice<br/>KPM reports, LTE/NR split"]
-        MOD["contrib/deltasim module<br/>ControlBridge (F1), TaskOffloadApp (F2)"]
+        MOD["contrib/deltasim module<br/>ControlBridge, OutcomeRecorder (F1),<br/>TaskOffloadApp (F2)"]
     end
     subgraph RUN["run directory: runs/&lt;exp&gt;/&lt;run&gt;/seed-NNNN/ns3/"]
         direction TB
         KPM[("KPM CSVs<br/>du-cell, cu-up-cell, cu-cp-cell")]
         CTL[("actions file<br/>deltasim_actions.csv")]
         APL[("applied.csv")]
+        OCM[("outcome.csv,<br/>outcome_totals.csv")]
         SEM{{"semaphores<br/>/sem_metrics_&lt;dir&gt;<br/>/sem_control_&lt;dir&gt;"}}
     end
     subgraph PY["Python process (package deltasim)"]
@@ -32,7 +33,7 @@ flowchart LR
         AGT["agents (plugins)<br/>noop (F0), xApp (F1), LLM (F3)"]
     end
     LLM["LLM server<br/>OpenAI-compatible API (F3)"]
-    OUT[("outputs<br/>manifest.json, summary.csv,<br/>steps.csv, episode.json")]
+    OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>outcome.csv, actions.csv, episode.json")]
 
     SCN --- ENB
     SCN --- MOD
@@ -40,6 +41,7 @@ flowchart LR
     MOD <-- post / wait --> SEM
     MOD -- reads --> CTL
     MOD -- writes --> APL
+    MOD -- writes --> OCM
     MOD -- SetUeQoS --> ENB
     BCK -- reads --> KPM
     BCK <-- post / wait --> SEM
@@ -48,6 +50,8 @@ flowchart LR
     ENV <--> AGT
     AGT -.-> LLM
     RNR --> OUT
+    OCM --> RNR
+    APL --> RNR
 ```
 
 | Block | Lives in | Stable or swappable |
@@ -91,6 +95,24 @@ to it in F1, the inference time Δ of the hardware profile in F3. With delay 0
 an action is applied at `t_dec`, as ns-O-RAN's own control file does. The
 eNB's own control path stays off; see the
 [module README](../../ns3/contrib/deltasim/README.md) for the file formats.
+
+## How the outcome is measured
+
+What the agents see and what the experiment is judged by come from different
+places. Agents see the KPM reports, which the eNB writes and resets on its
+own reporting schedule. The outcome (throughput, delay and delivery of every
+UE's downlink) is measured where the packets end: the module's
+OutcomeRecorder listens to each UE's receiving application and reads the send
+time stamped in every packet, then writes `outcome.csv` per period and
+`outcome_totals.csv` when the simulation ends. A change to what agents observe
+(a degradation, a different KPM) therefore cannot change how the outcome is
+counted, and recording it does not change the simulation: the KPM hashes of
+gate G0 are the same with and without it.
+
+After each seed the runner joins `applied.csv` with the actions the agents
+returned into `actions.csv`, and turns the recorder's files into the seed's
+`outcome.csv` and the `dl_*` columns of `summary.csv`; see the
+[output reference](../reference/outputs.md).
 
 ## Repository layout
 

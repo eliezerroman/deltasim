@@ -29,6 +29,15 @@ class Agent(ABC):
         self.name = name
         self.params = dict(params)
 
+    @classmethod
+    def check_params(cls, params: Mapping[str, Any]) -> list[str]:
+        """Problems with ``params``, one per string, as ``name: what is wrong``.
+
+        Called when the configuration is loaded, so ``deltasim validate``
+        reports them before ns-3 starts. The default accepts anything.
+        """
+        return []
+
     def reset(self, seed: int) -> None:  # noqa: B027 - optional hook
         """Called at the start of every episode. Seed any randomness here."""
 

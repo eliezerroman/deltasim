@@ -8,6 +8,7 @@ The rule is **no patches to ns-O-RAN**: only public APIs; see
 | Class | Phase | Role |
 | --- | --- | --- |
 | `ControlBridge` | F1 | Runs the lockstep handshake with Python, reads `deltasim_actions.csv` at every decision instant, schedules each action at `t_dec + delay_ns` and applies it with the public `LteEnbNetDevice::SetUeQoS`. Writes `applied.csv`. |
+| `OutcomeRecorder` | F1 | Measures what each UE receives (throughput, one-way delay) at the UE, per control period, independently of the KPMs the agents observe. Writes `outcome.csv` and `outcome_totals.csv`. |
 | `TaskOffloadApp` | F2 | Sends a task as TCP packets on the UE uplink to the MEC or cloud host and logs when it fully arrives (designed, not implemented). |
 
 ## ControlBridge
@@ -47,6 +48,32 @@ actions file written beforehand drives ns-3 alone.
 Why not ns-O-RAN's control file: it is read once per period and applied at
 that moment, ignoring its timestamp column, so every delay would be rounded up
 to the next multiple of T.
+
+## OutcomeRecorder
+
+The KPM files are what agents see; the outcome is what they are judged by, so
+it is measured apart. ns-O-RAN's own PDCP statistics (`DlE2PdcpStats.txt`)
+are not used for this: the eNB and gNB reset them when they build their
+reports, so their periods follow the reporting schedule.
+
+The recorder listens to each UE's `PacketSink` and reads the sequence number
+and send time that `UdpClient` writes in every packet (`SeqTsHeader`). When
+the simulation ends it writes:
+
+```text
+outcome.csv          one row per UE per period T
+t_ms,imsi,rx_packets,rx_bytes,delay_mean_ms,delay_max_ms
+200,3,100,128000,15.185316,19.999999
+
+outcome_totals.csv   one row per UE
+imsi,tx_packets,tx_bytes,rx_packets,rx_bytes
+3,9800,12544000,9715,12435200
+```
+
+A row stamped `t_ms` covers packets received in `(t_ms − T, t_ms]`. Delay is
+one way, from the server's application to the UE's, so it includes the core
+network. The recorder schedules no events and draws no random numbers: a run
+with it gives the same KPM files as a run without it.
 
 ## Building
 

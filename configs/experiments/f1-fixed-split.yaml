@@ -1,0 +1,19 @@
+# F1: scenario A with a fixed LTE/NR split, the baseline of gate G1.
+# Change the split without editing files:
+#   deltasim run configs/experiments/f1-fixed-split.yaml --set agents.0.params.lte_fraction=0.7
+schema_version: 1
+name: f1-fixed-split
+description: Scenario A with the same LTE/NR split for every UE, set once.
+backend: ns3
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 10
+episode:
+  control_period_ms: 100
+agents:
+  - ref: fixed-split
+degradations: []
+seeds: [1]
+output:
+  root: runs

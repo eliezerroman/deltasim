@@ -1,0 +1,9 @@
+schema_version: 1
+name: fixed-split
+kind: fixed-split
+description: >-
+  Sets every UE's LTE/NR split once and never changes it. At 0.5 (ns-3's
+  default) it is the 50/50 baseline of gate G1.
+params:
+  lte_fraction: 0.5   # share of each UE's downlink packets sent over LTE
+  per_ue: {}          # optional overrides, e.g. {3: 0.7}

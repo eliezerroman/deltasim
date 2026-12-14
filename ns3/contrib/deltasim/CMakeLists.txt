@@ -3,7 +3,13 @@
 # ns3/scripts/link-into-ns3.sh. No patches to ns-O-RAN: only public APIs.
 build_lib(
   LIBNAME deltasim
-  SOURCE_FILES model/control-bridge.cc
-  HEADER_FILES model/control-bridge.h
-  LIBRARIES_TO_LINK ${liblte}
+  SOURCE_FILES
+    model/control-bridge.cc
+    model/outcome-recorder.cc
+  HEADER_FILES
+    model/control-bridge.h
+    model/outcome-recorder.h
+  LIBRARIES_TO_LINK
+    ${liblte}
+    ${libapplications}
 )

@@ -63,7 +63,72 @@ SUMMARY = TableSchema(
         Column("wall_time_s", "float", "s", "Wall time of the whole episode."),
         Column("wall_per_sim_s", "float", "", "Wall seconds per simulated second."),
         Column("kpm_sha256", "str", "", "SHA-256 over the per-file KPM digests."),
+        Column(
+            "dl_throughput_mbps",
+            "float",
+            "Mb/s",
+            "Downlink bits received by all UEs, divided by the episode length.",
+        ),
+        Column(
+            "dl_delay_ms",
+            "float",
+            "ms",
+            "One-way application delay, server to UE, averaged over all packets received.",
+        ),
+        Column("dl_delivery", "float", "", "Downlink packets received / sent, all UEs (0-1)."),
     ),
 )
 
-TABLES = (STEPS, SUMMARY)
+OUTCOME = TableSchema(
+    file="outcome.csv",
+    level="episode",
+    description=(
+        "What each UE received, measured at the UE by ns-3's OutcomeRecorder: one row "
+        "per UE per period T. A row stamped t_ms covers packets received in "
+        "(t_ms - T, t_ms]. Agents never see it; it is what they are judged by."
+    ),
+    columns=(
+        Column("t_ms", "int", "ms", "End of the period."),
+        Column("imsi", "int", "", "UE."),
+        Column("rx_packets", "int", "", "Downlink packets received in the period."),
+        Column("rx_mbps", "float", "Mb/s", "Downlink throughput received in the period."),
+        Column(
+            "delay_mean_ms",
+            "float",
+            "ms",
+            "Mean one-way delay of those packets; empty if none was received.",
+        ),
+        Column("delay_max_ms", "float", "ms", "Largest one-way delay; empty if none."),
+    ),
+)
+
+ACTIONS = TableSchema(
+    file="actions.csv",
+    level="episode",
+    description=(
+        "Every action an agent sent, joined with what ns-3's ControlBridge did with it "
+        "(its applied.csv). Times are simulated; t_apply = t_dec + delay."
+    ),
+    columns=(
+        Column("action_id", "int", "", "1, 2, ... in the order actions were sent."),
+        Column("k", "int", "", "Control step at which the agent decided it."),
+        Column("agent", "str", "", "Name of the agent."),
+        Column("type", "str", "", "Action type, e.g. SetLteSplit."),
+        Column("imsi", "int", "", "UE the action applies to."),
+        Column("lte_fraction", "float", "", "Share of the UE's downlink packets sent over LTE."),
+        Column("delay_ms", "float", "ms", "Requested delay after the decision instant."),
+        Column("t_obs_ms", "int", "ms", "Newest KPM timestamp the agent had seen."),
+        Column("t_dec_ms", "float", "ms", "Decision instant, k x T + 5 ms."),
+        Column("t_apply_ms", "float", "ms", "Instant the action was due."),
+        Column("t_applied_ms", "float", "ms", "Instant ns-3 applied it; empty if it was not."),
+        Column(
+            "status",
+            "str",
+            "",
+            "applied, unknown_ue (no such UE attached), episode_ended (due after the end), "
+            "or missing (never reached ns-3: the episode fails).",
+        ),
+    ),
+)
+
+TABLES = (STEPS, SUMMARY, OUTCOME, ACTIONS)

@@ -27,7 +27,7 @@ from typing import Any, ClassVar
 from nsoran.ns_env import NsOranEnv
 
 from deltasim.kpm import KpmReader
-from deltasim.types import Action, KpmRow
+from deltasim.types import Action, KpmRow, SetLteSplit
 
 CONTROL_FILE = "deltasim_actions.csv"
 """Read by DeltaSim's ControlBridge (ns3/contrib/deltasim), which applies each
@@ -101,9 +101,9 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
     def _compute_action(self, action: Sequence[Action]) -> list[tuple[Any, ...]]:
         rows = []
         for a in action:
-            if a.kind != "qos_split":
-                raise NotImplementedError(f"action kind '{a.kind}' is not supported yet")
-            rows.append((self._next_action_id, a.target, a.value, round(a.delay_ms * 1e6)))
+            if not isinstance(a, SetLteSplit):
+                raise NotImplementedError(f"the ns-3 backend cannot apply {type(a).__name__}")
+            rows.append((self._next_action_id, a.imsi, a.lte_fraction, round(a.delay_ms * 1e6)))
             self._next_action_id += 1
         return rows
 

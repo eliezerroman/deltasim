@@ -14,7 +14,9 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
 └── seed-<NNNN>/
     ├── episode.json
     ├── steps.csv
-    └── ns3/<nsoran run id>/    raw ns-O-RAN files, unchanged
+    ├── outcome.csv            what each UE received, per period
+    ├── actions.csv            every action sent and what ns-3 did with it
+    └── ns3/<nsoran run id>/    raw ns-O-RAN and ns-3 files, unchanged
 ```
 
 ## summary.csv · one row per seed
@@ -28,6 +30,13 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
 | wall_time_s | float | s | Wall time of the whole episode. |
 | wall_per_sim_s | float | | Wall seconds per simulated second. |
 | kpm_sha256 | str | | SHA-256 over the per-file KPM digests: equal hashes, equal network. |
+| dl_throughput_mbps | float | Mb/s | Downlink bits received by all UEs, divided by the episode length (periods × T). |
+| dl_delay_ms | float | ms | One-way application delay, server to UE, averaged over every packet received. |
+| dl_delivery | float | | Downlink packets received / sent, all UEs (0–1). |
+
+The three `dl_` columns are the outcome of the episode, measured at the UEs
+(see `outcome.csv`); they are what agents are compared by. They are empty when
+the scenario has no `OutcomeRecorder`.
 
 ## steps.csv · one row per control step
 
@@ -43,6 +52,43 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
 
 ns-3 stops at `simTime`, so the last period is never delivered: an episode of
 `sim_time_s / T` periods has `sim_time_s / T − 1` steps.
+
+## outcome.csv · one row per UE per period
+
+Measured at the UEs by ns-3's `OutcomeRecorder`, independent of the KPM files
+(which agents observe, and which ns-O-RAN resets on its reporting schedule).
+A row stamped `t_ms` covers packets received in `(t_ms − T, t_ms]`. Every UE
+has a row in every period.
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| t_ms | int | ms | End of the period. |
+| imsi | int | | UE. |
+| rx_packets | int | | Downlink packets received in the period. |
+| rx_mbps | float | Mb/s | Downlink throughput received in the period. |
+| delay_mean_ms | float | ms | Mean one-way delay of those packets (server application to UE application); empty if none was received. |
+| delay_max_ms | float | ms | Largest one-way delay; empty if none. |
+
+## actions.csv · one row per action
+
+Every action an agent sent, joined with what the `ControlBridge` did with it
+(`applied.csv`). If an action never reached ns-3, its status is `missing` and
+the episode fails.
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| action_id | int | | 1, 2, ... in the order actions were sent. |
+| k | int | | Control step at which the agent decided it. |
+| agent | str | | Name of the agent. |
+| type | str | | Action type, e.g. `SetLteSplit`. |
+| imsi | int | | UE the action applies to. |
+| lte_fraction | float | | Share of the UE's downlink packets sent over LTE. |
+| delay_ms | float | ms | Requested delay after the decision instant. |
+| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen. |
+| t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
+| t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
+| t_applied_ms | float | ms | Instant ns-3 applied it; empty if it was not. |
+| status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end) or `missing`. |
 
 ## manifest.json
 
@@ -61,11 +107,10 @@ output file except the raw `ns3/` folders).
 columns are defined by ns-O-RAN (`src/lte/model/lte-enb-net-device.cc`,
 `src/mmwave/model/mmwave-enb-net-device.cc`).
 
-## Control files in `ns3/<nsoran run id>/`
+## DeltaSim's files in `ns3/<nsoran run id>/`
 
-`deltasim_actions.csv` is the hand-off from Python to ns-3 and is empty after
-each step. `applied.csv` has one row per action the `ControlBridge` received:
-when it was observed, decided, due and applied, and its `status` (`applied`,
-`unknown_ue`, `episode_ended`). Both formats are in the
-[module README](../../ns3/contrib/deltasim/README.md#controlbridge). In F1,
-`applied.csv` joins the output schema above.
+Written by ns-3 next to the KPM files, and converted into the tables above:
+`deltasim_actions.csv` (the hand-off from Python, empty after each step),
+`applied.csv` (one row per action, from the `ControlBridge`), `outcome.csv`
+and `outcome_totals.csv` (from the `OutcomeRecorder`). Their formats are in
+the [module README](../../ns3/contrib/deltasim/README.md).

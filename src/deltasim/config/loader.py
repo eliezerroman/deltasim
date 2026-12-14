@@ -135,13 +135,28 @@ def _apply_override(raw: dict[str, Any], item: str, path: Path) -> None:
     key, sep, value = item.partition("=")
     if not sep or not key:
         raise ConfigError(path, [f"override '{item}' must look like key.path=value"])
-    node = raw
+    node: Any = raw
     *parents, leaf = key.split(".")
     for part in parents:
-        node = node.setdefault(part, {})
-        if not isinstance(node, dict):
-            raise ConfigError(path, [f"override '{key}': '{part}' is not a mapping"])
-    node[leaf] = yaml.safe_load(value)
+        if isinstance(node, list):
+            node = node[_list_index(node, part, key, path)]
+        else:
+            node = node.setdefault(part, {})
+        if not isinstance(node, dict | list):
+            raise ConfigError(path, [f"override '{key}': '{part}' is not a mapping or a list"])
+    if isinstance(node, list):
+        node[_list_index(node, leaf, key, path)] = yaml.safe_load(value)
+    else:
+        node[leaf] = yaml.safe_load(value)
+
+
+def _list_index(node: list[Any], part: str, key: str, path: Path) -> int:
+    """``agents.0.params.x``: a number picks an item of a list, counting from 0."""
+    if not part.isdigit() or int(part) >= len(node):
+        raise ConfigError(
+            path, [f"override '{key}': '{part}' must be an index from 0 to {len(node) - 1}"]
+        )
+    return int(part)
 
 
 def _param_value(spec: ScenarioSpec, given: Mapping[str, ParamValue], name: str) -> ParamValue:
@@ -193,7 +208,11 @@ def _resolve_agent(configs_dir: Path, ref: str, overrides: Mapping[str, Any]) ->
     agent_path = configs_dir / "agents" / f"{ref}.yaml"
     spec = _validate(AgentSpec, _read_yaml(agent_path), agent_path)
     try:
-        registry.get(spec.kind)
+        cls = registry.get(spec.kind)
     except PluginError as exc:
         raise ConfigError(agent_path, [f"kind: {exc}"]) from None
-    return ResolvedAgent(name=spec.name, kind=spec.kind, params={**spec.params, **overrides})
+    params = {**spec.params, **overrides}
+    problems = cls.check_params(params)
+    if problems:
+        raise ConfigError(agent_path, [f"params.{p}" for p in problems])
+    return ResolvedAgent(name=spec.name, kind=spec.kind, params=params)

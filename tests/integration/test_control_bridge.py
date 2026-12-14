@@ -14,7 +14,7 @@ import pytest
 
 from deltasim.backends.ns3 import Ns3Backend
 from deltasim.config import load_experiment
-from deltasim.types import Action
+from deltasim.types import SetLteSplit
 
 pytestmark = pytest.mark.ns3
 
@@ -38,9 +38,9 @@ def test_actions_applied_at_their_instant(tmp_path: Path, f0_config: Path, ns3_p
     backend.start(1, tmp_path / "run")
     sent = {
         3: [
-            Action("qos_split", target=1, value=1.0, delay_ms=500),  # all over LTE
-            Action("qos_split", target=2, value=0.0),  # all over NR, at once
-            Action("qos_split", target=3, value=0.2, delay_ms=5000),  # after the end
+            SetLteSplit(1, 1.0, delay_ms=500),  # all over LTE
+            SetLteSplit(2, 0.0),  # all over NR, at once
+            SetLteSplit(3, 0.2, delay_ms=5000),  # after the end
         ]
     }
     n, done = 0, False

@@ -21,8 +21,10 @@ fields. Source of truth: `src/deltasim/config/schema.py`.
 | `output.root` | path | `runs` | Where run folders are created. |
 
 Override any field from the command line: `--set scenario.params.ues=3`,
-`--set 'seeds=[1,2,3]'`. Values are parsed as YAML. Quote values with brackets:
-zsh refuses an unquoted `[1,2,3]`, and bash may expand it as a file pattern.
+`--set 'seeds=[1,2,3]'`. Values are parsed as YAML. Quote values with brackets
+or braces: zsh refuses an unquoted `[1,2,3]`, and bash may expand it as a file
+pattern. A number picks an item of a list, counting from 0:
+`--set agents.0.params.lte_fraction=0.7` changes the first agent's parameter.
 
 ## Scenario · `configs/scenarios/<name>.yaml`
 
@@ -40,4 +42,4 @@ Every scenario must declare `sim_time_s` and `ues` (nsoran reads `ues`).
 | Field | Meaning |
 | --- | --- |
 | `kind` | Registered plugin name (`deltasim plugins`) or `module.path:ClassName`. |
-| `params` | Passed to the agent's constructor. |
+| `params` | Passed to the agent's constructor, after the experiment's `params` and `--set` overrides. Checked when the configuration is loaded (the agent's `check_params`), so `deltasim validate` reports bad values. |

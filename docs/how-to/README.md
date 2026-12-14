@@ -3,7 +3,7 @@
 | Guide | Phase |
 | --- | --- |
 | [Build ns-O-RAN from source](build-from-source.md) | F0 |
-| Add an agent (with a complete minimal example) | F1 |
+| [Add an agent](add-an-agent.md) | F1 |
 | Add a degradation | F1 |
 | Develop an agent without ns-3 (replay backend) | F1 |
 | Add a hardware profile | F2 |

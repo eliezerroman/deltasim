@@ -19,6 +19,8 @@ from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
 from deltasim.env import EdgeAgenticEnv
 from deltasim.kpm import kpm_digest
+from deltasim.outcome import has_outcome, write_outcome
+from deltasim.outputs.actions import SentAction, write_actions
 from deltasim.outputs.manifest import (
     build_manifest,
     canonical_config,
@@ -27,7 +29,8 @@ from deltasim.outputs.manifest import (
     utc_now,
     write_json,
 )
-from deltasim.outputs.schema import STEPS, SUMMARY
+from deltasim.outputs.schema import ACTIONS, OUTCOME, STEPS, SUMMARY
+from deltasim.types import Action, ActionError, Observation, SetLteSplit
 
 
 def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path:
@@ -62,12 +65,51 @@ def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend
     raise NotImplementedError("the replay backend arrives in F1")
 
 
+def scenario_ues(resolved: ResolvedExperiment) -> int | None:
+    """Number of UEs (IMSIs 1..n), from the scenario's ``ues`` argument."""
+    ues = resolved.ns3_args.get("ues")
+    return int(ues) if isinstance(ues, int | str) and str(ues).isdigit() else None
+
+
 def make_agents(resolved: ResolvedExperiment) -> list[Agent]:
     return [registry.get(a.kind)(a.name, a.params) for a in resolved.agents]
 
 
+def decide_all(
+    agents: list[Agent], obs: Observation, n_ues: int | None
+) -> list[tuple[str, Action]]:
+    """Ask every agent, in order; return (agent name, action) pairs.
+
+    Errors name the agent and the step, so that a broken agent is easy to find.
+    """
+    decided = []
+    for agent in agents:
+        try:
+            actions = list(agent.decide(obs))
+        except Exception as exc:
+            raise ActionError(f"agent '{agent.name}' failed at t={obs.t_ms} ms: {exc}") from exc
+        for action in actions:
+            if not isinstance(action, Action):
+                raise ActionError(
+                    f"agent '{agent.name}' returned {action!r}, which is not an Action; "
+                    "use the types in deltasim.types, e.g. SetLteSplit(imsi, lte_fraction)"
+                )
+            if isinstance(action, SetLteSplit) and n_ues is not None and action.imsi > n_ues:
+                raise ActionError(
+                    f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
+                    f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
+                )
+            decided.append((agent.name, action))
+    return decided
+
+
 def run_episode(
-    env: EdgeAgenticEnv, agents: list[Agent], seed: int, episode_dir: Path
+    env: EdgeAgenticEnv,
+    agents: list[Agent],
+    seed: int,
+    episode_dir: Path,
+    period_ms: int,
+    n_ues: int | None = None,
 ) -> dict[str, Any]:
     """One seed. Returns the row written to summary.csv and episode.json."""
     for agent in agents:
@@ -75,6 +117,7 @@ def run_episode(
     t_start = time.perf_counter()
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
+    sent: list[SentAction] = []
     with steps_path.open("w", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(STEPS.header)
@@ -84,7 +127,9 @@ def run_episode(
             while not done:
                 k += 1
                 t0 = time.perf_counter()
-                actions = [a for agent in agents for a in agent.decide(obs)]
+                decided = decide_all(agents, obs, n_ues)
+                actions = [a for _, a in decided]
+                sent.extend(SentAction(k, name, a) for name, a in decided)
                 wall_agents = time.perf_counter() - t0
                 result = env.step(actions)
                 rows = sum(len(r) for r in obs.kpm.values())
@@ -110,6 +155,11 @@ def run_episode(
         finally:
             info = env.close()
     wall = time.perf_counter() - t_start
+    problems = write_actions(sent, info.workdir, episode_dir / ACTIONS.file)
+    if problems and status == "ok":
+        error = "ActionLogError: " + "; ".join(problems)
+        status = f"error: {error.splitlines()[0]}"
+        print(f"seed {seed}: {error}", file=sys.stderr)
     digests = kpm_digest(info.workdir) if info.workdir else {}
     sim_time_s = kpm_t_ms / 1000
     row = {
@@ -120,7 +170,15 @@ def run_episode(
         "wall_time_s": round(wall, 3),
         "wall_per_sim_s": round(wall / sim_time_s, 3) if sim_time_s else None,
         "kpm_sha256": hashlib.sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest(),
+        "dl_throughput_mbps": None,
+        "dl_delay_ms": None,
+        "dl_delivery": None,
     }
+    if info.workdir and has_outcome(info.workdir):
+        outcome = write_outcome(info.workdir, period_ms, episode_dir / OUTCOME.file)
+        row["dl_throughput_mbps"] = round(outcome.throughput_mbps, 3)
+        row["dl_delay_ms"] = round(outcome.delay_ms, 3) if outcome.delay_ms is not None else None
+        row["dl_delivery"] = round(outcome.delivery, 4) if outcome.delivery is not None else None
     write_json(
         episode_dir / "episode.json",
         {
@@ -148,7 +206,16 @@ def run_experiment(
         episode_dir = run_dir / f"seed-{seed:04d}"
         episode_dir.mkdir()
         env = EdgeAgenticEnv(make_backend(resolved, ns3_path))
-        rows.append(run_episode(env, make_agents(resolved), seed, episode_dir))
+        rows.append(
+            run_episode(
+                env,
+                make_agents(resolved),
+                seed,
+                episode_dir,
+                resolved.control_period_ms,
+                scenario_ues(resolved),
+            )
+        )
     with (run_dir / SUMMARY.file).open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=SUMMARY.header)
         writer.writeheader()

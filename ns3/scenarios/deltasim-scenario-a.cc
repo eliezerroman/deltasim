@@ -14,7 +14,8 @@
  *
  * Control actions go through DeltaSim's ControlBridge (contrib/deltasim), not
  * through the eNB's own control file: the bridge runs the lockstep handshake
- * and applies each action at its own simulated instant.
+ * and applies each action at its own simulated instant. DeltaSim's
+ * OutcomeRecorder measures what each UE receives (outcome.csv).
  *
  * Examples (offline, no Python side):
  *   ./ns3 run "deltasim-scenario-a --simTime=2 --RngRun=1"
@@ -26,11 +27,13 @@
 #include "ns3/core-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/lte-enb-net-device.h"
+#include "ns3/mc-ue-net-device.h"
 #include "ns3/mmwave-enb-net-device.h"
 #include "ns3/mmwave-helper.h"
 #include "ns3/mmwave-point-to-point-epc-helper.h"
 #include "ns3/mobility-module.h"
 #include "ns3/network-module.h"
+#include "ns3/outcome-recorder.h"
 #include "ns3/point-to-point-helper.h"
 
 using namespace ns3;
@@ -234,6 +237,17 @@ main(int argc, char* argv[])
     sinks.Start(Seconds(0));
     sources.Start(MilliSeconds(100));
     sources.Stop(Seconds(simTime - 0.1));
+
+    // ---- Outcome: what each UE receives, measured at the UE, per period T
+    auto recorder = CreateObjectWithAttributes<deltasim::OutcomeRecorder>(
+        "Period",
+        TimeValue(Seconds(indicationPeriodicity)));
+    for (uint32_t u = 0; u < ueNodes.GetN(); ++u)
+    {
+        recorder->Watch(DynamicCast<McUeNetDevice>(ueDevs.Get(u))->GetImsi(),
+                        DynamicCast<PacketSink>(sinks.Get(u)),
+                        DynamicCast<UdpClient>(sources.Get(u)));
+    }
 
     // ---- Control: lockstep handshake and actions at their own instant
     Ptr<deltasim::ControlBridge> bridge;

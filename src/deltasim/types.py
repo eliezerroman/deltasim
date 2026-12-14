@@ -7,6 +7,7 @@ these types: it is only measured and logged by the runner.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -40,25 +41,54 @@ class Observation:
     age_ms: int = 0
 
 
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+class ActionError(ValueError):
+    """An agent returned an action the scenario cannot apply."""
+
+
 @dataclass(frozen=True)
 class Action:
-    """A typed control action for the RAN or the edge.
+    """Base class of every control action an agent can return.
 
     Attributes:
-        kind: action type understood by the ns-3 ControlBridge (F1), e.g.
-            ``"qos_split"`` for the LTE/NR split of one UE.
-        target: IMSI of the UE or id of the cell the action applies to.
-        value: action parameter, e.g. the share of traffic sent over LTE.
         delay_ms: simulated time between the decision instant t_dec and the
-            moment ns-3 applies the action: t_apply = t_dec + delay_ms. The
-            ControlBridge schedules it with nanosecond resolution; 0 applies
-            it at t_dec.
+            moment the action takes effect: t_apply = t_dec + delay_ms. The
+            ns-3 ControlBridge schedules it with nanosecond resolution; 0
+            applies it at t_dec. Keyword only, so that subclasses can put
+            their own fields first.
     """
 
-    kind: str
-    target: int
-    value: float
-    delay_ms: float = 0.0
+    delay_ms: float = field(default=0.0, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if not (_is_number(self.delay_ms) and math.isfinite(self.delay_ms) and self.delay_ms >= 0):
+            raise ValueError(f"{self!r}: delay_ms must be a finite number >= 0")
+
+
+@dataclass(frozen=True)
+class SetLteSplit(Action):
+    """Share of one UE's downlink packets sent over LTE; the rest goes over NR.
+
+    ns-O-RAN applies it at the eNB's PDCP (``perPckToLTE``); 0.5 is ns-3's
+    default, so ``SetLteSplit(imsi, 0.5)`` changes nothing.
+
+    Attributes:
+        imsi: the UE, from 1.
+        lte_fraction: between 0 (everything over NR) and 1 (everything over LTE).
+    """
+
+    imsi: int
+    lte_fraction: float
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if isinstance(self.imsi, bool) or not isinstance(self.imsi, int) or self.imsi < 1:
+            raise ValueError(f"{self!r}: imsi must be an integer >= 1")
+        if not (_is_number(self.lte_fraction) and 0.0 <= self.lte_fraction <= 1.0):
+            raise ValueError(f"{self!r}: lte_fraction must be between 0 and 1")
 
 
 @dataclass(frozen=True)

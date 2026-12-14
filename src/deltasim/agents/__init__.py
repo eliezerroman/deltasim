@@ -2,6 +2,7 @@
 """Agents: plugins that turn observations into actions."""
 
 from deltasim.agents.base import Agent, registry
+from deltasim.agents.fixed_split import FixedSplit
 from deltasim.agents.noop import NoOpAgent
 
-__all__ = ["Agent", "NoOpAgent", "registry"]
+__all__ = ["Agent", "FixedSplit", "NoOpAgent", "registry"]

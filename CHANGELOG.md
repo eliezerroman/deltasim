@@ -14,8 +14,28 @@ break compatibility; configs and outputs carry their own `schema_version`.
   (no patches), and logs every action in `applied.csv`.
 - `deltasim doctor` checks that the module is linked, known to CMake, built
   and up to date.
+- The module's `OutcomeRecorder` measures every UE's downlink at the receiving
+  application (packets, bytes, delay from the send time in each packet). Each
+  seed gets an `outcome.csv` per UE and period, and `summary.csv` gains
+  `dl_throughput_mbps`, `dl_delay_ms` and `dl_delivery`. Recording does not
+  change the simulation (same KPM hashes).
+- Each seed gets an `actions.csv`: every action the agents returned, joined
+  with when ns-3 applied it. A lost, altered or unexpected action marks the
+  seed as an error (`ActionLogError`).
+- Typed action `SetLteSplit(imsi, lte_fraction, delay_ms=0)`, checked when
+  it is created; agent errors name the agent and the simulated time.
+- Built-in agent `fixed-split`: the same LTE/NR split for every UE (0.5 by
+  default, the 50/50 baseline), with optional per-UE overrides.
+- `Agent.check_params`, so `deltasim validate` reports an agent's bad
+  parameters before ns-3 starts; `--set` reaches list items
+  (`agents.0.params.lte_fraction=0.7`).
+- How-to guide "Add an agent", tested end to end.
 
 ### Changed
+- **Breaking:** `Action(kind, target, value)` is replaced by `SetLteSplit`;
+  agents that returned `Action("qos_split", ...)` must return
+  `SetLteSplit(imsi, lte_fraction)` (see `docs/how-to/add-an-agent.md`).
+  The ns-3 backend rejects any action it cannot apply.
 - `Action.t_apply_ms` is replaced by `Action.delay_ms` (relative to the
   decision instant `t_dec = k·T + 5 ms`).
 - Scenario A reads `deltasim_actions.csv` (parameter `actionsFileName`)
@@ -23,6 +43,12 @@ break compatibility; configs and outputs carry their own `schema_version`.
   timestamp column ns-O-RAN ignores.
 - `ns3/scripts/build-ns3.sh` re-runs CMake on an existing tree, keeping its
   options, so that a newly linked module is found.
+
+### Fixed
+- Inside the container image, `deltasim doctor` skipped the module check
+  (there is no repository copy in `/work`); it now checks the module in the
+  ns-3 tree. It also no longer asks to rebuild the module after an edit to
+  its README, which a rebuild would never clear.
 
 ## [0.1.0] - 2026-12-13
 

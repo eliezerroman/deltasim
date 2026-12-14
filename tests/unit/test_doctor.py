@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -153,7 +154,7 @@ def test_report_and_run_checks(tmp_path: Path) -> None:
 
 def test_module_states(tmp_path: Path) -> None:
     expected = {
-        "absent": "ns-3 module deltasim: not in contrib/",
+        "absent": "ns-3 module deltasim: not in contrib/ (the scenarios need it)",
         "linked": "ns-3 module deltasim: linked but unknown to CMake (added after configure)",
         "configured": "ns-3 module deltasim: not built",
     }
@@ -164,11 +165,44 @@ def test_module_states(tmp_path: Path) -> None:
     assert statuses(checks)["ns-3 module deltasim: built (libns3.38.rc1-deltasim-default.so)"] == OK
 
 
+def test_module_is_checked_inside_the_image(tmp_path: Path) -> None:
+    # In the container the working folder holds configs/ and ns3/upstream.lock only.
+    work = tmp_path / "work"
+    (work / "ns3").mkdir(parents=True)
+    shutil.copy(REPO / "ns3" / "upstream.lock", work / "ns3" / "upstream.lock")
+    checks = check_tree(fake_tree(tmp_path / "image"), work, [PROGRAM])
+    assert statuses(checks)["ns-3 module deltasim: built (libns3.38.rc1-deltasim-default.so)"] == OK
+    checks = check_tree(fake_tree(tmp_path / "bare", module="absent"), work, [PROGRAM])
+    assert "ns-3 module deltasim: not in contrib/ (the scenarios need it)" in [
+        c.what for c in failing(checks)
+    ]
+
+
 def test_module_built_before_its_last_change(tmp_path: Path) -> None:
     tree = fake_tree(tmp_path)
     library = tree / "build" / "lib" / "libns3.38.rc1-deltasim-default.so"
     os.utime(library, (0, 0))
     checks = check_tree(tree, REPO, [PROGRAM])
     assert [c.what for c in failing(checks)] == [
+        "ns-3 module deltasim: built before its last change"
+    ]
+
+
+def test_module_docs_do_not_ask_for_a_rebuild(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    module = repo / "ns3" / "contrib" / "deltasim"
+    (module / "model").mkdir(parents=True)
+    shutil.copy(REPO / "ns3" / "upstream.lock", repo / "ns3" / "upstream.lock")
+    for name in ("CMakeLists.txt", "model/bridge.cc", "model/bridge.h", "README.md"):
+        (module / name).write_text("")
+        os.utime(module / name, (100, 100))
+    tree = fake_tree(tmp_path)
+    (tree / "contrib" / "deltasim").unlink()
+    (tree / "contrib" / "deltasim").symlink_to(module)
+    os.utime(tree / "build" / "lib" / "libns3.38.rc1-deltasim-default.so", (200, 200))
+    os.utime(module / "README.md", (300, 300))
+    assert failing(check_tree(tree, repo, [PROGRAM])) == []
+    os.utime(module / "model" / "bridge.h", (300, 300))
+    assert [c.what for c in failing(check_tree(tree, repo, [PROGRAM]))] == [
         "ns-3 module deltasim: built before its last change"
     ]

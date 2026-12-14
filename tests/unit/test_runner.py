@@ -14,7 +14,7 @@ import pytest
 from deltasim import runner
 from deltasim.backends.base import BackendInfo
 from deltasim.config import load_experiment
-from deltasim.outputs.schema import STEPS, SUMMARY
+from deltasim.outputs.schema import OUTCOME, STEPS, SUMMARY
 from deltasim.types import Action, Observation, StepResult
 from tests.conftest import FIXTURES
 
@@ -66,6 +66,23 @@ def test_tables_follow_the_data_dictionary(run_dir: Path) -> None:
         rows = list(csv.DictReader(fh))
     assert list(rows[0]) == STEPS.header
     assert [r["t_ms"] for r in rows] == ["100", "200"]  # no decision on the final observation
+
+
+def test_outcome_from_the_recorder_files(run_dir: Path) -> None:
+    # Fixture: 2 periods of 100 ms; UE 1 gets 100 packets (15 ms), UE 2 gets 50 of 100 (30 ms).
+    with (run_dir / "seed-0001" / OUTCOME.file).open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert list(rows[0]) == OUTCOME.header
+    assert [(r["t_ms"], r["imsi"], r["rx_mbps"]) for r in rows[2:]] == [
+        ("200", "1", "10.240000"),
+        ("200", "2", "5.120000"),
+    ]
+    assert rows[0]["delay_mean_ms"] == ""  # nothing received in the first period
+    with (run_dir / SUMMARY.file).open() as fh:
+        row = next(csv.DictReader(fh))
+    assert float(row["dl_throughput_mbps"]) == pytest.approx(7.68)  # 192 kB in 200 ms
+    assert float(row["dl_delay_ms"]) == pytest.approx(20.0)  # (15*100 + 30*50) / 150
+    assert float(row["dl_delivery"]) == pytest.approx(0.75)
 
 
 def test_manifest_records_versions_and_hashes(run_dir: Path) -> None:

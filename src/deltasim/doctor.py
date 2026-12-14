@@ -144,21 +144,22 @@ def check_tree(tree: Path | None, repo: Path | None, programs: Sequence[str]) ->
 
 def check_module(tree: Path, repo: Path | None, lock: dict[str, Any]) -> list[Check]:
     """DeltaSim's ns-3 module (ns3/contrib/deltasim): linked, configured, built, fresh."""
+    # Inside the image the working folder (/work) is not the repository: there is
+    # no copy of the module to compare with, so check the tree's own.
     ours = repo / "ns3" / "contrib" / MODULE if repo else None
-    if ours is None or not (ours / "CMakeLists.txt").is_file():
-        return []
+    has_ours = ours is not None and (ours / "CMakeLists.txt").is_file()
     build_fix = f"ns3/scripts/build-ns3.sh {tree}"
     linked = tree / "contrib" / MODULE
     if not linked.exists():
         return [
             Check(
                 FAIL,
-                f"ns-3 module {MODULE}: not in contrib/",
+                f"ns-3 module {MODULE}: not in contrib/ (the scenarios need it)",
                 f"ns3/scripts/link-into-ns3.sh {tree}, then {build_fix}",
             )
         ]
     checks = []
-    if linked.resolve() != ours.resolve():
+    if has_ours and ours is not None and linked.resolve() != ours.resolve():
         checks.append(
             Check(
                 WARN,
@@ -177,10 +178,18 @@ def check_module(tree: Path, repo: Path | None, lock: dict[str, Any]) -> list[Ch
         return checks
     out_dir = Path(lock.get("out_dir") or tree / "build")
     libraries = sorted((out_dir / "lib").glob(f"libns3*-{MODULE}*.so*"))
-    sources = [f for f in ours.rglob("*") if f.is_file()]
+    # Only what the build reads: a README edit must not ask for a rebuild that
+    # would not touch the library (and so would never clear the warning).
+    sources = [
+        f
+        for f in (ours if has_ours and ours else linked).rglob("*")
+        if f.is_file() and (f.suffix in (".cc", ".h") or f.name == "CMakeLists.txt")
+    ]
     if not libraries:
         checks.append(Check(FAIL, f"ns-3 module {MODULE}: not built", build_fix))
-    elif max(f.stat().st_mtime for f in libraries) < max(f.stat().st_mtime for f in sources):
+    elif sources and max(f.stat().st_mtime for f in libraries) < max(
+        f.stat().st_mtime for f in sources
+    ):
         checks.append(Check(FAIL, f"ns-3 module {MODULE}: built before its last change", build_fix))
     else:
         checks.append(Check(OK, f"ns-3 module {MODULE}: built ({libraries[0].name})"))

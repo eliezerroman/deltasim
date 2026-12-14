@@ -11,6 +11,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Literal
 
 KpmRow = Mapping[str, str]
 """One row of an ns-O-RAN KPM CSV file, as read (all values are strings)."""
@@ -24,21 +25,100 @@ class Placement(StrEnum):
     CLOUD = "cloud"
 
 
+Rat = Literal["lte", "nr"]
+"""Radio access technology of a cell: the LTE eNB or an NR gNB."""
+
+
+@dataclass(frozen=True)
+class NrMetrics:
+    """A UE's NR leg, as the gNB reports it. ``None``: not reported.
+
+    Units and sources of every field: docs/reference/observation.md.
+    """
+
+    sinr_db: float | None = None
+    buffer_bytes: int | None = None
+
+
+@dataclass(frozen=True)
+class LteMetrics:
+    """A UE's LTE leg, as the eNB reports it. ``None``: not reported."""
+
+    sinr_db: float | None = None
+
+
+@dataclass(frozen=True)
+class PdcpMetrics:
+    """A UE's downlink at the eNB's PDCP, where traffic is split between LTE and NR.
+
+    Counts cover one reporting period (T). ``None``: not reported.
+    """
+
+    tx_packets: int | None = None
+    tx_mbps: float | None = None
+    lte_packets: int | None = None
+    nr_packets: int | None = None
+    delay_ms: float | None = None
+
+    @property
+    def lte_share(self) -> float | None:
+        """Share of the period's packets that went over LTE: the split actually used."""
+        if self.lte_packets is None or self.nr_packets is None:
+            return None
+        total = self.lte_packets + self.nr_packets
+        return self.lte_packets / total if total else None
+
+
+@dataclass(frozen=True)
+class UeReport:
+    """The latest report about one UE, every field from the same instant.
+
+    Attributes:
+        imsi: the UE, from 1.
+        t_ms: simulated time at which ns-3 wrote the report. Equal to the
+            observation's ``t_ms`` unless a UE was not reported at this step
+            (or, from F1 on, a degradation delivered an older report).
+    """
+
+    imsi: int
+    t_ms: int
+    nr: NrMetrics = field(default_factory=NrMetrics)
+    lte: LteMetrics = field(default_factory=LteMetrics)
+    pdcp: PdcpMetrics = field(default_factory=PdcpMetrics)
+
+
+@dataclass(frozen=True)
+class CellReport:
+    """The latest report about one cell."""
+
+    cell_id: int
+    rat: Rat
+    t_ms: int
+    active_ues: int | None = None
+
+
 @dataclass(frozen=True)
 class Observation:
     """What the environment hands to agents at control step k.
 
     Attributes:
         t_ms: simulated time of the step (t_k).
-        kpm: new KPM rows since the previous step, keyed by file name
-            (``du-cell-2.txt``, ``cu-up-cell-1.txt``, ...).
+        kpm: the raw KPM rows that arrived since the previous step, keyed by
+            file name (``du-cell-2.txt``, ``cu-up-cell-1.txt``, ...), all values
+            as text. Kept for debugging and for counters outside ``ues``.
         age_ms: how old the information is when it reaches the agent (d_obs).
-            Always 0 in F0; degradations set it from F1 on.
+            Always 0 until the degradations of F1 set it.
+        ues: the latest report of every UE seen so far, by IMSI, with plain
+            units. Filled by the environment from ``kpm``; see
+            docs/reference/observation.md.
+        cells: the latest report of every cell, by cell id (1 is the LTE eNB).
     """
 
     t_ms: int
     kpm: Mapping[str, Sequence[KpmRow]]
     age_ms: int = 0
+    ues: Mapping[int, UeReport] = field(default_factory=dict)
+    cells: Mapping[int, CellReport] = field(default_factory=dict)
 
 
 def _is_number(value: object) -> bool:

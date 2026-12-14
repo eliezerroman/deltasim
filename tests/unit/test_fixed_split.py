@@ -7,35 +7,28 @@ import pytest
 
 from deltasim.agents import FixedSplit
 from deltasim.config import ConfigError, load_experiment
-from deltasim.kpm import imsis_in
-from deltasim.types import Observation, SetLteSplit
+from deltasim.types import Observation, SetLteSplit, UeReport
 from tests.conftest import CONFIGS
 
 F1 = CONFIGS / "experiments" / "f1-fixed-split.yaml"
 
 
-def obs(t_ms: int, *imsis: str) -> Observation:
-    rows = [{"timestamp": str(t_ms), "ueImsiComplete": i} for i in imsis]
-    return Observation(t_ms=t_ms, kpm={"cu-up-cell-1.txt": rows, "du-cell-2.txt": rows[:1]})
-
-
-def test_imsis_come_from_the_kpm_rows() -> None:
-    assert imsis_in(obs(100, "00002", "00001").kpm) == {1, 2}
-    assert imsis_in({"x.txt": [{"timestamp": "100"}]}) == set()
+def obs(t_ms: int, *imsis: int) -> Observation:
+    return Observation(t_ms=t_ms, kpm={}, ues={i: UeReport(imsi=i, t_ms=t_ms) for i in imsis})
 
 
 def test_each_ue_is_set_once_when_first_seen() -> None:
     agent = FixedSplit("fixed-split", {"lte_fraction": 0.3, "per_ue": {2: 0.9}})
     agent.reset(seed=1)
-    assert agent.decide(obs(100, "00001", "00002")) == [SetLteSplit(1, 0.3), SetLteSplit(2, 0.9)]
-    assert agent.decide(obs(200, "00001", "00002")) == []
-    assert agent.decide(obs(300, "00001", "00002", "00003")) == [SetLteSplit(3, 0.3)]
+    assert agent.decide(obs(100, 1, 2)) == [SetLteSplit(1, 0.3), SetLteSplit(2, 0.9)]
+    assert agent.decide(obs(200, 1, 2)) == []
+    assert agent.decide(obs(300, 1, 2, 3)) == [SetLteSplit(3, 0.3)]
     agent.reset(seed=2)  # a new episode starts from scratch
-    assert agent.decide(obs(100, "00001")) == [SetLteSplit(1, 0.3)]
+    assert agent.decide(obs(100, 1)) == [SetLteSplit(1, 0.3)]
 
 
 def test_default_is_the_50_50_baseline() -> None:
-    assert FixedSplit("f", {}).decide(obs(100, "00004")) == [SetLteSplit(4, 0.5)]
+    assert FixedSplit("f", {}).decide(obs(100, 4)) == [SetLteSplit(4, 0.5)]
 
 
 def test_agent_params_can_be_overridden_per_list_item() -> None:

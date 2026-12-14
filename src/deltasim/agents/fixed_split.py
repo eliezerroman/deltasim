@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from deltasim.agents.base import Agent, registry
-from deltasim.kpm import imsis_in
 from deltasim.types import Action, Observation, SetLteSplit
 
 
@@ -26,8 +25,8 @@ class FixedSplit(Agent):
             (default 0.5, which is ns-3's own default: the 50/50 baseline).
         per_ue: optional ``{imsi: fraction}`` overriding ``lte_fraction``.
 
-    UEs are found in the observation (column ``ueImsiComplete`` of the KPM
-    rows), so the agent needs no knowledge of the scenario.
+    UEs are found in the observation (``obs.ues``), so the agent needs no
+    knowledge of the scenario.
     """
 
     @classmethod
@@ -60,6 +59,6 @@ class FixedSplit(Agent):
         self.configured = set()
 
     def decide(self, obs: Observation) -> Sequence[Action]:
-        new = sorted(imsis_in(obs.kpm) - self.configured)
+        new = sorted(set(obs.ues) - self.configured)
         self.configured.update(new)
         return [SetLteSplit(imsi, self.per_ue.get(imsi, self.default)) for imsi in new]

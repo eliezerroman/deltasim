@@ -13,18 +13,11 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from deltasim.types import KpmRow
 
 KPM_PATTERNS = ("du-cell-*.txt", "cu-up-cell-*.txt", "cu-cp-cell-*.txt")
-IMSI_COLUMN = "ueImsiComplete"
-
-
-def imsis_in(kpm: Mapping[str, Sequence[KpmRow]]) -> set[int]:
-    """IMSIs of the UEs that appear in these KPM rows (column ``ueImsiComplete``)."""
-    return {int(row[IMSI_COLUMN]) for rows in kpm.values() for row in rows if row.get(IMSI_COLUMN)}
 
 
 def kpm_files(directory: Path) -> list[Path]:

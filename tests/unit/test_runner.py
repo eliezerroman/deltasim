@@ -40,8 +40,13 @@ class ScriptedBackend:
         return BackendInfo(kind="scripted", closed_loop=False, workdir=self.workdir)
 
     def _obs(self) -> Observation:
+        """The fixture's rows (one report per UE), stamped with this step's time."""
         t = 100 * self.k
-        return Observation(t_ms=t, kpm={"du-cell-2.txt": [{"timestamp": str(t)}]})
+        kpm = {}
+        for path in sorted((FIXTURES / "kpm" / "run-a").glob("*-cell-*.txt")):
+            with path.open() as fh:
+                kpm[path.name] = [{**row, "timestamp": str(t)} for row in csv.DictReader(fh)]
+        return Observation(t_ms=t, kpm=kpm)
 
 
 @pytest.fixture

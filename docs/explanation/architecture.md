@@ -28,7 +28,7 @@ flowchart LR
         direction TB
         CFG["config<br/>YAML + pydantic"]
         RNR["runner<br/>seeds, timing, manifest"]
-        ENV["EdgeAgenticEnv<br/>degradations (F1), edge model (F2)"]
+        ENV["EdgeAgenticEnv<br/>typed observation, degradations (F1),<br/>edge model (F2)"]
         BCK["backends<br/>Ns3Backend via nsoran (F0)<br/>ReplayBackend (F1)"]
         AGT["agents (plugins)<br/>noop (F0), xApp (F1), LLM (F3)"]
     end
@@ -60,7 +60,7 @@ flowchart LR
 | ns-3 module | `ns3/contrib/deltasim/` | stable core (from F1) |
 | Config | `src/deltasim/config/` | stable; files in `configs/` are yours |
 | Runner, manifest | `src/deltasim/runner.py`, `outputs/` | stable |
-| EdgeAgenticEnv | `src/deltasim/env.py` | stable core |
+| EdgeAgenticEnv, typed observation | `src/deltasim/env.py`, `observation.py` | stable core |
 | Backends | `src/deltasim/backends/` | stable protocol, two implementations |
 | Agents, degradations | `src/deltasim/agents/`, `degradations/` | swappable plugins |
 
@@ -79,6 +79,7 @@ sequenceDiagram
     NS->>PY: post /sem_metrics_dir
     NS->>NS: wait /sem_control_dir (simulated time frozen)
     PY->>FS: read the new KPM rows
+    PY->>PY: typed reports per UE and cell (obs.ues, obs.cells)
     PY->>AG: decide(observation at t_k)
     AG-->>PY: actions, each with a delay
     PY->>FS: write deltasim_actions.csv
@@ -95,6 +96,18 @@ to it in F1, the inference time Δ of the hardware profile in F3. With delay 0
 an action is applied at `t_dec`, as ns-O-RAN's own control file does. The
 eNB's own control path stays off; see the
 [module README](../../ns3/contrib/deltasim/README.md) for the file formats.
+
+## What agents observe
+
+The environment reads the KPM files once for everybody. ns-O-RAN writes them
+for an E2 termination: 3GPP counter names, every value as text, units of its
+own, placeholders for values it does not compute, one file per cell and
+report type. A catalog in `src/deltasim/observation.py` ties each field of the
+typed observation to its file and column, converts units, and turns
+placeholders into `None`; agents read `obs.ues[imsi]` and `obs.cells`. The
+same reading serves every backend, and the degradations and the log of F1
+start from it. The [observation reference](../reference/observation.md) lists
+the fields, and the counters left out with the reason.
 
 ## How the outcome is measured
 

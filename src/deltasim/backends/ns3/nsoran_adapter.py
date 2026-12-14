@@ -29,9 +29,11 @@ from nsoran.ns_env import NsOranEnv
 from deltasim.kpm import KpmReader
 from deltasim.types import Action, KpmRow
 
-CONTROL_FILE = "qos_actions.csv"
-"""Name the ns-O-RAN LteEnbNetDevice recognises as LTE/NR split commands."""
-CONTROL_HEADER = ["imsi", "lte_share"]
+CONTROL_FILE = "deltasim_actions.csv"
+"""Read by DeltaSim's ControlBridge (ns3/contrib/deltasim), which applies each
+action at t_dec + delay_ns. nsoran prefixes every row with its last_timestamp,
+the newest cu-up KPM timestamp it has read (t_obs_ms)."""
+CONTROL_HEADER = ["t_obs_ms", "action_id", "imsi", "lte_fraction", "delay_ns"]
 ACTION_LOG = "actions_sent.csv"
 
 
@@ -56,6 +58,7 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
     ) -> None:
         self._reader: KpmReader | None = None
         self._last_rows: dict[str, list[KpmRow]] = {}
+        self._next_action_id = 1
         super().__init__(
             ns3_path=str(ns3_path),
             scenario=program,
@@ -99,10 +102,9 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
         rows = []
         for a in action:
             if a.kind != "qos_split":
-                raise NotImplementedError(
-                    f"action kind '{a.kind}' needs the DeltaSim ControlBridge (F1)"
-                )
-            rows.append((a.target, a.value))
+                raise NotImplementedError(f"action kind '{a.kind}' is not supported yet")
+            rows.append((self._next_action_id, a.target, a.value, round(a.delay_ms * 1e6)))
+            self._next_action_id += 1
         return rows
 
     def _get_obs(self) -> dict[str, list[KpmRow]]:

@@ -13,13 +13,14 @@ flowchart LR
     subgraph NS3["ns-3 process (C++, ns-O-RAN)"]
         direction TB
         SCN["scenario program<br/>deltasim-scenario-a"]
-        ENB["LteEnbNetDevice<br/>handshake + control file (F0)"]
+        ENB["LteEnbNetDevice<br/>KPM reports, LTE/NR split"]
         MOD["contrib/deltasim module<br/>ControlBridge (F1), TaskOffloadApp (F2)"]
     end
     subgraph RUN["run directory: runs/&lt;exp&gt;/&lt;run&gt;/seed-NNNN/ns3/"]
         direction TB
         KPM[("KPM CSVs<br/>du-cell, cu-up-cell, cu-cp-cell")]
-        CTL[("control file<br/>qos_actions.csv")]
+        CTL[("actions file<br/>deltasim_actions.csv")]
+        APL[("applied.csv")]
         SEM{{"semaphores<br/>/sem_metrics_&lt;dir&gt;<br/>/sem_control_&lt;dir&gt;"}}
     end
     subgraph PY["Python process (package deltasim)"]
@@ -36,8 +37,10 @@ flowchart LR
     SCN --- ENB
     SCN --- MOD
     ENB -- writes --> KPM
-    ENB <-- post / wait --> SEM
-    ENB -- reads --> CTL
+    MOD <-- post / wait --> SEM
+    MOD -- reads --> CTL
+    MOD -- writes --> APL
+    MOD -- SetUeQoS --> ENB
     BCK -- reads --> KPM
     BCK <-- post / wait --> SEM
     BCK -- writes --> CTL
@@ -62,26 +65,32 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     autonumber
-    participant NS as ns-3 (LTE eNB device)
+    participant NS as ns-3 (ControlBridge)
     participant FS as run directory
     participant PY as deltasim (nsoran adapter)
     participant AG as agents
     Note over NS: simulated time reaches t_k = k·T
-    NS->>FS: append KPM rows for t_k
+    NS->>FS: the eNB appends KPM rows for t_k
+    Note over NS: decision instant t_dec = t_k + 5 ms
     NS->>PY: post /sem_metrics_dir
     NS->>NS: wait /sem_control_dir (simulated time frozen)
     PY->>FS: read the new KPM rows
     PY->>AG: decide(observation at t_k)
-    AG-->>PY: actions
-    PY->>FS: write actions to the control file
+    AG-->>PY: actions, each with a delay
+    PY->>FS: write deltasim_actions.csv
     PY->>NS: post /sem_control_dir
-    NS->>FS: read and empty the control file
-    NS->>NS: apply actions (F0 at once, F1 at t_apply)
-    Note over NS: simulation runs until t_(k+1)
+    NS->>FS: read and empty deltasim_actions.csv
+    NS->>NS: schedule each action at t_dec + delay
+    Note over NS: simulation runs on; at each t_apply the bridge<br/>calls SetUeQoS and appends a line to applied.csv
 ```
 
-In F1 the `ControlBridge` takes over steps 2–3 and 10–11 so that each action
-is scheduled at `t_apply = t_k + d_obs + Δ + d_action` instead of at once.
+The 5 ms between `t_k` and `t_dec` is ns-O-RAN's own margin for the reports
+of period k to reach their files. The delay of an action is where the
+simulated cost of deciding goes: the observation and action degradations add
+to it in F1, the inference time Δ of the hardware profile in F3. With delay 0
+an action is applied at `t_dec`, as ns-O-RAN's own control file does. The
+eNB's own control path stays off; see the
+[module README](../../ns3/contrib/deltasim/README.md) for the file formats.
 
 ## Repository layout
 

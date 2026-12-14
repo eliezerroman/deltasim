@@ -24,6 +24,7 @@ def fake_tree(
     *,
     link: bool = True,
     built: bool = True,
+    module: str = "built",
     e2sim: str = "/usr/local/lib/libe2sim.a",
 ) -> Path:
     """The files doctor looks at in a configured and built ns-O-RAN tree."""
@@ -36,7 +37,9 @@ def fake_tree(
     build_lock_path(tree).write_text(
         "#! /usr/bin/env python3\n"
         f"out_dir = '{tree / 'build'}'\n"
-        "NS3_ENABLED_CONTRIBUTED_MODULES = ['ns3-oran-interface', ]\n"
+        "NS3_ENABLED_CONTRIBUTED_MODULES = ['ns3-oran-interface', "
+        + ("'ns3-deltasim', " if module in ("configured", "built") else "")
+        + "]\n"
         f"ns3_runnable_programs = {programs!r}\n"
         "NOT_A_LITERAL = os.getcwd()\n"
     )
@@ -51,6 +54,11 @@ def fake_tree(
     if built:
         binary.parent.mkdir(parents=True)
         binary.write_text("")
+    if module != "absent":  # "linked", "configured" or "built"
+        (tree / "contrib" / "deltasim").symlink_to(REPO / "ns3" / "contrib" / "deltasim")
+    if module == "built":
+        (tree / "build" / "lib").mkdir(parents=True)
+        (tree / "build" / "lib" / "libns3.38.rc1-deltasim-default.so").write_text("")
     return tree
 
 
@@ -65,7 +73,7 @@ def failing(checks: list) -> list:
 def test_read_build_lock_keeps_literals_only(tmp_path: Path) -> None:
     lock = read_build_lock(fake_tree(tmp_path))
     assert lock is not None
-    assert lock["NS3_ENABLED_CONTRIBUTED_MODULES"] == ["ns3-oran-interface"]
+    assert lock["NS3_ENABLED_CONTRIBUTED_MODULES"] == ["ns3-oran-interface", "ns3-deltasim"]
     assert "NOT_A_LITERAL" not in lock
 
 
@@ -141,3 +149,26 @@ def test_report_and_run_checks(tmp_path: Path) -> None:
     assert text.splitlines()[0].startswith(("ok", "fail"))  # Python line
     assert "Ready to run experiments" in text or "problem(s)" in text
     assert statuses(run_checks(None, REPO))["no ns-O-RAN tree (none given)"] == FAIL
+
+
+def test_module_states(tmp_path: Path) -> None:
+    expected = {
+        "absent": "ns-3 module deltasim: not in contrib/",
+        "linked": "ns-3 module deltasim: linked but unknown to CMake (added after configure)",
+        "configured": "ns-3 module deltasim: not built",
+    }
+    for state, what in expected.items():
+        checks = check_tree(fake_tree(tmp_path / state, module=state), REPO, [PROGRAM])
+        assert [c.what for c in failing(checks)] == [what], state
+    checks = check_tree(fake_tree(tmp_path / "built"), REPO, [PROGRAM])
+    assert statuses(checks)["ns-3 module deltasim: built (libns3.38.rc1-deltasim-default.so)"] == OK
+
+
+def test_module_built_before_its_last_change(tmp_path: Path) -> None:
+    tree = fake_tree(tmp_path)
+    library = tree / "build" / "lib" / "libns3.38.rc1-deltasim-default.so"
+    os.utime(library, (0, 0))
+    checks = check_tree(tree, REPO, [PROGRAM])
+    assert [c.what for c in failing(checks)] == [
+        "ns-3 module deltasim: built before its last change"
+    ]

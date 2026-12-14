@@ -18,5 +18,9 @@ if [ ! -f cmake-cache/CMakeCache.txt ]; then
   # which looks for libraries in build/lib (see nsoran_adapter.py).
   ./ns3 configure --build-profile=release --disable-examples --disable-tests \
     --disable-werror ${NS3_CONFIGURE_EXTRA:-}
+else
+  # Re-run CMake on the existing cache (same options) so that a module linked
+  # into contrib/ after the first configure, such as contrib/deltasim, is found.
+  cmake -S . -B cmake-cache > /dev/null
 fi
 ./ns3 build -j "$jobs"

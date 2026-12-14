@@ -1,0 +1,308 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "control-bridge.h"
+
+#include "ns3/boolean.h"
+#include "ns3/log.h"
+#include "ns3/lte-enb-rrc.h"
+#include "ns3/simulator.h"
+#include "ns3/string.h"
+
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <semaphore.h>
+#include <sstream>
+#include <unistd.h>
+#include <vector>
+
+namespace ns3
+{
+namespace deltasim
+{
+
+NS_LOG_COMPONENT_DEFINE("DeltaSimControlBridge");
+NS_OBJECT_ENSURE_REGISTERED(ControlBridge);
+
+namespace
+{
+
+const char* const APPLIED_HEADER =
+    "action_id,imsi,lte_fraction,t_obs_ms,t_dec_ns,t_apply_ns,t_applied_ns,status\n";
+
+/* Folder name used in the semaphore names. nsoran names them after the last
+ * component of the run folder, and ns-O-RAN reads that folder from path.txt
+ * (written by nsoran); do the same, falling back to the working directory. */
+std::string
+RunFolderName()
+{
+    std::string path;
+    std::ifstream pathFile("path.txt");
+    if (!pathFile || !std::getline(pathFile, path) || path.empty())
+    {
+        std::vector<char> buffer(4096);
+        NS_ABORT_MSG_IF(getcwd(buffer.data(), buffer.size()) == nullptr,
+                        "ControlBridge: getcwd failed: " << std::strerror(errno));
+        path = buffer.data();
+    }
+    while (path.size() > 1 && path.back() == '/')
+    {
+        path.pop_back();
+    }
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+std::vector<std::string>
+SplitCsv(const std::string& line)
+{
+    std::vector<std::string> fields;
+    std::stringstream stream(line);
+    std::string field;
+    while (std::getline(stream, field, ','))
+    {
+        fields.push_back(field);
+    }
+    return fields;
+}
+
+} // namespace
+
+TypeId
+ControlBridge::GetTypeId()
+{
+    static TypeId tid =
+        TypeId("ns3::deltasim::ControlBridge")
+            .SetParent<Object>()
+            .SetGroupName("DeltaSim")
+            .AddConstructor<ControlBridge>()
+            .AddAttribute("ActionsFile",
+                          "File the Python side writes actions to, in the run folder",
+                          StringValue("deltasim_actions.csv"),
+                          MakeStringAccessor(&ControlBridge::m_actionsFile),
+                          MakeStringChecker())
+            .AddAttribute("AppliedFile",
+                          "File where every action is recorded when applied or dropped",
+                          StringValue("applied.csv"),
+                          MakeStringAccessor(&ControlBridge::m_appliedFile),
+                          MakeStringChecker())
+            .AddAttribute("UseSemaphores",
+                          "Run the lockstep handshake with the Python side",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&ControlBridge::m_useSemaphores),
+                          MakeBooleanChecker())
+            .AddAttribute("DecisionOffset",
+                          "Time after each period boundary k*T at which agents decide. "
+                          "5 ms, as in ns-O-RAN, leaves time for the KPM reports of the "
+                          "period to reach their files.",
+                          TimeValue(MilliSeconds(5)),
+                          MakeTimeAccessor(&ControlBridge::m_decisionOffset),
+                          MakeTimeChecker(Time(0)));
+    return tid;
+}
+
+ControlBridge::ControlBridge()
+    : m_useSemaphores(false),
+      m_finished(false)
+{
+}
+
+ControlBridge::~ControlBridge() = default;
+
+void
+ControlBridge::Install(Ptr<LteEnbNetDevice> enb, Time period)
+{
+    NS_ABORT_MSG_IF(enb == nullptr, "ControlBridge: no eNB");
+    NS_ABORT_MSG_IF(!period.IsStrictlyPositive(), "ControlBridge: period must be > 0");
+
+    StringValue enbControlFile;
+    BooleanValue enbSemaphores;
+    enb->GetAttribute("ControlFileName", enbControlFile);
+    enb->GetAttribute("UseSemaphores", enbSemaphores);
+    NS_ABORT_MSG_IF(!enbControlFile.Get().empty() || enbSemaphores.Get(),
+                    "ControlBridge: turn off the eNB's own control path "
+                    "(LteEnbNetDevice::ControlFileName empty, UseSemaphores false)");
+
+    m_enb = enb;
+    m_period = period;
+
+    m_applied.open(m_appliedFile, std::ios::out | std::ios::trunc);
+    NS_ABORT_MSG_IF(!m_applied, "ControlBridge: cannot write " << m_appliedFile);
+    m_applied << APPLIED_HEADER << std::flush;
+
+    if (m_useSemaphores)
+    {
+        const std::string folder = RunFolderName();
+        m_metricsSemaphore = "/sem_metrics_" + folder;
+        m_controlSemaphore = "/sem_control_" + folder;
+        // nsoran creates both before it starts ns-3; fail early with names if not.
+        for (const std::string& name : {m_metricsSemaphore, m_controlSemaphore})
+        {
+            sem_t* sem = sem_open(name.c_str(), 0);
+            NS_ABORT_MSG_IF(sem == SEM_FAILED,
+                            "ControlBridge: semaphore " << name << " does not exist ("
+                                                        << std::strerror(errno)
+                                                        << "); is the Python side running?");
+            sem_close(sem);
+        }
+    }
+
+    Simulator::Schedule(m_period + m_decisionOffset, &ControlBridge::DecisionPoint, this);
+    Simulator::ScheduleDestroy(&ControlBridge::Finish, this);
+    NS_LOG_INFO("ControlBridge installed: T=" << m_period.As(Time::MS) << ", decisions at k*T+"
+                                              << m_decisionOffset.As(Time::MS)
+                                              << ", lockstep=" << m_useSemaphores);
+}
+
+void
+ControlBridge::DecisionPoint()
+{
+    if (m_useSemaphores)
+    {
+        Handshake();
+    }
+    ReadActions();
+    Simulator::Schedule(m_period, &ControlBridge::DecisionPoint, this);
+}
+
+void
+ControlBridge::Handshake()
+{
+    sem_t* metrics = sem_open(m_metricsSemaphore.c_str(), 0);
+    NS_ABORT_MSG_IF(metrics == SEM_FAILED,
+                    "ControlBridge: cannot open " << m_metricsSemaphore << ": "
+                                                  << std::strerror(errno));
+    NS_ABORT_MSG_IF(sem_post(metrics) == -1,
+                    "ControlBridge: sem_post " << m_metricsSemaphore << ": "
+                                               << std::strerror(errno));
+    sem_close(metrics);
+
+    sem_t* control = sem_open(m_controlSemaphore.c_str(), 0);
+    NS_ABORT_MSG_IF(control == SEM_FAILED,
+                    "ControlBridge: cannot open " << m_controlSemaphore << ": "
+                                                  << std::strerror(errno));
+    int rc;
+    do
+    {
+        rc = sem_wait(control); // ns-3 is paused here while the agents decide
+    } while (rc == -1 && errno == EINTR);
+    NS_ABORT_MSG_IF(rc == -1,
+                    "ControlBridge: sem_wait " << m_controlSemaphore << ": "
+                                               << std::strerror(errno));
+    sem_close(control);
+}
+
+void
+ControlBridge::ReadActions()
+{
+    std::ifstream in(m_actionsFile);
+    if (!in)
+    {
+        return; // nothing written yet
+    }
+    const Time tDec = Simulator::Now();
+    std::string line;
+    while (std::getline(in, line))
+    {
+        if (line.empty())
+        {
+            continue;
+        }
+        const std::vector<std::string> f = SplitCsv(line);
+        NS_ABORT_MSG_IF(f.size() != 5,
+                        "ControlBridge: expected t_obs_ms,action_id,imsi,lte_fraction,delay_ns "
+                        "in " << m_actionsFile << ", got '" << line << "'");
+        PendingAction a{};
+        int64_t delayNs = 0;
+        try
+        {
+            a.tObsMs = std::stoll(f[0]);
+            a.id = std::stoull(f[1]);
+            a.imsi = std::stoull(f[2]);
+            a.lteFraction = std::stod(f[3]);
+            delayNs = std::stoll(f[4]);
+        }
+        catch (const std::exception&)
+        {
+            NS_FATAL_ERROR("ControlBridge: cannot parse '" << line << "' in " << m_actionsFile);
+        }
+        NS_ABORT_MSG_IF(a.lteFraction < 0 || a.lteFraction > 1,
+                        "ControlBridge: lte_fraction must be in [0, 1]: '" << line << "'");
+        NS_ABORT_MSG_IF(delayNs < 0, "ControlBridge: delay_ns must be >= 0: '" << line << "'");
+        NS_ABORT_MSG_IF(m_pending.count(a.id), "ControlBridge: duplicate action_id " << a.id);
+
+        a.tDec = tDec;
+        a.tApply = tDec + NanoSeconds(delayNs);
+        a.event = Simulator::Schedule(NanoSeconds(delayNs), &ControlBridge::Apply, this, a.id);
+        m_pending.emplace(a.id, a);
+        NS_LOG_INFO("action " << a.id << " imsi " << a.imsi << " lte_fraction "
+                              << a.lteFraction << " due at " << a.tApply.As(Time::MS));
+    }
+    in.close();
+    std::ofstream truncate(m_actionsFile, std::ios::out | std::ios::trunc);
+}
+
+void
+ControlBridge::Apply(uint64_t id)
+{
+    auto it = m_pending.find(id);
+    NS_ASSERT(it != m_pending.end());
+    const PendingAction a = it->second;
+    m_pending.erase(it);
+
+    const std::string now = std::to_string(Simulator::Now().GetNanoSeconds());
+    Ptr<LteEnbRrc> rrc = m_enb->GetRrc();
+    const uint16_t rnti = rrc->GetRntiFromImsi(a.imsi);
+    if (rnti == 0 || !rrc->HasUeManager(rnti))
+    {
+        Record(a, now, "unknown_ue");
+        return;
+    }
+    m_enb->SetUeQoS(rnti, a.lteFraction);
+    Record(a, now, "applied");
+}
+
+void
+ControlBridge::Record(const PendingAction& a,
+                      const std::string& tApplied,
+                      const std::string& status)
+{
+    std::ostringstream fraction;
+    fraction.precision(15);
+    fraction << a.lteFraction;
+    m_applied << a.id << ',' << a.imsi << ',' << fraction.str() << ',' << a.tObsMs << ','
+              << a.tDec.GetNanoSeconds() << ',' << a.tApply.GetNanoSeconds() << ',' << tApplied
+              << ',' << status << '\n'
+              << std::flush;
+}
+
+void
+ControlBridge::Finish()
+{
+    if (m_finished)
+    {
+        return;
+    }
+    m_finished = true;
+    // Actions due after the end of the episode are recorded, not silently lost.
+    for (auto& [id, a] : m_pending)
+    {
+        Simulator::Cancel(a.event);
+        Record(a, "", "episode_ended");
+    }
+    m_pending.clear();
+    if (m_applied.is_open())
+    {
+        m_applied.close();
+    }
+}
+
+void
+ControlBridge::DoDispose()
+{
+    Finish();
+    m_enb = nullptr;
+    Object::DoDispose();
+}
+
+} // namespace deltasim
+} // namespace ns3

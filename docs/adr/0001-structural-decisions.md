@@ -65,5 +65,10 @@ reproducible runs. Facts checked in the code before deciding:
 - Installing needs only Docker; building from source is documented but
   secondary.
 - If the `ControlBridge` spike fails, decision 1 falls back to patches and
-  this ADR is superseded.
+  this ADR is superseded. Spike result (2026-12-14): it works with public
+  APIs only (`LteEnbNetDevice::GetRrc` and `SetUeQoS`,
+  `LteEnbRrc::GetRntiFromImsi`); an action sent with a 500 ms delay is
+  applied at exactly `t_dec` + 500 ms, and with no actions the KPMs are
+  byte-identical to F0's. Decision 1 stands. The bridge also takes over the
+  lockstep handshake, so the eNB's own control path stays off.
 - Bumping any pinned upstream version is a CHANGELOG item and reruns G0.

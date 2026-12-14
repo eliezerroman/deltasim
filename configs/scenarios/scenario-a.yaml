@@ -17,5 +17,5 @@ params:
 fixed:                               # set by DeltaSim, not editable from experiments
   enableE2FileLogging: true
   useSemaphores: true
-  controlFileName: qos_actions.csv
+  actionsFileName: deltasim_actions.csv   # read by the ControlBridge
   fixedStartTime: true

@@ -35,22 +35,28 @@ export DELTASIM_NS3_PATH=~/ns-3-mmwave-oran    # the folder with the ./ns3 scrip
 uv run deltasim doctor
 ```
 
-On a tree that has never seen DeltaSim, the only failure should be that the
-scenario is not in `scratch/`. Link it (a symbolic link, nothing is copied)
-and build; only the new scenario compiles:
+On a tree that has never seen DeltaSim, the only failures should be that the
+scenario is not in `scratch/` and the `deltasim` module is not in `contrib/`.
+Link both (symbolic links, nothing is copied) and build.
+`ns3/scripts/build-ns3.sh` keeps your tree's options and only re-runs CMake so
+that it finds the new module:
 
 ```bash
 ns3/scripts/link-into-ns3.sh "$DELTASIM_NS3_PATH"
-(cd "$DELTASIM_NS3_PATH" && ./ns3 build)
+ns3/scripts/build-ns3.sh "$DELTASIM_NS3_PATH"
 uv run deltasim doctor          # ends with "Ready to run experiments"
-uv run pytest -m ns3 -s         # integration test and gate G0, about a minute
+uv run pytest -m ns3 -s         # integration tests and gate G0, 1-2 minutes
 uv run deltasim run configs/experiments/f0-noop.yaml
 ```
 
 Good to know:
 
-- Because the scenario is a link, `git pull` in `deltasim` also updates it in
-  ns-3. `deltasim doctor` tells you when it needs a rebuild.
+- Only the module and the scenario compile, unless your tree has targets
+  that were never built: `build-ns3.sh` builds everything your tree enables,
+  examples and tests included.
+- Because the scenario and the module are links, `git pull` in `deltasim`
+  also updates them in ns-3. `deltasim doctor` tells you when they need a
+  rebuild.
 - If `doctor` warns that your ns-3 or `oran-interface` commit differs from
   `ns3/upstream.lock`, experiments still run, but numbers may differ from
   published ones. The warning prints the `git checkout` that matches them;

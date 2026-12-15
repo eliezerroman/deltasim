@@ -19,6 +19,9 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     └── ns3/<nsoran run id>/    raw ns-O-RAN and ns-3 files, unchanged
 ```
 
+A replay (`backend: replay`) writes no `outcome.csv` and no `ns3/` folder: it
+reads the recording's, and its outputs say so (`closed_loop: false`).
+
 ## summary.csv · one row per seed
 
 | Column | Type | Unit | Meaning |
@@ -29,14 +32,15 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
 | sim_time_s | float | s | Simulated time covered (last KPM timestamp). |
 | wall_time_s | float | s | Wall time of the whole episode. |
 | wall_per_sim_s | float | | Wall seconds per simulated second. |
-| kpm_sha256 | str | | SHA-256 over the per-file KPM digests: equal hashes, equal network. |
+| kpm_sha256 | str | | SHA-256 over the per-file KPM digests: equal hashes, equal network. For a replay, the recording's. |
 | dl_throughput_mbps | float | Mb/s | Downlink bits received by all UEs, divided by the episode length (periods × T). |
 | dl_delay_ms | float | ms | One-way application delay, server to UE, averaged over every packet received. |
 | dl_delivery | float | | Downlink packets received / sent, all UEs (0–1). |
 
 The three `dl_` columns are the outcome of the episode, measured at the UEs
 (see `outcome.csv`); they are what agents are compared by. They are empty when
-the scenario has no `OutcomeRecorder`.
+the scenario has no `OutcomeRecorder`, and for a replay, where they would
+describe the recorded network, not the agents.
 
 ## steps.csv · one row per control step
 
@@ -88,7 +92,7 @@ the episode fails.
 | t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
 | t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
 | t_applied_ms | float | ms | Instant ns-3 applied it; empty if it was not. |
-| status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end) or `missing`. |
+| status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns stay empty). |
 
 ## manifest.json
 
@@ -97,7 +101,11 @@ the episode fails.
 (path and commits of the ns-3 tree the run really used, and `matches_lock`), `container`
 (image, digest), `python`, `platform`, `config_sha256`, `lock_sha256`, `seeds`,
 `started_utc`, `finished_utc`, `status`, `episodes`, `files` (SHA-256 of every
-output file except the raw `ns3/` folders).
+output file except the raw `ns3/` folders), `backend`, `closed_loop` (false for
+a replay) and `replay` (the recording's `run` and `config_sha256`; null for
+ns-3). `episode.json` also has `backend` and `closed_loop`; a replay adds
+`replay_of` and `actions_not_applied`, and its `ns3_workdir` is the
+recording's.
 
 ## Raw ns-O-RAN KPM files
 

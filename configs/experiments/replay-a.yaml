@@ -1,0 +1,24 @@
+# F1: scenario A replayed from a recording, without ns-3 or Docker.
+# Open loop: the agents' actions are logged in actions.csv but cannot change
+# the recorded network. See docs/tutorials/02-agent-without-ns3.md.
+# Any ns-3 experiment of scenario A can be replayed the same way:
+#   deltasim run configs/experiments/f1-fixed-split.yaml \
+#       --set backend=replay --set replay.run=data/recordings/scenario-a-noop
+schema_version: 1
+name: replay-a
+description: Scenario A replayed from the reference recording (seed 1, 10 s, no actions).
+backend: replay
+replay:
+  run: data/recordings/scenario-a-noop   # relative to the working directory
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 10
+episode:
+  control_period_ms: 100
+agents:
+  - ref: fixed-split
+degradations: []
+seeds: [1]
+output:
+  root: runs

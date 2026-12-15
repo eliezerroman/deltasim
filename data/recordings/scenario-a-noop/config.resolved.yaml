@@ -1,0 +1,28 @@
+agents:
+- kind: noop
+  name: noop
+  params: {}
+backend: ns3
+control_period_ms: 100
+description: Scenario A with a do-nothing agent; checks the loop and measures wall
+  time.
+name: f0-noop
+ns3_args:
+  actionsFileName: deltasim_actions.csv
+  cellRadius: 200.0
+  enableE2FileLogging: true
+  fixedStartTime: true
+  indicationPeriodicity: 0.1
+  maxSpeed: 4.0
+  minSpeed: 2.0
+  simTime: 10
+  udpIntervalUs: 1000
+  ues: 6
+  useSemaphores: true
+output_root: runs
+program: deltasim-scenario-a
+scenario_name: scenario-a
+schema_version: 1
+seeds:
+- 1
+sim_time_ms: 10000

@@ -1,0 +1,39 @@
+{
+  "seed": 1,
+  "status": "ok",
+  "steps": 99,
+  "sim_time_s": 9.9,
+  "wall_time_s": 86.664,
+  "wall_per_sim_s": 8.754,
+  "kpm_sha256": "b1c7e6677d4ba2dd17c8d2e8c5477441dd9d433db7aae27986b730a6f22481b0",
+  "dl_throughput_mbps": 59.987,
+  "dl_delay_ms": 15.923,
+  "dl_delivery": 0.9963,
+  "error": null,
+  "backend": "ns3",
+  "closed_loop": true,
+  "command": [
+    "/home/user/oran/ns-3-mmwave-oran/build/scratch/ns3.38.rc1-deltasim-scenario-a-default",
+    "--enableE2FileLogging=true",
+    "--useSemaphores=true",
+    "--actionsFileName=deltasim_actions.csv",
+    "--fixedStartTime=true",
+    "--simTime=10",
+    "--ues=6",
+    "--cellRadius=200.0",
+    "--minSpeed=2.0",
+    "--maxSpeed=4.0",
+    "--udpIntervalUs=1000",
+    "--indicationPeriodicity=0.1",
+    "--RngRun=1"
+  ],
+  "ns3_workdir": "/tmp/claude-0/-home-user/a3a260e0-6393-5b94-baf9-acd8c0206651/scratchpad/rec/f0-noop/20261215T004748Z-21f9618/seed-0001/ns3/3918ee2d-f801-4075-bc46-1db2c456107e",
+  "kpm_files_sha256": {
+    "cu-cp-cell-1.txt": "cb0707f98b272fa71bfdee0377e11c6fac334b1f641d131afca49828a750ef3e",
+    "cu-cp-cell-2.txt": "495a79bf9ba98e53acbdb206921884ee62d11ea42eebbf0df7616cf2fffb3ee6",
+    "cu-up-cell-1.txt": "e3f8ba54aa73fae327fb571c9dd3777931c740daa7899a3127affe3265bcb7f4",
+    "cu-up-cell-2.txt": "e2ff6dbef317943ba12eb13c2e0d83eb3486893c957fae6d0a31da327475d0db",
+    "du-cell-2.txt": "2435ea0945dc0fc12fd2e1e4a12dfb9690993ce45ce34e95a2f23a54cb437a77"
+  },
+  "nsoran_run_id": "3918ee2d-f801-4075-bc46-1db2c456107e"
+}

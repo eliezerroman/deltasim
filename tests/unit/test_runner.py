@@ -37,7 +37,8 @@ class ScriptedBackend:
         return StepResult(self._obs(), done=self.k >= self.steps)
 
     def close(self) -> BackendInfo:
-        return BackendInfo(kind="scripted", closed_loop=False, workdir=self.workdir)
+        # Plays ns-3's part, outcome files included: a closed loop.
+        return BackendInfo(kind="scripted", closed_loop=True, workdir=self.workdir)
 
     def _obs(self) -> Observation:
         """The fixture's rows (one report per UE), stamped with this step's time."""

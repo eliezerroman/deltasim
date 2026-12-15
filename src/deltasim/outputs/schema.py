@@ -126,7 +126,8 @@ ACTIONS = TableSchema(
             "str",
             "",
             "applied, unknown_ue (no such UE attached), episode_ended (due after the end), "
-            "or missing (never reached ns-3: the episode fails).",
+            "missing (never reached ns-3: the episode fails), or open_loop (replay backend: "
+            "logged, not applied).",
         ),
     ),
 )

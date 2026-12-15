@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import pytest
 
 from deltasim.agents import Agent, NoOpAgent, registry
@@ -26,6 +29,23 @@ def test_unknown_name_lists_the_known_ones() -> None:
 
 def test_import_path_needs_no_registration() -> None:
     assert registry.get("tests.unit.test_plugins:OutsideAgent") is OutsideAgent
+
+
+def test_import_path_finds_code_in_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As in the tutorials: my_agents/ next to configs/, no PYTHONPATH needed."""
+    (tmp_path / "my_agents_here").mkdir()
+    (tmp_path / "my_agents_here" / "late.py").write_text(
+        "from deltasim.agents import Agent\n\n"
+        "class Late(Agent):\n"
+        "    def decide(self, obs):\n"
+        "        return []\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))  # undone after the test
+    assert registry.get("my_agents_here.late:Late").__name__ == "Late"
+    assert sys.path[-1] == str(tmp_path)
 
 
 def test_import_path_must_be_an_agent() -> None:

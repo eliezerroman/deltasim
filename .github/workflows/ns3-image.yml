@@ -112,6 +112,36 @@ jobs:
               --set 'seeds=[1]' --set scenario.params.sim_time_s=1
           cat runs/f0-noop/*/summary.csv
           python3 -c "import json,glob; m=json.load(open(glob.glob('runs/f0-noop/*/manifest.json')[0])); print(json.dumps(m['ns3_tree']))"
+      # Tutorial 02 and the add-an-agent how-to mount my_agents/ and set no
+      # PYTHONPATH: the agent must be found in the working directory (/work).
+      - name: Replay with the user's own agent (data/ and my_agents/ mounted, no PYTHONPATH)
+        run: |
+          mkdir -p my_agents
+          cat > my_agents/ci_agent.py <<'EOF'
+          from deltasim.agents import Agent
+          from deltasim.types import SetLteSplit
+
+
+          class AllLte(Agent):
+              def decide(self, obs):
+                  return [SetLteSplit(imsi, 1.0) for imsi in obs.ues] if obs.t_ms == 100 else []
+          EOF
+          cat > configs/agents/ci-own-agent.yaml <<'EOF'
+          schema_version: 1
+          name: ci-own-agent
+          kind: my_agents.ci_agent:AllLte
+          description: Checks that my_agents/ is found in the working directory.
+          params: {}
+          EOF
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/configs:/work/configs" -v "$PWD/runs:/work/runs" \
+            -v "$PWD/data:/work/data:ro" -v "$PWD/my_agents:/work/my_agents:ro" \
+            -v "$PWD/ns3/upstream.lock:/work/ns3/upstream.lock:ro" -w /work \
+            deltasim:test deltasim run configs/experiments/replay-a.yaml \
+              --set agents.0.ref=ci-own-agent
+          cat runs/replay-a/*/summary.csv
+          test "$(grep -c ',open_loop' runs/replay-a/*/seed-0001/actions.csv)" = 6
+          rm configs/agents/ci-own-agent.yaml   # configs/ goes into the published image
       - name: Tags to publish
         id: tags
         run: |

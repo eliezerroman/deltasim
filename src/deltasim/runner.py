@@ -51,18 +51,36 @@ def ns3_tree_path(ns3_path: Path | None) -> Path | None:
     return Path(env) if env else None
 
 
+def missing_ns3(resolved: ResolvedExperiment, ns3_path: Path | None) -> str | None:
+    """Why the ns3 backend cannot run here, or None (also for other backends)."""
+    if resolved.backend != "ns3":
+        return None
+    path = ns3_tree_path(ns3_path)
+    if path is not None and (path / "ns3").is_file():
+        return None
+    where = f"no built ns-3 tree at {path}" if path else "no ns-3 tree given"
+    return (
+        f"{where}. Set DELTASIM_NS3_PATH or pass --ns3-path (inside the container it is "
+        "/opt/ns-3). Without ns-3, replay a recorded run instead: add --set backend=replay "
+        "--set replay.run=data/recordings/scenario-a-noop "
+        "(docs/tutorials/02-agent-without-ns3.md)."
+    )
+
+
 def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend:
     if resolved.backend == "ns3":
         from deltasim.backends.ns3 import Ns3Backend
 
+        problem = missing_ns3(resolved, ns3_path)
+        if problem:
+            raise FileNotFoundError(problem)
         path = ns3_tree_path(ns3_path)
-        if path is None or not (path / "ns3").is_file():
-            raise FileNotFoundError(
-                f"no ns-3 tree at '{path}'. Set DELTASIM_NS3_PATH or pass --ns3-path; "
-                "inside the container it is /opt/ns-3."
-            )
+        assert path is not None
         return Ns3Backend(path, resolved.program, resolved.ns3_args, resolved.control_period_ms)
-    raise NotImplementedError("the replay backend arrives in F1")
+    from deltasim.backends.replay import ReplayBackend
+
+    assert resolved.replay is not None, "load_experiment resolves replay for backend: replay"
+    return ReplayBackend(resolved.replay.run, resolved.control_period_ms, resolved.sim_time_ms)
 
 
 def scenario_ues(resolved: ResolvedExperiment) -> int | None:
@@ -155,7 +173,14 @@ def run_episode(
         finally:
             info = env.close()
     wall = time.perf_counter() - t_start
-    problems = write_actions(sent, info.workdir, episode_dir / ACTIONS.file)
+    # Open loop (replay): the actions changed nothing, and the recording's
+    # applied.csv and outcome belong to the recorded run, not to these agents.
+    problems = write_actions(
+        sent,
+        info.workdir if info.closed_loop else None,
+        episode_dir / ACTIONS.file,
+        open_loop=not info.closed_loop,
+    )
     if problems and status == "ok":
         error = "ActionLogError: " + "; ".join(problems)
         status = f"error: {error.splitlines()[0]}"
@@ -174,7 +199,7 @@ def run_episode(
         "dl_delay_ms": None,
         "dl_delivery": None,
     }
-    if info.workdir and has_outcome(info.workdir):
+    if info.closed_loop and info.workdir and has_outcome(info.workdir):
         outcome = write_outcome(info.workdir, period_ms, episode_dir / OUTCOME.file)
         row["dl_throughput_mbps"] = round(outcome.throughput_mbps, 3)
         row["dl_delay_ms"] = round(outcome.delay_ms, 3) if outcome.delay_ms is not None else None

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "deltasim_version": "0.2.0.dev0",
+  "experiment": "f0-noop",
+  "git": {
+    "commit": "7ea05a8d63628277a6cbcc74731c78285a6bec48",
+    "dirty": false
+  },
+  "upstream": {
+    "ns-o-ran-ns3-mmwave": "8c42089d0859396589f0dbb5a4dca29327ba756c",
+    "sim-ns3-o-ran-e2": "cf1a4bce7b40b09a80abff05e7a30c113d36353b",
+    "ns-o-ran-e2-sim": "951b3e9e99b47260f1525d2a95fa4b2f8065530e",
+    "nsoran": "0.0.2"
+  },
+  "ns3_tree": {
+    "path": "/home/user/oran/ns-3-mmwave-oran",
+    "commits": {
+      "ns-3": "8c42089d0859396589f0dbb5a4dca29327ba756c",
+      "oran-interface": "cf1a4bce7b40b09a80abff05e7a30c113d36353b"
+    },
+    "matches_lock": true
+  },
+  "container": {
+    "image": null,
+    "digest": null
+  },
+  "python": "3.11.18",
+  "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+  "config_sha256": "21f96183e200e41d32898783af67c5ddca9bfbe27b92b01c8584e82bc1809f82",
+  "lock_sha256": "79b5cf952c44a85b9488d1d8ddaf8044d488e2d700d50231549e18a7270ef541",
+  "seeds": [
+    1
+  ],
+  "started_utc": "2026-12-15T00:47:48Z",
+  "finished_utc": "2026-12-15T00:49:15Z",
+  "status": "ok",
+  "episodes": [
+    {
+      "seed": 1,
+      "dir": "seed-0001",
+      "status": "ok",
+      "sim_time_s": 9.9,
+      "wall_time_s": 86.664
+    }
+  ],
+  "files": {
+    "config.resolved.yaml": "21f96183e200e41d32898783af67c5ddca9bfbe27b92b01c8584e82bc1809f82",
+    "seed-0001/actions.csv": "084644f890db81db40bc2e175c0759e8cb63526d118e54d62f2d5e140506b235",
+    "seed-0001/episode.json": "c3f75f2414b41fe840ee92df9e0cbe75d85d53c9f251722bc013c85586352fc8",
+    "seed-0001/outcome.csv": "fb287c60b71802758b58c66d817a6d3f01c8c73e70943d9e988b6a01501c7066",
+    "seed-0001/steps.csv": "e8102dc4849ce486e18c15d29a293c63bfd79d24dbeb2366a94695b353668544",
+    "summary.csv": "11c113a090e4090402b42a812b14e5635a4f6dd945d0992c64fa7778717082fb"
+  }
+}

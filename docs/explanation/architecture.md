@@ -135,6 +135,22 @@ returned into `actions.csv`, and turns the recorder's files into the seed's
 `outcome.csv` and the `dl_*` columns of `summary.csv`; see the
 [output reference](../reference/outputs.md).
 
+## Replaying a recorded run
+
+The ns3 backend is not the only one. The replay backend implements the same
+protocol from the KPM files of a run made before: at step k it hands over the
+rows with `(k-1)·T < t ≤ k·T`, read by the same code, so an agent sees the
+same observations it would have seen in that run. It needs neither ns-3 nor
+nsoran and runs an episode in about a second, which is what makes it useful
+for writing agents and for CI ([tutorial 02](../tutorials/02-agent-without-ns3.md)).
+
+A replay is open loop: the recording was made without the agent, so its
+actions cannot change what comes next. They are logged with status
+`open_loop`, the outcome stays empty, and the manifest says `"closed_loop":
+false`. Before the run, the configuration loader checks that the recording
+describes the same network as the experiment (scenario, program, control
+period, ns-3 arguments, a seed it has and enough simulated time).
+
 ## Repository layout
 
 ```mermaid

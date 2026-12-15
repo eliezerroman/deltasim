@@ -12,6 +12,7 @@ grava os KPMs e para; o Python lê, consulta os agentes e devolve as ações.
 
 - Começo rápido: [README](../../README.md) (em inglês).
 - Primeiro experimento: [tutorial 01](../tutorials/01-first-experiment.md).
+- Um agente sem ns-3, em poucos minutos: [tutorial 02](../tutorials/02-agent-without-ns3.md).
 - Por que é assim: [ADR-0001](../adr/0001-structural-decisions.md).
 
 A documentação completa é em inglês, para alcançar grupos de outros países.

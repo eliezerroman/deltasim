@@ -12,6 +12,7 @@ services:
     volumes:
       - ../configs:/work/configs        # edit configs without rebuilding
       - ../runs:/work/runs              # results land on the host
+      - ../data:/work/data:ro           # recordings for the replay backend
       - ../ns3/upstream.lock:/work/ns3/upstream.lock:ro   # read by the manifest
     environment:
       DELTASIM_NS3_PATH: /opt/ns-3

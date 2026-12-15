@@ -82,8 +82,12 @@ def main(argv: list[str] | None = None) -> int:
             steps = resolved.sim_time_ms // resolved.control_period_ms - 1
             print(f"{args.config}: ok ({len(resolved.seeds)} seed(s), {steps} control steps each)")
             return 0
-        from deltasim.runner import run_experiment
+        from deltasim.runner import missing_ns3, run_experiment
 
+        problem = missing_ns3(resolved, args.ns3_path)
+        if problem:  # before anything is written
+            print(problem, file=sys.stderr)
+            return 2
         run_dir = run_experiment(resolved, args.ns3_path, args.output_root)
         manifest = json.loads((run_dir / "manifest.json").read_text())
         print(f"{run_dir}: {manifest['status']}")

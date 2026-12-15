@@ -6,7 +6,9 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
+        exclude: &kpm_data ^(data/recordings|tests/fixtures/kpm)/   # KPM files stay byte-exact
       - id: trailing-whitespace
+        exclude: *kpm_data
       - id: check-added-large-files
         args: [--maxkb=500]          # data goes to Zenodo, see data/README.md
   - repo: https://github.com/astral-sh/ruff-pre-commit

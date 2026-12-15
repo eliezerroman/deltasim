@@ -33,8 +33,17 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - Calibration study of scenario A (`studies/f1-calibration`): fixed splits
   over load x LTE share x seed, and how much room they leave to an
   adaptive agent; scripts and results.
+- Typed observation: `obs.ues[imsi]` holds each UE's newest report (NR SINR,
+  RLC buffer, PDCP packets, throughput, delay and LTE share) and
+  `obs.cells[cell_id]` each cell's active UEs, in plain units, with `None`
+  for "not reported". A field catalog (`deltasim.observation`) says where
+  each value comes from and generates `docs/reference/observation.md`; the
+  source facts cite ns-O-RAN's code. Raw rows stay in `obs.kpm`. Read-only:
+  ns-O-RAN is not changed and the KPM hashes are the same.
 
 ### Changed
+- `fixed-split` finds the UEs in `obs.ues`. The helper
+  `deltasim.kpm.imsis_in`, added earlier in this cycle, is removed.
 - **Breaking:** `Action(kind, target, value)` is replaced by `SetLteSplit`;
   agents that returned `Action("qos_split", ...)` must return
   `SetLteSplit(imsi, lte_fraction)` (see `docs/how-to/add-an-agent.md`).

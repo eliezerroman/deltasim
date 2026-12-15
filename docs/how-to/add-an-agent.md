@@ -154,9 +154,12 @@ docker compose -f docker/compose.yaml run --rm \
 - `decide(obs)` is called once per control step k, at `t_dec` = k × T + 5 ms
   of simulated time. ns-3 is paused while agents decide, so a slow agent costs
   wall time, not simulated time.
-- `obs.t_ms` is k × T; `obs.kpm` holds the KPM rows that arrived since the
-  previous step, by file name. `deltasim.kpm.imsis_in(obs.kpm)` lists the UEs
-  in them.
+- `obs.t_ms` is k × T. `obs.ues[imsi]` is the newest report of each UE, with
+  plain units: NR SINR (`ue.nr.sinr_db`), the split actually used
+  (`ue.pdcp.lte_share`), PDCP delay (`ue.pdcp.delay_ms`) and more; `None` means
+  not reported. The [observation reference](../reference/observation.md)
+  lists every field, its unit and where it comes from. The raw KPM rows stay
+  in `obs.kpm`.
 - Return a list of actions; today that is `SetLteSplit(imsi, lte_fraction,
   delay_ms=0)` from `deltasim.types`. A bad value raises an error naming the
   agent and the simulated time.

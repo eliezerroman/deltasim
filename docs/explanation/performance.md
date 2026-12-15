@@ -13,6 +13,7 @@ time of a 60 s episode of scenario A, measured **in the container**
 | 2026-12-13 | same | default (debug) | scenario A, 10 s, lockstep, seeds 1, 2 | 81.5, 82.1 s | 8.23, 8.29 |
 | 2026-12-13 | same | default (debug) | scenario A, 6 UEs, 2 s, lockstep, T = 100 ms | 16.1–20.0 s | 8.5–10.5 |
 | 2026-12-13 | same | default (debug) | scenario A, 2 s, offline (no Python) | 15.8–18.0 s | – |
+| 2026-12-14 | same | default (debug) | scenario A, 10 s, 105 runs, 4 at a time (`studies/f1-calibration`) | 44 min in all | 9.9 mean (5.2–14.2) |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | optimized (`-march=native`, since replaced) | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.4 s | 7.1 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | release | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.0 s | 6.7 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, root (G0 test) | release | scenario A, 2 s, lockstep, seeds 1, 1, 2 | 10.3–11.7 s | 5.4–6.2 |
@@ -28,9 +29,11 @@ What follows from the 60 s row:
   at 60 s: start-up is negligible, and the time is ns-3's own work.
 - T stays at 100 ms. Lockstep with Python adds little on top of ns-3 alone:
   for the same 2 s in the debug build, 16.1–20.0 s against 15.8–18.0 s.
-- ns-3 uses one core per episode. Running seeds in parallel (planned for
-  `deltasim sweep`, F4) is the way to shorten a campaign; how far it scales on
-  a given machine is not measured yet.
+- ns-3 uses one core per episode, so independent runs go in parallel: the
+  study scripts in `studies/` do it, and `deltasim sweep` (F4) will. On the
+  4 vCPU VM, 4 runs at a time took 9.9 wall seconds per simulated second each
+  (8.2–8.3 alone): 105 runs of 10 s in 44 min instead of about 2.4 h one
+  after another. One run per core is the most that helps.
 - The whole three-seed command took 18 min 31.8 s by `time`, 0.7 s more than
   the sum of the three episodes.
 

@@ -7,6 +7,25 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Phase F1 (control loop): agents act on the network. Each UE's downlink is
+split between LTE and NR by typed actions that ns-3 applies at their
+simulated instant, after the observation delay, the agent's decision time Δ
+and the action delay; agents see typed observations, possibly degraded
+(noise, quantization, loss, delay), and every run logs what they saw next to
+the truth. A heuristic xApp (`sinr-threshold`) and a replay backend for
+writing agents without ns-3 come with it. Gate G1, part 1 passed: an action
+sent with 500 ms of delay is applied at its simulated instant (integration
+test in ns-3). Part 2 ran as a functional check (`studies/f1-gate`): the
+pieces work together and the xApp delivers more than the fixed 50/50 split
+on every seed, but at scenario A's default load its advantage does not
+shrink with noise on the SINR it reads and shrinks with observation delay
+only at 3 s, mostly because it starts acting later. At that load LTE alone
+carries the traffic, so the scenario cannot tell degradations apart; this
+goes into the review of scenario A, its load and the baseline of G1 with
+the advisor, together with ADR-0001. ns-O-RAN and nsoran are not modified.
+
 ### Added
 - ns-3 module `deltasim` (`ns3/contrib/deltasim`) with the `ControlBridge`:
   it runs the lockstep handshake, applies each action at
@@ -45,6 +64,13 @@ break compatibility; configs and outputs carry their own `schema_version`.
   the UE received in the next period, over the calibration runs. Above about
   10 dB a UE on the 50/50 split loses practically nothing at the default
   load; the defaults of `sinr-threshold` (10 and 14 dB) come from it.
+- Study `studies/f1-gate`, gate G1 part 2 as a functional check: the
+  `sinr-threshold` xApp against fixed splits (50/50 and all-LTE) on paired
+  seeds, with noise on the NR SINR it reads (`obs-noise`) or late
+  observations (`obs-delay`); `sweep.py` takes the seeds, levels, baselines,
+  load and xApp parameters, and `analyze.py` writes the paired gaps, the
+  check, and the gap once every xApp run has acted. Results of the release
+  run in `studies/f1-gate/results`. `studies/README.md` lists the studies.
 - Each seed gets an `observations.csv`, the log of what the agents received:
   one row per step and UE, with every typed field as it really was
   (`nr.sinr_db`) and as the agents received it (`delivered.nr.sinr_db`),
@@ -124,6 +150,10 @@ break compatibility; configs and outputs carry their own `schema_version`.
   ns-3 applies each action exactly 200 ms after its decision instant.
 
 ### Changed
+- `ROADMAP.md` has no fixed dates: phases follow in order, as the work
+  allows, and the status is given by release. The README, the Portuguese
+  overview and the architecture page describe what 0.2.0 does; the README's
+  minimal agent returns `SetLteSplit` actions.
 - `docs/reference/outputs.md` is generated: its text moved into
   `deltasim.outputs.schema` (each table's title, introduction, notes and
   column descriptions). The files themselves are unchanged apart from the new
@@ -223,5 +253,6 @@ scenario A are accepted provisionally until reviewed with the advisor.
 - The error for a `sim_time_s` that is not a multiple of the control period
   shows both values and the nearest valid times.
 
-[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/eliezerroman/deltasim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eliezerroman/deltasim/releases/tag/v0.1.0

@@ -7,12 +7,40 @@ gasta numa decisão vêm do perfil do hardware onde ele roda e são aplicados no
 tempo simulado. Um agente lento num dispositivo fraco age mais tarde, com
 informação mais velha, como aconteceria em campo.
 
-O ns-3 (ns-O-RAN) e o Python se alternam a cada período de controle T: o ns-3
-grava os KPMs e para; o Python lê, consulta os agentes e devolve as ações.
+O ns-3 (ns-O-RAN) e o Python se alternam a cada período de controle T
+(100 ms): o ns-3 grava os relatórios de KPM e para; o Python lê, monta a
+observação, consulta os agentes e devolve as ações, que o ns-3 aplica cada uma
+no seu próprio instante simulado.
+
+## O que já funciona (v0.2.0)
+
+- **Cenário A**: uma célula LTE e uma NR, UEs em caminhada aleatória, com o
+  tráfego de descida de cada UE dividido entre LTE e NR.
+- **Observação tipada**: `obs.ues[imsi]` traz o SINR do NR, o buffer, os
+  pacotes e o atraso de cada UE, em unidades comuns.
+- **Ações no instante certo**: `SetLteSplit` muda a divisão LTE/NR de um UE;
+  o ns-3 aplica a ação no instante calculado e registra quando aplicou.
+- **Degradações**: ruído, quantização, perda e atraso das observações, e
+  atraso das ações, como plugins configurados em YAML.
+- **Modelo de tempo**: atraso da observação, tempo de decisão do agente (Δ) e
+  atraso da ação somam-se ao instante em que a ação vale.
+- **xApp heurístico** (`sinr-threshold`): manda o tráfego de um UE pelo LTE
+  enquanto o SINR do NR está baixo, com histerese.
+- **Replay**: um agente pode ser escrito e testado sobre uma execução gravada,
+  só com Python, sem ns-3 nem Docker.
+- **Registros**: cada execução guarda o que os agentes viram ao lado da
+  verdade, cada ação com o instante em que valeu, e o que os UEs receberam.
+
+Ainda não existem o modelo de borda, o offloading de tarefas e os agentes
+LLM: chegam nas fases F2 a F4 ([ROADMAP](../../ROADMAP.md)).
+
+## Por onde começar
 
 - Começo rápido: [README](../../README.md) (em inglês).
 - Primeiro experimento: [tutorial 01](../tutorials/01-first-experiment.md).
 - Um agente sem ns-3, em poucos minutos: [tutorial 02](../tutorials/02-agent-without-ns3.md).
+- Como as peças se encaixam: [arquitetura](../explanation/architecture.md) e
+  [modelo de tempo](../explanation/time-model.md).
 - Por que é assim: [ADR-0001](../adr/0001-structural-decisions.md).
 
 A documentação completa é em inglês, para alcançar grupos de outros países.

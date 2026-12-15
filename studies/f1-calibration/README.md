@@ -1,9 +1,11 @@
 # Scenario A calibration (F1)
 
 **Question.** Does scenario A leave room for an agent that adapts each UE's
-LTE/NR split? Gate G1 asks an adaptive agent to beat the best fixed split; if
-one fixed split is already as good as any adaptation, G1 cannot be passed or
-failed in a meaningful way. If the defaults leave no room, which load does?
+LTE/NR split? Gate G1 compares an adaptive agent with a fixed split (50/50 in
+the roadmap); for the comparison to say something, the agent should also have
+room against the best fixed split: if one fixed split is already as good as
+any adaptation, beating 50/50 says little. If the defaults leave no room,
+which load does?
 
 **What it runs.** The built-in `fixed-split` agent (every UE with the same LTE
 share, set once) over a grid of offered load × LTE share × seed, with the
@@ -143,3 +145,8 @@ with the advisor:
 Changing a default of scenario A changes the reference hashes of F0
 (`docs/explanation/performance.md`); adding a parameter whose default keeps
 today's value does not.
+
+Gate G1 was then run at the default load as a functional check, against the
+50/50 split of the roadmap and with all-LTE alongside
+([studies/f1-gate](../f1-gate/README.md)). The options above stay open for
+the experiments.

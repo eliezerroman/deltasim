@@ -16,10 +16,13 @@ DeltaSim runs [ns-O-RAN](https://github.com/wineslab/ns-o-ran-ns3-mmwave)
 orchestrator, through the [nsoran](https://github.com/wineslab/ns-o-ran-gym-environment)
 package.
 
-> **Status: pre-alpha (v0.1.0, phase F0 done).** The lockstep loop, scenario A,
-> a do-nothing agent, validated YAML configs and run manifests work. Degradations, the edge
-> model, offloading and LLM agents arrive in phases F1–F4, see
-> [ROADMAP.md](ROADMAP.md). Interfaces may change before v1.0.
+> **Status: pre-alpha (v0.2.0, phases F0 and F1 done).** Scenario A runs in
+> lockstep with agents that steer each UE's downlink between LTE and NR: typed
+> observations, a heuristic xApp, degradations of what agents see and of when
+> their actions take effect, a replay backend for writing agents without ns-3,
+> and logs of what the agents saw next to the truth. The edge model,
+> offloading and LLM agents come in phases F2–F4, see [ROADMAP.md](ROADMAP.md).
+> Interfaces may change before v1.0.
 
 ## Statement of need
 
@@ -48,7 +51,11 @@ writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 `summary.csv` and one folder per seed. The
 [first tutorial](docs/tutorials/01-first-experiment.md) explains every file.
 `latest` follows `main`; to rerun a release exactly, pin its image, e.g.
-`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.1.0` before the command.
+`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.2.0` before the command.
+
+The same command with `configs/experiments/f1-sinr-threshold.yaml` runs the
+heuristic xApp, which sends a UE's traffic over LTE while its NR signal is
+weak; `deltasim validate <file>` checks an experiment without running it.
 
 Without Docker, on Ubuntu 22.04 and with or without an ns-O-RAN tree you
 already have, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).
@@ -63,16 +70,21 @@ repository are enough
 
 ```mermaid
 flowchart LR
-    ns3["ns-3 / ns-O-RAN<br/>scenario program"] -- "KPM files + metrics semaphore" --> py["deltasim<br/>EdgeAgenticEnv"]
-    py -- "observation" --> ag["agents (plugins)"]
-    ag -- "actions" --> py
-    py -- "control file + control semaphore" --> ns3
+    ns3["ns-3 / ns-O-RAN<br/>scenario + ControlBridge"] -- "KPM reports<br/>every T" --> env["deltasim<br/>EdgeAgenticEnv<br/>typed observation"]
+    env -- "true observation" --> deg["degradations<br/>noise, loss, delay"]
+    deg -- "what agents see" --> ag["agents (plugins)"]
+    ag -- "actions" --> env
+    env -- "actions, each with<br/>the time it takes effect" --> ns3
 ```
 
-At every control period T (100 ms by default) ns-3 writes the KPMs and stops.
-DeltaSim reads them, asks the agents, writes their actions and lets ns-3
-continue. Simulated time does not advance while Python works. See
-[docs/explanation/architecture.md](docs/explanation/architecture.md).
+At every control period T (100 ms by default) ns-3 writes the KPM reports and
+stops. DeltaSim reads them into a typed observation, passes it through the
+degradations of the experiment, asks the agents, and hands their actions to
+ns-3, which applies each one at its own simulated instant: later when the
+observation was late, the agent slow or the action delayed. Simulated time
+does not advance while Python works. See
+[docs/explanation/architecture.md](docs/explanation/architecture.md) and the
+[time model](docs/explanation/time-model.md).
 
 ## Documentation
 
@@ -91,12 +103,14 @@ profiles and scenarios are YAML files. A minimal agent:
 
 ```python
 from deltasim.agents import Agent, registry
+from deltasim.types import SetLteSplit
 
 
 @registry.register("always-lte")
 class AlwaysLte(Agent):
-    def decide(self, obs):
-        return []  # list of deltasim.types.Action
+    def decide(self, obs):  # once per control step
+        # every UE in the observation sends its downlink over LTE only
+        return [SetLteSplit(imsi, lte_fraction=1.0) for imsi in obs.ues]
 ```
 
 A degradation that changes what agents receive, here a constant bias on one
@@ -123,6 +137,9 @@ configuration and its hash, the pinned upstream commits
 ([ns3/upstream.lock](ns3/upstream.lock)), the container digest and the hash of
 every output file. The same configuration and seed give the same KPM files,
 byte for byte, in the same container image; `tests/regression/` checks this.
+Random degradations draw from the seed too, so a degraded run is just as
+reproducible. The studies behind the project's choices, with their scripts
+and results, are in [studies/](studies/).
 
 ## Citing
 

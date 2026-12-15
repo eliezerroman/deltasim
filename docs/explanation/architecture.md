@@ -4,7 +4,9 @@ DeltaSim is two processes that take turns: ns-3 simulates the network, Python
 decides. They meet once per control period T through files and two POSIX
 named semaphores. Simulated time stops while Python works, so a slow agent
 costs wall time, never simulated time; the *simulated* cost of deciding (Δ)
-is computed from hardware profiles and applied explicitly (F1–F3).
+is added explicitly to the instant each action takes effect. Today Δ is set
+per agent in the experiment ([time model](time-model.md)); from F3 it can be
+computed from the hardware profile the agent runs on.
 
 ## Components
 
@@ -188,18 +190,18 @@ period, ns-3 arguments, a seed it has and enough simulated time).
 flowchart TD
     R["deltasim/"] --> SRC["src/deltasim/<br/>Python package"]
     R --> NS["ns3/<br/>C++ for ns-3"]
-    R --> CF["configs/<br/>YAML: experiments, scenarios, agents"]
+    R --> CF["configs/<br/>YAML: experiments, scenarios,<br/>agents, degradations"]
     R --> TS["tests/<br/>unit, integration, regression"]
     R --> DC["docs/<br/>tutorials, how-to, reference, explanation, adr"]
     R --> DK["docker/<br/>ns-3 base image, DeltaSim image"]
-    R --> DT["data/<br/>registry of large files (Zenodo)"]
-    R --> ST["studies/dissertation/<br/>figures of the dissertation"]
+    R --> DT["data/<br/>recordings for replay,<br/>registry of large files"]
+    R --> ST["studies/<br/>calibration, gate checks,<br/>figures of the dissertation"]
     NS --> NS1["scenarios/*.cc"]
-    NS --> NS2["contrib/deltasim/ (F1)"]
+    NS --> NS2["contrib/deltasim/<br/>ControlBridge, OutcomeRecorder"]
     NS --> NS3["scripts/ fetch, link, build"]
     NS --> NS4["upstream.lock"]
     SRC --> S1["config/ agents/ degradations/"]
-    SRC --> S2["backends/ env.py runner.py"]
+    SRC --> S2["backends/ env.py runner.py<br/>observation.py timing.py"]
     SRC --> S3["outputs/ kpm.py cli.py"]
 ```
 

@@ -10,4 +10,10 @@ Organised by what you need ([Diátaxis](https://diataxis.fr/)).
 | Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Time model](explanation/time-model.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
 
 Reading order for a newcomer (under an hour): README → Architecture →
-Tutorial 01 → ADR-0001.
+Tutorial 01 → ADR-0001. To write an agent first, Tutorial 02 needs only
+Python.
+
+The studies behind the project's choices and gates (calibration of scenario A,
+the check of gate G1), with their scripts and results, are in
+[studies/](../studies/README.md). What is done and what comes next is in the
+[roadmap](../ROADMAP.md).

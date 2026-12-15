@@ -121,8 +121,10 @@ The agent decides on what it receives, so every degradation reaches it:
   `period_ms`: each switch takes effect later, while the UE keeps losing
   packets on a weak NR link.
 
-How much each costs is what gate G1 measures, against a fixed split. What
-the agent received at each step, next to the truth, is in
+What noise and delay cost, against fixed splits on the same seeds, is
+measured in [studies/f1-gate](../../studies/f1-gate/README.md) (gate G1): at
+scenario A's default load, little, because the fallback (all LTE) is also the
+best fixed split there. What the agent received at each step, next to the truth, is in
 `observations.csv` ([output reference](outputs.md)); join it with
 `actions.csv` on `k` and `imsi` to see each switch next to the SINR behind it.
 

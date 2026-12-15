@@ -70,7 +70,9 @@ This agent sends 90 % of a UE's downlink over LTE while the UE's NR signal is
 weak (SINR below 15 dB), and goes back to 50/50 once the SINR is above 20 dB.
 Between the two thresholds it keeps what it had, so that a SINR hovering
 around 15 dB does not make it switch at every step. It only sends an action
-when its decision changes.
+when its decision changes. DeltaSim ships a tested agent built on the same
+rule, `sinr-threshold` ([agents reference](../reference/agents.md)); here you
+write one from scratch to see how.
 
 ```bash
 mkdir -p my_agents && cat > my_agents/weak_nr.py <<'EOF'

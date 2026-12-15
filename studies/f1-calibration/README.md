@@ -29,19 +29,24 @@ split that balances the two (about 0.6).
 ```bash
 uv run python studies/f1-calibration/sweep.py --jobs 4
 uv run python studies/f1-calibration/analyze.py
+uv run python studies/f1-calibration/sinr.py
 ```
 
 `sweep.py` runs the grid four runs at a time (one per core is the most that
 helps: each ns-3 run uses one core) and can be stopped and started again;
 finished points are kept. `--dry-run` lists what is left. `analyze.py` writes
 `points.csv`, `per_ue.csv` and `report.md` in `runs/f1-calibration/` and
-prints the report. With Docker, the container needs the `studies/` folder too:
+prints the report. `sinr.py` reads the same runs as an agent would and writes
+`sinr.md` there (below, [NR SINR as a signal](#nr-sinr-as-a-signal)). With
+Docker, the container needs the `studies/` folder too:
 
 ```bash
 docker compose -f docker/compose.yaml run --rm -v "$PWD/studies:/work/studies:ro" \
     deltasim python studies/f1-calibration/sweep.py --jobs 4
 docker compose -f docker/compose.yaml run --rm -v "$PWD/studies:/work/studies:ro" \
     deltasim python studies/f1-calibration/analyze.py
+docker compose -f docker/compose.yaml run --rm -v "$PWD/studies:/work/studies:ro" \
+    deltasim python studies/f1-calibration/sinr.py
 ```
 
 ## How to read the report
@@ -89,6 +94,35 @@ on any machine (gate G0).
 
 The room figures are upper bounds: they combine runs in which the other UEs
 had other splits.
+
+## NR SINR as a signal
+
+Can an agent tell, from what it observes, when a UE's NR link is about to
+lose packets? `sinr.py` pairs every report of a UE with what the UE received
+in the next 100 ms, the period a decision on that report would act on. The
+tables are in [results/sinr.md](results/sinr.md); at the default load and the
+50/50 split:
+
+| NR SINR | reports | received next period (mean) | periods below 90% |
+| --- | --- | --- | --- |
+| below 0 dB | 96 | 42.2% | 97% |
+| 0 to 5 dB | 165 | 59.9% | 96% |
+| 5 to 10 dB | 147 | 88.0% | 49% |
+| 10 to 15 dB | 226 | 97.6% | 5% |
+| 15 dB and above | 1148 | 98.2% to 99.2% | 2% |
+
+1. **The NR SINR predicts the losses well.** Above about 10 dB a UE on the
+   50/50 split receives practically everything; between 5 and 10 dB it loses
+   packets in half of the periods, and below 5 dB in almost all. This is the signal of the built-in `sinr-threshold` agent,
+   whose defaults (NR weak below 10 dB, good again above 14 dB) come from
+   this table.
+2. **Where the losses start depends on how much traffic NR carries.** With
+   everything over NR (default load) they start around 25 dB; with 25% over
+   LTE, around 15 dB; with 75% over LTE, only below about 5 dB. At 92 Mb/s
+   and 50/50, around 15 to 20 dB. A threshold is right for one load and one
+   normal split, so it must be chosen again when either changes.
+3. It is the only radio signal there is: this ns-O-RAN build never reports
+   the LTE SINR (`docs/reference/observation.md`).
 
 ## What this means for gate G1
 

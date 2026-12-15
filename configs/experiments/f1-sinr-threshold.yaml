@@ -1,0 +1,19 @@
+# F1: scenario A with the sinr-threshold heuristic, the adaptive agent of gate G1.
+# Change a parameter without editing files:
+#   deltasim run configs/experiments/f1-sinr-threshold.yaml --set agents.0.params.threshold_db=15
+schema_version: 1
+name: f1-sinr-threshold
+description: Scenario A with each UE's downlink over LTE while its NR SINR is low.
+backend: ns3
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 10
+episode:
+  control_period_ms: 100
+agents:
+  - ref: sinr-threshold
+degradations: []
+seeds: [1]
+output:
+  root: runs

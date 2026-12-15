@@ -13,7 +13,7 @@ from __future__ import annotations
 import csv
 import re
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -22,12 +22,17 @@ from deltasim.backends.base import BackendInfo
 from deltasim.env import EdgeAgenticEnv
 from deltasim.observation import (
     CELL_FIELDS,
+    FILE_PATTERN,
+    NOT_TYPED,
     UE_FIELDS,
     ObservationBuilder,
     ObservationError,
     catalog_fields,
     catalog_markdown,
+    column_use,
     normalize,
+    not_typed_markdown,
+    source_key,
 )
 from deltasim.types import Action, CellReport, Observation, PdcpMetrics, StepResult
 from tests.conftest import FIXTURES, REPO
@@ -177,15 +182,72 @@ def test_the_catalog_describes_exactly_the_types() -> None:
     assert {spec.name for spec in CELL_FIELDS} <= set(CellReport.__dataclass_fields__)
 
 
-def test_the_reference_page_shows_the_catalog() -> None:
+@pytest.mark.parametrize(
+    ("marker", "generate"),
+    [("catalog", catalog_markdown), ("not-typed", not_typed_markdown)],
+)
+def test_the_reference_page_shows_the_catalog(marker: str, generate: Callable[[], str]) -> None:
     page = (REPO / "docs" / "reference" / "observation.md").read_text()
-    match = re.search(r"<!-- catalog:start -->\n(.*?)<!-- catalog:end -->", page, re.S)
-    assert match, "docs/reference/observation.md lost its catalog markers"
-    assert match.group(1).strip() == catalog_markdown().strip(), (
-        "docs/reference/observation.md is out of date; replace the text between the markers "
-        "with the output of: uv run python -c "
-        '"from deltasim.observation import catalog_markdown; print(catalog_markdown())"'
+    match = re.search(rf"<!-- {marker}:start -->\n(.*?)<!-- {marker}:end -->", page, re.S)
+    assert match, f"docs/reference/observation.md lost its {marker} markers"
+    assert match.group(1).strip() == generate().strip(), (
+        f"docs/reference/observation.md is out of date; replace the text between the {marker} "
+        "markers with the output of: uv run python -c "
+        f'"from deltasim.observation import {generate.__name__}; print({generate.__name__}())"'
     )
+
+
+def fixture_columns() -> list[tuple[str, str, str]]:
+    """(kind, rat, column) of every column of the fixture's files."""
+    found = []
+    for path in sorted(OBS_A.glob("*.txt")):
+        match = FILE_PATTERN.match(path.name)
+        assert match
+        rat = "lte" if match.group(2) == "1" else "nr"
+        with path.open() as fh:
+            found += [(match.group(1), rat, normalize(c)) for c in next(csv.reader(fh))]
+    return found
+
+
+def test_raw_holds_every_column_as_a_number() -> None:
+    ue = build(100, 200, 300).ues[3]
+    assert sorted(ue.raw) == ["cu-cp.lte", "cu-cp.nr", "cu-up.lte", "cu-up.nr", "du.nr"]
+    for kind, rat, column in fixture_columns():
+        assert column in ue.raw[source_key(kind, rat)]  # type: ignore[arg-type]
+    lte = ue.raw["cu-up.lte"]
+    assert lte["timestamp"] == 300 and lte["ueImsiComplete"] == 3  # "00003"
+    # kbit, although the name says bytes: raw values keep ns-O-RAN's units.
+    assert lte["txPdcpPduBytesLteRlc"] == float(
+        raw("cu-up-cell-1.txt", 300, 3, "txPdcpPduBytesLteRlc")
+    )
+    assert lte["txPdcpPduLteRlc"] == ue.pdcp.lte_packets
+    assert ue.raw["cu-cp.lte"]["sameCellSinr"] is None  # '-inf'
+    nr_pdcp = ue.raw["cu-up.nr"]  # empty file; its column spelled with a space is normalized
+    assert nr_pdcp["DRB.PdcpPduNbrDl.Qos.UEID(txPdcpPduNrRlc)"] is None
+
+
+def test_raw_values_never_stop_an_episode() -> None:
+    row = {"timestamp": "100", "ueImsiComplete": "00001", "DRB.BufferSize.Qos.UEID": "10",
+           "plmId": "abc", "qci": "nan"}  # fmt: skip
+    obs = ObservationBuilder().build(Observation(t_ms=100, kpm={"du-cell-2.txt": [row]}))
+    assert obs.ues[1].raw["du.nr"] == {
+        "timestamp": 100, "ueImsiComplete": 1, "DRB.BufferSize.Qos.UEID": 10,
+        "plmId": None, "qci": None,
+    }  # fmt: skip
+
+
+def test_every_catalog_column_exists_and_is_not_also_left_out() -> None:
+    columns = fixture_columns()
+    for spec in UE_FIELDS:
+        if spec.column is not None:
+            assert (spec.kind, spec.rat, spec.column) in columns, spec.name
+    for kind, rat, column in columns:
+        use = column_use(kind, rat, column)  # type: ignore[arg-type]
+        left_out = [u for u in NOT_TYPED if u.matches(kind, rat, column)]  # type: ignore[arg-type]
+        if use.startswith("`"):
+            assert column in ("timestamp", "ueImsiComplete") or not left_out, (kind, column)
+    for untyped in NOT_TYPED:  # every entry still matches a real column
+        assert any(untyped.matches(k, r, c) for k, r, c in columns), untyped.columns  # type: ignore[arg-type]
 
 
 class FixtureBackend:

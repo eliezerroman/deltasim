@@ -40,6 +40,13 @@ break compatibility; configs and outputs carry their own `schema_version`.
   each value comes from and generates `docs/reference/observation.md`; the
   source facts cite ns-O-RAN's code. Raw rows stay in `obs.kpm`. Read-only:
   ns-O-RAN is not changed and the KPM hashes are the same.
+- `ue.raw`: every column of a UE's report, as a number in ns-O-RAN's own
+  units (unchecked), by source (`ue.raw["cu-up.lte"][...]`). Columns left
+  out of the typed fields on purpose are listed in code (`NOT_TYPED`) with
+  the reason.
+- `deltasim kpm-columns <seed directory>`: every KPM column of a run, the
+  values it took and what DeltaSim reads from it.
+  `docs/reference/kpm-columns.md` is its output for scenario A (125 columns).
 
 ### Changed
 - `fixed-split` finds the UEs in `obs.ues`. The helper
@@ -57,6 +64,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
   options, so that a newly linked module is found.
 
 ### Fixed
+- `deltasim digest` accepts a seed directory; given `seed-0001/ns3`, as its
+  help suggested, it printed nothing, because the files are one level below.
 - Inside the container image, `deltasim doctor` skipped the module check
   (there is no repository copy in `/work`); it now checks the module in the
   ns-3 tree. It also no longer asks to rebuild the module after an edit to

@@ -17,6 +17,9 @@ import pytest
 from deltasim.agents.base import Agent
 from deltasim.config import load_experiment
 from deltasim.env import EdgeAgenticEnv
+from deltasim.kpm import find_kpm_dir
+from deltasim.kpm_columns import describe
+from deltasim.observation import ALWAYS_ZERO, IMSI, TIMESTAMP
 from deltasim.outputs.schema import ACTIONS
 from deltasim.runner import make_agents, make_backend, run_episode, scenario_ues
 from deltasim.types import Action, Observation
@@ -96,6 +99,17 @@ def test_observation_matches_ns3_and_actions(tmp_path: Path, ns3_path: Path) -> 
             assert ue.pdcp.lte_packets == int(row["txPdcpPduLteRlc"])
             assert ue.pdcp.nr_packets == int(row[NR_PACKETS])
             assert ue.pdcp.tx_mbps == float(row[THROUGHPUT_KBPS]) / 1000
+            assert ue.raw["cu-up.lte"]["txPdcpPduLteRlc"] == ue.pdcp.lte_packets
+
+    # What the reference pages claim about the columns holds in this run too.
+    files = {f.name: f for f in describe(find_kpm_dir(tmp_path))}
+    assert sum(len(f.columns) for f in files.values()) == 125
+    for column in files["du-cell-2.txt"].columns:
+        if column.use == f"not typed: {ALWAYS_ZERO.short}":
+            assert column.values == "always 0", column
+    for column in files["cu-up-cell-2.txt"].columns:
+        if column.name not in (TIMESTAMP, IMSI):
+            assert column.values == "empty", column
 
     # What the agents did shows in what they observe.
     applied = {(a["imsi"], a["lte_fraction"], a["status"]) for a in rows(tmp_path / ACTIONS.file)}

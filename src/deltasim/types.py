@@ -78,6 +78,10 @@ class UeReport:
         t_ms: simulated time at which ns-3 wrote the report. Equal to the
             observation's ``t_ms`` unless a UE was not reported at this step
             (or, from F1 on, a degradation delivered an older report).
+        raw: every column of the rows the report was built from, as numbers
+            but in ns-O-RAN's own units and unchecked, by source
+            (``"cu-up.lte"`` is ``cu-up-cell-1.txt``); None for empty, nan,
+            inf or text. See docs/reference/observation.md.
     """
 
     imsi: int
@@ -85,6 +89,7 @@ class UeReport:
     nr: NrMetrics = field(default_factory=NrMetrics)
     lte: LteMetrics = field(default_factory=LteMetrics)
     pdcp: PdcpMetrics = field(default_factory=PdcpMetrics)
+    raw: Mapping[str, Mapping[str, float | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -20,8 +20,10 @@ break compatibility; configs and outputs carry their own `schema_version`.
   `dl_throughput_mbps`, `dl_delay_ms` and `dl_delivery`. Recording does not
   change the simulation (same KPM hashes).
 - Each seed gets an `actions.csv`: every action the agents returned, joined
-  with when ns-3 applied it. A lost, altered or unexpected action marks the
-  seed as an error (`ActionLogError`).
+  with when ns-3 applied it, and its delay in parts (`agent_delay_ms`,
+  `obs_delay_ms`, `decision_ms`, `action_delay_ms`). A lost, altered,
+  mistimed or unexpected action marks the seed as an error
+  (`ActionLogError`).
 - Typed action `SetLteSplit(imsi, lte_fraction, delay_ms=0)`, checked when
   it is created; agent errors name the agent and the simulated time.
 - Built-in agent `fixed-split`: the same LTE/NR split for every UE (0.5 by
@@ -84,10 +86,22 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - How-to "Add a degradation", tested end to end, and
   `docs/reference/degradations.md`.
 - `deltasim validate` prints the degradations in the order they act.
+- The time model (`deltasim.timing`, docs/explanation/time-model.md): an
+  action takes effect at t_dec + its own delay + d_obs + Δ + d_action, all
+  scheduled by ns-3 to the nanosecond. Each agent of an experiment can have
+  a decision period (`period_ms`, a multiple of T) and a decision time
+  (`decision_ms`, Δ); `deltasim validate` prints them, and the manifest
+  lists every agent with them.
+- Built-in degradations `obs-delay` (observations reach the agents late;
+  sets `obs.age_ms`) and `action-delay` (actions reach the network late).
+  Interface for new action degradations: `ActionDegradation`, which gets
+  each action and where it comes from (`ActionOrigin`); `check_number` is
+  exported for parameter checks. The how-to adds an example (jitter).
 - The image workflow also runs a degraded replay inside the image.
 - An integration test (marker `ns3`) runs degradations in a closed loop:
   at level zero the network is the same as without them; with every report
-  lost the agent never acts.
+  lost the agent never acts; with d_obs 150 ms, Δ 20 ms and d_action 30 ms
+  ns-3 applies each action exactly 200 ms after its decision instant.
 
 ### Changed
 - Runs say which backend made them: `manifest.json` gains `backend`,
@@ -103,6 +117,12 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - The degradation interface designed in F0 is replaced: no `origin` and
   `mechanism` tags in code (labels in the YAML instead), `degrade` instead
   of `apply`, and a declared `stage`.
+- `obs.age_ms` is a float (ms), set by `obs-delay`; `actions.csv`'s
+  `delay_ms` is now the whole time from t_dec to t_apply (the agent's own
+  delay is `agent_delay_ms`), and delays are written without trailing zeros
+  (`250`, `0`, `12.5`). `EdgeAgenticEnv` takes observation and action
+  degradations and gains `dispatch`; `run_episode` also takes agents with a
+  period and decision time (`ScheduledAgent`).
 - The field catalog says which fields are whole numbers and their minimum
   (`FieldSpec.integer`, `FieldSpec.minimum`); `deltasim.observation` gains
   `ue_value`, `with_ue_value` and `measured_ue_fields`.

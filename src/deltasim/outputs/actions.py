@@ -4,32 +4,33 @@
 The backend numbers actions 1, 2, ... in the order it receives them during an
 episode; the ns-3 ControlBridge records each one in ``applied.csv`` under that
 number. Joining both shows, for every decision, when it was observed, decided,
-due and applied, and catches an action lost on the way.
+due and applied, and catches an action lost or mistimed on the way.
 """
 
 from __future__ import annotations
 
 import csv
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from deltasim.outputs.schema import ACTIONS
+from deltasim.timing import SentAction
 from deltasim.types import Action, SetLteSplit
+
+__all__ = ["APPLIED_FILE", "SentAction", "write_actions"]
 
 APPLIED_FILE = "applied.csv"
 NS_PER_MS = 1_000_000
 
 
-@dataclass(frozen=True)
-class SentAction:
-    k: int
-    agent: str
-    action: Action
-
-
 def _ms(ns: str) -> str:
     return f"{int(ns) / NS_PER_MS:.6f}" if ns else ""
+
+
+def _delay(ms: float) -> str:
+    """A delay in ms to the nanosecond, without trailing zeros: 250, 0, 12.5."""
+    text = f"{ms:.6f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
 
 
 def _fields(action: Action) -> tuple[object, object]:
@@ -78,6 +79,15 @@ def write_actions(
                 )
             ):
                 problems.append(f"action {action_id}: ns-3 recorded {row}, not {s.action!r}")
+            elif row and int(row["t_apply_ns"]) - int(row["t_dec_ns"]) != round(
+                s.action.delay_ms * NS_PER_MS
+            ):
+                problems.append(
+                    f"action {action_id}: ns-3 scheduled it "
+                    f"{(int(row['t_apply_ns']) - int(row['t_dec_ns'])) / NS_PER_MS} ms after "
+                    f"t_dec, not {s.action.delay_ms} ms"
+                )
+            d = s.delays
             writer.writerow(
                 [
                     action_id,
@@ -86,7 +96,11 @@ def write_actions(
                     type(s.action).__name__,
                     imsi,
                     fraction,
-                    s.action.delay_ms,
+                    _delay(s.action.delay_ms),
+                    _delay(d.agent_ms),
+                    _delay(d.observation_ms),
+                    _delay(d.decision_ms),
+                    _delay(d.action_ms),
                     row.get("t_obs_ms", ""),
                     _ms(row.get("t_dec_ns", "")),
                     _ms(row.get("t_apply_ns", "")),

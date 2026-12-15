@@ -77,7 +77,9 @@ has a row in every period.
 
 Every action an agent sent, joined with what the `ControlBridge` did with it
 (`applied.csv`). If an action never reached ns-3, its status is `missing` and
-the episode fails.
+the episode fails; so it does if ns-3 scheduled an action at another time than
+`t_dec_ms + delay_ms`. The delay columns are explained in the
+[time model](../explanation/time-model.md).
 
 | Column | Type | Unit | Meaning |
 | --- | --- | --- | --- |
@@ -87,7 +89,11 @@ the episode fails.
 | type | str | | Action type, e.g. `SetLteSplit`. |
 | imsi | int | | UE the action applies to. |
 | lte_fraction | float | | Share of the UE's downlink packets sent over LTE. |
-| delay_ms | float | ms | Requested delay after the decision instant. |
+| delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
+| agent_delay_ms | float | ms | Delay the agent put on the action itself. |
+| obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
+| decision_ms | float | ms | Δ: the agent's decision time. |
+| action_delay_ms | float | ms | d_action: time added by the action degradations on the way to the network. |
 | t_obs_ms | int | ms | Newest KPM timestamp the agent had seen. |
 | t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
 | t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
@@ -103,8 +109,9 @@ the episode fails.
 `started_utc`, `finished_utc`, `status`, `episodes`, `files` (SHA-256 of every
 output file except the raw `ns3/` folders), `backend`, `closed_loop` (false for
 a replay), `replay` (the recording's `run` and `config_sha256`; null for
-ns-3) and `degradations` (each one's `name`, `kind`, `params` and `labels`;
-empty without degradations). `episode.json` also has `backend`,
+ns-3), `agents` (each one's `name`, `kind`, `params`, `period_ms` and
+`decision_ms`) and `degradations` (each one's `name`, `kind`, `params` and
+`labels`; empty without degradations). `episode.json` also has `backend`,
 `closed_loop` and `degradations` (each degradation's counters, by name; see
 the [degradations reference](degradations.md#what-a-run-records)); a replay
 adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is the

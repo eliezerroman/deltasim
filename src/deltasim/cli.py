@@ -81,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
             # ns-3 stops at simTime, so the last period is never delivered.
             steps = resolved.sim_time_ms // resolved.control_period_ms - 1
             print(f"{args.config}: ok ({len(resolved.seeds)} seed(s), {steps} control steps each)")
+            period = resolved.control_period_ms
+            if any(a.period_ms != period or a.decision_ms for a in resolved.agents):
+                print("agents, when they decide:")
+                for a in resolved.agents:
+                    print(f"  {a.name}: every {a.period_ms} ms, taking {a.decision_ms:g} ms")
             if resolved.degradations:
                 from deltasim.degradations import chain_order
 

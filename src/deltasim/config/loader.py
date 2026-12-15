@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from deltasim.config.schema import (
+    AgentRef,
     AgentSpec,
     DegradationRef,
     DegradationSpec,
@@ -90,7 +91,8 @@ def load_experiment(
             ],
         )
 
-    agents = [_resolve_agent(configs_dir, ref.ref, ref.params) for ref in exp.agents]
+    agents = [_resolve_agent(configs_dir, ref, period_ms) for ref in exp.agents]
+    _check_agent_timing(exp.agents, period_ms, path)
     degradations = [_resolve_degradation(configs_dir, ref) for ref in exp.degradations]
     _check_unique_names(degradations, path)
 
@@ -279,24 +281,57 @@ def _resolve_replay(
     return ResolvedReplay(run=run, config_sha256=hashlib.sha256(text.encode()).hexdigest())
 
 
-def _resolve_agent(configs_dir: Path, ref: str, overrides: Mapping[str, Any]) -> ResolvedAgent:
+def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> ResolvedAgent:
     from deltasim.agents import registry  # registers the built-in agents
 
-    agent_path = configs_dir / "agents" / f"{ref}.yaml"
+    agent_path = configs_dir / "agents" / f"{ref.ref}.yaml"
     spec = _validate(AgentSpec, _read_yaml(agent_path), agent_path)
     try:
         cls = registry.get(spec.kind)
     except PluginError as exc:
         raise ConfigError(agent_path, [f"kind: {exc}"]) from None
-    params = {**spec.params, **overrides}
+    params = {**spec.params, **ref.params}
     problems = cls.check_params(params)
     if problems:
         raise ConfigError(agent_path, [f"params.{p}" for p in problems])
-    return ResolvedAgent(name=spec.name, kind=spec.kind, params=params)
+    return ResolvedAgent(
+        name=spec.name,
+        kind=spec.kind,
+        params=params,
+        period_ms=ref.period_ms or control_period_ms,
+        decision_ms=ref.decision_ms,
+    )
+
+
+def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Path) -> None:
+    """A period is a whole number of control periods, and Δ fits in it."""
+    problems = []
+    for i, ref in enumerate(agents):
+        period = ref.period_ms or control_period_ms
+        if period % control_period_ms:
+            lower = period // control_period_ms * control_period_ms
+            nearest = " or ".join(str(ms) for ms in (lower, lower + control_period_ms) if ms > 0)
+            problems.append(
+                f"agents.{i}.period_ms: {period} is not a multiple of "
+                f"episode.control_period_ms ({control_period_ms} ms); use {nearest}"
+            )
+        elif ref.decision_ms > period:
+            problems.append(
+                f"agents.{i}.decision_ms: {ref.decision_ms:g} ms is longer than the agent's "
+                f"period ({period} ms); an agent still deciding when its next observation "
+                "arrives is not modelled, so lengthen period_ms or shorten decision_ms"
+            )
+    if problems:
+        raise ConfigError(path, problems)
 
 
 def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegradation:
-    from deltasim.degradations import ObservationDegradation, Stage, registry  # built-ins
+    from deltasim.degradations import (  # registers the built-ins
+        ActionDegradation,
+        ObservationDegradation,
+        registry,
+    )
+    from deltasim.degradations.base import OBSERVATION_STAGES
 
     spec_path = configs_dir / "degradations" / f"{ref.ref}.yaml"
     spec = _validate(DegradationSpec, _read_yaml(spec_path), spec_path)
@@ -304,13 +339,16 @@ def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegr
         cls = registry.get(spec.kind)
     except PluginError as exc:
         raise ConfigError(spec_path, [f"kind: {exc}"]) from None
-    if not issubclass(cls, ObservationDegradation):
+    if not issubclass(cls, ObservationDegradation | ActionDegradation):
         raise ConfigError(
             spec_path,
-            [f"kind: {spec.kind} is not an ObservationDegradation (deltasim.degradations)"],
-        )
-    if not isinstance(getattr(cls, "stage", None), Stage):
-        stages = ", ".join(f"Stage.{s.name}" for s in Stage)
+            [f"kind: {spec.kind} is neither an ObservationDegradation nor an "
+             "ActionDegradation (deltasim.degradations)"],
+        )  # fmt: skip
+    if issubclass(cls, ObservationDegradation) and (
+        getattr(cls, "stage", None) not in OBSERVATION_STAGES
+    ):
+        stages = ", ".join(f"Stage.{s.name}" for s in OBSERVATION_STAGES)
         raise ConfigError(spec_path, [f"kind: {spec.kind} must set stage, one of {stages}"])
     params = {**spec.params, **ref.params}
     problems = cls.check_params(params)

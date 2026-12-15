@@ -10,7 +10,7 @@ tables below are generated from it.
 | `obs.ues` | The newest report of every UE seen so far, by IMSI (`UeReport`): typed fields, and every column in `ue.raw`. |
 | `obs.cells` | The newest report of every cell, by cell id (`CellReport`); 1 is the LTE eNB. |
 | `obs.kpm` | The raw KPM rows that arrived since the previous step, by file name, all values as text. Empty when the experiment has degradations. |
-| `obs.age_ms` | Age of the information when it reaches the agent (d_obs); 0 for now, set by the observation delay (F1). |
+| `obs.age_ms` | How long after `t_ms` the observation reaches the agents (d_obs, in ms): 0 unless `obs-delay` delays it. A UE report is `obs.t_ms - ue.t_ms + obs.age_ms` old. See the [time model](../explanation/time-model.md). |
 
 When the experiment has [degradations](degradations.md), agents receive a
 degraded copy of the observation: values may be noisy or coarse, a UE's

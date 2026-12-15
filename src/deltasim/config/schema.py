@@ -73,11 +73,38 @@ class AgentSpec(StrictModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class DegradationSpec(StrictModel):
+    """configs/degradations/<name>.yaml."""
+
+    schema_version: Literal[1]
+    name: Slug
+    kind: str = Field(description="Registered plugin name or 'module:Class'.")
+    description: str = ""
+    params: dict[str, Any] = Field(default_factory=dict)
+    labels: dict[str, ParamValue] = Field(
+        default_factory=dict,
+        description="Free-form tags copied to the manifest, to group results in the analysis.",
+    )
+
+
 class PluginRef(StrictModel):
-    """An agent or degradation used by an experiment: a file reference plus overrides."""
+    """An agent used by an experiment: a file reference plus overrides."""
 
     ref: Slug
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class DegradationRef(PluginRef):
+    """A degradation used by an experiment.
+
+    ``name`` replaces the file's name in this experiment; it is needed to use
+    the same file twice (names are unique within an experiment, because they
+    seed each degradation's random draws and label its results). ``labels``
+    are merged over the file's.
+    """
+
+    name: Slug | None = None
+    labels: dict[str, ParamValue] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- experiment
@@ -110,7 +137,7 @@ class Experiment(StrictModel):
     scenario: ScenarioRef
     episode: EpisodeSpec = EpisodeSpec()
     agents: Annotated[list[PluginRef], Field(min_length=1)]
-    degradations: list[PluginRef] = Field(default_factory=list)
+    degradations: list[DegradationRef] = Field(default_factory=list)
     seeds: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1)]
     output: OutputSpec = OutputSpec()
 
@@ -121,18 +148,18 @@ class Experiment(StrictModel):
             raise ValueError("seeds must be unique")
         return seeds
 
-    @field_validator("degradations")
-    @classmethod
-    def _no_degradations_yet(cls, refs: list[PluginRef]) -> list[PluginRef]:
-        if refs:
-            raise ValueError("degradations arrive in F1; leave this list empty for now")
-        return refs
-
 
 class ResolvedAgent(StrictModel):
     name: str
     kind: str
     params: dict[str, Any]
+
+
+class ResolvedDegradation(StrictModel):
+    name: str
+    kind: str
+    params: dict[str, Any]
+    labels: dict[str, ParamValue] = Field(default_factory=dict)
 
 
 class ResolvedReplay(StrictModel):
@@ -160,5 +187,6 @@ class ResolvedExperiment(StrictModel):
     control_period_ms: int
     sim_time_ms: int
     agents: list[ResolvedAgent]
+    degradations: list[ResolvedDegradation] = Field(default_factory=list)
     seeds: list[int]
     output_root: Path

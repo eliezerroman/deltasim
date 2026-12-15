@@ -17,7 +17,7 @@ fields. Source of truth: `src/deltasim/config/schema.py`.
 | `scenario.params` | mapping | `{}` | Overrides of the scenario's parameters, checked against its limits. |
 | `episode.control_period_ms` | int, 1–10000 | `100` | T. Passed to ns-3 as the E2 period. |
 | `agents` | list of `{ref, params}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. |
-| `degradations` | list | `[]` | Must be empty until F1. |
+| `degradations` | list of `{ref, params, name, labels}` | `[]` | Files `configs/degradations/<ref>.yaml`; `params` override theirs, `labels` are merged over theirs, `name` replaces the file's name. See [Degradations](#degradations). |
 | `seeds` | list of unique ints ≥ 1 | required | One episode per seed; ns-3 gets `--RngRun=<seed>`. |
 | `output.root` | path | `runs` | Where run folders are created. |
 
@@ -45,6 +45,32 @@ The replay is open loop: agents' actions are logged but cannot change a
 recorded network. It is for developing and testing agents, not for comparing
 them ([tutorial 02](../tutorials/02-agent-without-ns3.md)).
 
+### Degradations
+
+Each entry changes what the agents receive; the
+[degradations reference](degradations.md) lists the built-in ones. They act in
+a fixed order, measure, then encode, then transport, whatever their order in
+the file; `deltasim validate` prints it. Names must be unique within an
+experiment, because each degradation's random draws are seeded by the episode
+seed and its name: to use one file twice, give the second entry a `name`.
+
+```yaml
+degradations:
+  - ref: obs-noise                       # configs/degradations/obs-noise.yaml
+    params: {field: nr.sinr_db, sigma: 2.0}
+  - ref: obs-noise
+    name: delay-noise                    # the same file, a second time
+    params: {field: pdcp.delay_ms, sigma: 1.0}
+  - ref: obs-loss
+    params: {probability: 0.2}
+    labels: {cause: congested-backhaul}  # free-form, copied to the manifest
+```
+
+From the command line: `--set degradations.2.params.probability=0.5`, or a
+whole list, `--set 'degradations=[{ref: obs-loss}]'`. With at least one
+degradation, agents get typed reports only: `obs.kpm` and `ue.raw` are empty,
+so the true value of a degraded field cannot be read from the raw rows.
+
 ## Scenario · `configs/scenarios/<name>.yaml`
 
 | Field | Meaning |
@@ -62,3 +88,11 @@ Every scenario must declare `sim_time_s` and `ues` (nsoran reads `ues`).
 | --- | --- |
 | `kind` | Registered plugin name (`deltasim plugins`) or `module.path:ClassName`. |
 | `params` | Passed to the agent's constructor, after the experiment's `params` and `--set` overrides. Checked when the configuration is loaded (the agent's `check_params`), so `deltasim validate` reports bad values. |
+
+## Degradation · `configs/degradations/<name>.yaml`
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | Registered plugin name (`deltasim plugins`) or `module.path:ClassName`. |
+| `params` | Passed to the degradation, after the experiment's `params` and `--set` overrides; checked when the configuration is loaded (`check_params`). |
+| `labels` | Free-form tags (text or numbers), merged with the experiment's and copied to `manifest.json`, to group results in the analysis, e.g. `{cause: sensor-error, level: 2}`. DeltaSim does not interpret them. |

@@ -120,6 +120,9 @@ class FieldSpec:
         column: source column, as :func:`normalize` writes it.
         parse: text to value, units converted.
         description: what it means, for the reference page.
+        minimum: the smallest value the field can take (0 for counts, sizes,
+            rates and delays); None if unbounded. Degradations that change a
+            value keep it at or above this.
     """
 
     name: str
@@ -129,6 +132,12 @@ class FieldSpec:
     column: str | None
     parse: Parser | None
     description: str
+    minimum: float | None = None
+
+    @property
+    def integer(self) -> bool:
+        """Whether the field holds whole numbers (counts)."""
+        return self.parse is count
 
     @property
     def source(self) -> str:
@@ -147,7 +156,7 @@ UE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "nr.buffer_bytes", "bytes", "du", "nr", "DRB.BufferSize.Qos.UEID", count,
         "Bytes waiting in the UE's NR RLC transmit buffers at the gNB when the report "
-        "is written.",
+        "is written.", minimum=0,
     ),
     FieldSpec(
         "lte.sinr_db", "dB", "cu-cp", "lte", "sameCellSinr", number,
@@ -158,23 +167,23 @@ UE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "pdcp.tx_packets", "packets", "cu-up", "lte", "Tot.PdcpSduNbrDl.UEID(txDlPackets)",
         count,
-        "Downlink PDCP SDUs the eNB sent to the UE in the period, over both RATs.",
+        "Downlink PDCP SDUs the eNB sent to the UE in the period, over both RATs.", minimum=0,
     ),
     FieldSpec(
         "pdcp.tx_mbps", "Mb/s", "cu-up", "lte", "DRB.PdcpSduBitRateDl.UEID(pdcpThroughput)",
         divided_by(1000),
         "Bit rate of those SDUs over the period: what the eNB sent, not what arrived "
-        "(ns-O-RAN writes kbit/s).",
+        "(ns-O-RAN writes kbit/s).", minimum=0,
     ),
     FieldSpec(
         "pdcp.lte_packets", "packets", "cu-up", "lte", "txPdcpPduLteRlc", count,
-        "PDCP PDUs handed to the LTE RLC in the period.",
+        "PDCP PDUs handed to the LTE RLC in the period.", minimum=0,
     ),
     FieldSpec(
         "pdcp.nr_packets", "packets", "cu-up", "lte",
         "DRB.PdcpPduNbrDl.Qos.UEID(txPdcpPduNrRlc)", count,
         "PDCP PDUs sent over NR in the period. ns-O-RAN computes it as "
-        "tx_packets - lte_packets (lte-enb-net-device.cc:1205).",
+        "tx_packets - lte_packets (lte-enb-net-device.cc:1205).", minimum=0,
     ),
     FieldSpec(
         "pdcp.lte_share", "", None, None, None, None,
@@ -186,7 +195,7 @@ UE_FIELDS: tuple[FieldSpec, ...] = (
         divided_by(10, zero_is_none=True),
         "Mean delay from the eNB's PDCP to the UE's, over the PDUs received in the "
         "period (ns-O-RAN writes units of 0.1 ms, lte-enb-net-device.cc:1213). None when "
-        "none was received.",
+        "none was received.", minimum=0,
     ),
 )  # fmt: skip
 
@@ -421,6 +430,35 @@ def _value(spec: FieldSpec, file_name: str, cell: int, row: Mapping[str, str]) -
         raise ObservationError(
             f"{file_name}, column '{spec.column}': {row[spec.column]!r} is not a number"
         ) from None
+
+
+def measured_ue_fields() -> tuple[str, ...]:
+    """Names of the UE fields read from a KPM column, in catalog order.
+
+    These are the values a degradation can change; derived fields
+    (``pdcp.lte_share``) follow from them.
+    """
+    return tuple(s.name for s in UE_FIELDS if s.column is not None)
+
+
+def ue_field(name: str) -> FieldSpec:
+    """The catalog entry of a UE field (``"nr.sinr_db"``); KeyError if there is none."""
+    for spec in UE_FIELDS:
+        if spec.name == name:
+            return spec
+    raise KeyError(name)
+
+
+def ue_value(report: UeReport, name: str) -> float | int | None:
+    """The value of a UE field by name: ``ue_value(ue, "nr.sinr_db")``."""
+    group, attribute = name.split(".")
+    return getattr(getattr(report, group), attribute)  # type: ignore[no-any-return]
+
+
+def with_ue_value(report: UeReport, name: str, value: float | int | None) -> UeReport:
+    """A copy of ``report`` with one field changed (reports are immutable)."""
+    group, attribute = name.split(".")
+    return replace(report, **{group: replace(getattr(report, group), **{attribute: value})})
 
 
 def catalog_fields() -> set[str]:

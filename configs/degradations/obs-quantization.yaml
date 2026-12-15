@@ -1,0 +1,10 @@
+schema_version: 1
+name: obs-quantization
+kind: obs-quantization
+description: >-
+  One numeric UE field reported in steps of a fixed size (b bits over a
+  range R give a step of R / 2^b).
+params:
+  field: nr.sinr_db   # any measured UE field (docs/reference/observation.md)
+  step: 1.0           # in the field's unit; 0 changes nothing
+labels: {}

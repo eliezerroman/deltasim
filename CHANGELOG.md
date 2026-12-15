@@ -66,6 +66,28 @@ break compatibility; configs and outputs carry their own `schema_version`.
   same actions.
 - The image workflow runs a replay inside the image with an agent from a
   mounted `my_agents/` before publishing it.
+- Degradations: plugins that change what agents receive, configured in
+  `configs/degradations/` and listed in the experiment's `degradations`.
+  The environment keeps the true observation and hands agents the degraded
+  copy, typed fields only (`obs.kpm` and `ue.raw` are empty under
+  degradation, so the truth cannot be read around them). They act by stage,
+  measure, encode, transport, whatever their order in the file. Random
+  draws are keyed by the episode seed, the degradation's name and the report,
+  so levels of a degradation share their draws and results are reproducible.
+  Free-form `labels` go to the manifest for the analysis; each degradation's
+  counters go to `episode.json`.
+- Built-in degradations `obs-noise` (Gaussian noise on any measured UE
+  field), `obs-quantization` (a field in steps of fixed size) and `obs-loss`
+  (UE reports lost with a fixed probability; the agent keeps the last that
+  arrived). Interface for new ones: `ObservationDegradation`, or
+  `FieldDegradation` for one numeric field.
+- How-to "Add a degradation", tested end to end, and
+  `docs/reference/degradations.md`.
+- `deltasim validate` prints the degradations in the order they act.
+- The image workflow also runs a degraded replay inside the image.
+- An integration test (marker `ns3`) runs degradations in a closed loop:
+  at level zero the network is the same as without them; with every report
+  lost the agent never acts.
 
 ### Changed
 - Runs say which backend made them: `manifest.json` gains `backend`,
@@ -78,6 +100,12 @@ break compatibility; configs and outputs carry their own `schema_version`.
   directory, so `my_agents/` works without `PYTHONPATH`, natively and in
   Docker.
 - `docker/compose.yaml` mounts `data/` (read-only), for the recordings.
+- The degradation interface designed in F0 is replaced: no `origin` and
+  `mechanism` tags in code (labels in the YAML instead), `degrade` instead
+  of `apply`, and a declared `stage`.
+- The field catalog says which fields are whole numbers and their minimum
+  (`FieldSpec.integer`, `FieldSpec.minimum`); `deltasim.observation` gains
+  `ue_value`, `with_ue_value` and `measured_ue_fields`.
 - `fixed-split` finds the UEs in `obs.ues`. The helper
   `deltasim.kpm.imsis_in`, added earlier in this cycle, is removed.
 - **Breaking:** `Action(kind, target, value)` is replaced by `SetLteSplit`;

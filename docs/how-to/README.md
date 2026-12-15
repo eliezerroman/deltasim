@@ -4,7 +4,7 @@
 | --- | --- |
 | [Build ns-O-RAN from source](build-from-source.md) | F0 |
 | [Add an agent](add-an-agent.md) | F1 |
-| Add a degradation | F1 |
+| [Add a degradation](add-a-degradation.md) | F1 |
 | Develop an agent without ns-3 (replay backend): see [tutorial 02](../tutorials/02-agent-without-ns3.md) | F1 |
 | Add a hardware profile | F2 |
 | Add a scenario | F2 |

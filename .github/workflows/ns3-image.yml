@@ -142,6 +142,22 @@ jobs:
           cat runs/replay-a/*/summary.csv
           test "$(grep -c ',open_loop' runs/replay-a/*/seed-0001/actions.csv)" = 6
           rm configs/agents/ci-own-agent.yaml   # configs/ goes into the published image
+      - name: A degraded replay (built-in degradation, configs/ mounted)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/configs:/work/configs" -v "$PWD/runs:/work/runs" \
+            -v "$PWD/data:/work/data:ro" \
+            -v "$PWD/ns3/upstream.lock:/work/ns3/upstream.lock:ro" -w /work \
+            deltasim:test deltasim run configs/experiments/replay-a.yaml \
+              --set 'degradations=[{ref: obs-loss, params: {probability: 0.3}}]' \
+              --output-root runs/degraded
+          python3 - <<'EOF'
+          import glob, json
+          (path,) = glob.glob("runs/degraded/replay-a/*/seed-0001/episode.json")
+          seen = json.load(open(path))["degradations"]
+          print(seen)
+          assert seen == {"obs-loss": {"reports": 594, "reports_lost": 177}}, seen
+          EOF
       - name: Tags to publish
         id: tags
         run: |

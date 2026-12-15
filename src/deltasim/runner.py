@@ -17,6 +17,8 @@ from deltasim.agents import Agent, registry
 from deltasim.backends.base import Backend
 from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
+from deltasim.degradations import ObservationDegradation
+from deltasim.degradations import registry as degradation_registry
 from deltasim.env import EdgeAgenticEnv
 from deltasim.kpm import kpm_digest
 from deltasim.outcome import has_outcome, write_outcome
@@ -93,6 +95,12 @@ def make_agents(resolved: ResolvedExperiment) -> list[Agent]:
     return [registry.get(a.kind)(a.name, a.params) for a in resolved.agents]
 
 
+def make_degradations(resolved: ResolvedExperiment) -> list[ObservationDegradation]:
+    made = [degradation_registry.get(d.kind)(d.name, d.params) for d in resolved.degradations]
+    assert all(isinstance(d, ObservationDegradation) for d in made), "checked by the loader"
+    return made  # type: ignore[return-value]
+
+
 def decide_all(
     agents: list[Agent], obs: Observation, n_ues: int | None
 ) -> list[tuple[str, Action]]:
@@ -144,8 +152,9 @@ def run_episode(
             done = False
             while not done:
                 k += 1
+                delivered = env.deliver(obs)  # what agents see; obs stays the truth
                 t0 = time.perf_counter()
-                decided = decide_all(agents, obs, n_ues)
+                decided = decide_all(agents, delivered, n_ues)
                 actions = [a for _, a in decided]
                 sent.extend(SentAction(k, name, a) for name, a in decided)
                 wall_agents = time.perf_counter() - t0
@@ -214,6 +223,7 @@ def run_episode(
             "command": list(info.command),
             "ns3_workdir": str(info.workdir) if info.workdir else None,
             "kpm_files_sha256": digests,
+            "degradations": env.degradation_summary(),
             **{k: v for k, v in info.extra.items()},
         },
     )
@@ -230,7 +240,7 @@ def run_experiment(
     for seed in resolved.seeds:
         episode_dir = run_dir / f"seed-{seed:04d}"
         episode_dir.mkdir()
-        env = EdgeAgenticEnv(make_backend(resolved, ns3_path))
+        env = EdgeAgenticEnv(make_backend(resolved, ns3_path), make_degradations(resolved))
         rows.append(
             run_episode(
                 env,

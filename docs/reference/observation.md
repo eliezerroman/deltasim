@@ -9,8 +9,14 @@ tables below are generated from it.
 | `obs.t_ms` | Simulated time of the step, k × T. |
 | `obs.ues` | The newest report of every UE seen so far, by IMSI (`UeReport`): typed fields, and every column in `ue.raw`. |
 | `obs.cells` | The newest report of every cell, by cell id (`CellReport`); 1 is the LTE eNB. |
-| `obs.kpm` | The raw KPM rows that arrived since the previous step, by file name, all values as text. |
-| `obs.age_ms` | Age of the information (d_obs); 0 until the degradations of F1. |
+| `obs.kpm` | The raw KPM rows that arrived since the previous step, by file name, all values as text. Empty when the experiment has degradations. |
+| `obs.age_ms` | Age of the information when it reaches the agent (d_obs); 0 for now, set by the observation delay (F1). |
+
+When the experiment has [degradations](degradations.md), agents receive a
+degraded copy of the observation: values may be noisy or coarse, a UE's
+report may be an older one (`ue.t_ms` < `obs.t_ms`) or missing, and only the
+typed fields are filled (`obs.kpm` and `ue.raw` are empty). The true
+observation stays with the environment.
 
 ```python
 from deltasim.types import SetLteSplit

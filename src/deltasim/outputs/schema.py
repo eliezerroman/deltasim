@@ -107,7 +107,8 @@ ACTIONS = TableSchema(
     level="episode",
     description=(
         "Every action an agent sent, joined with what ns-3's ControlBridge did with it "
-        "(its applied.csv). Times are simulated; t_apply = t_dec + delay."
+        "(its applied.csv). Times are simulated; t_apply = t_dec + delay_ms, and delay_ms "
+        "is the sum of the four columns after it (docs/explanation/time-model.md)."
     ),
     columns=(
         Column("action_id", "int", "", "1, 2, ... in the order actions were sent."),
@@ -116,7 +117,21 @@ ACTIONS = TableSchema(
         Column("type", "str", "", "Action type, e.g. SetLteSplit."),
         Column("imsi", "int", "", "UE the action applies to."),
         Column("lte_fraction", "float", "", "Share of the UE's downlink packets sent over LTE."),
-        Column("delay_ms", "float", "ms", "Requested delay after the decision instant."),
+        Column("delay_ms", "float", "ms", "Time from the decision instant to t_apply."),
+        Column("agent_delay_ms", "float", "ms", "Delay the agent put on the action itself."),
+        Column(
+            "obs_delay_ms",
+            "float",
+            "ms",
+            "d_obs: how late the observation reached the agent (its age_ms).",
+        ),
+        Column("decision_ms", "float", "ms", "Δ: the agent's decision time."),
+        Column(
+            "action_delay_ms",
+            "float",
+            "ms",
+            "d_action: time added by the action degradations on the way to the network.",
+        ),
         Column("t_obs_ms", "int", "ms", "Newest KPM timestamp the agent had seen."),
         Column("t_dec_ms", "float", "ms", "Decision instant, k x T + 5 ms."),
         Column("t_apply_ms", "float", "ms", "Instant the action was due."),

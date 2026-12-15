@@ -111,8 +111,10 @@ class Observation:
         kpm: the raw KPM rows that arrived since the previous step, keyed by
             file name (``du-cell-2.txt``, ``cu-up-cell-1.txt``, ...), all values
             as text. Kept for debugging and for counters outside ``ues``.
-        age_ms: how old the information is when it reaches the agent (d_obs).
-            Always 0 until the degradations of F1 set it.
+        age_ms: how long after ``t_ms`` the observation reaches the agents
+            (d_obs): 0 unless a degradation delays it (``obs-delay``). Every
+            action decided on it takes effect that much later
+            (deltasim.timing). A UE report is ``t_ms - ue.t_ms + age_ms`` old.
         ues: the latest report of every UE seen so far, by IMSI, with plain
             units. Filled by the environment from ``kpm``; see
             docs/reference/observation.md.
@@ -121,7 +123,7 @@ class Observation:
 
     t_ms: int
     kpm: Mapping[str, Sequence[KpmRow]]
-    age_ms: int = 0
+    age_ms: float = 0.0
     ues: Mapping[int, UeReport] = field(default_factory=dict)
     cells: Mapping[int, CellReport] = field(default_factory=dict)
 

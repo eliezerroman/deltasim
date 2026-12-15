@@ -1,0 +1,9 @@
+schema_version: 1
+name: action-delay
+kind: action-delay
+description: >-
+  Every action reaches the network a fixed time after the agent sent it
+  (d_action).
+params:
+  delay_ms: 10.0      # d_action in ms, 0 or more
+labels: {}

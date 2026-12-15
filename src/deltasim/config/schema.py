@@ -10,7 +10,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 SCHEMA_VERSION = 1
 
@@ -88,10 +95,25 @@ class DegradationSpec(StrictModel):
 
 
 class PluginRef(StrictModel):
-    """An agent used by an experiment: a file reference plus overrides."""
+    """A plugin used by an experiment: a file reference plus overrides."""
 
     ref: Slug
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentRef(PluginRef):
+    """An agent used by an experiment, and when it decides (deltasim.timing)."""
+
+    period_ms: Annotated[int, Field(gt=0)] | None = Field(
+        default=None,
+        description="Decision period: it decides on the first observation and then every "
+        "period_ms. A multiple of episode.control_period_ms; default: every control period.",
+    )
+    decision_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)] = Field(
+        default=0.0,
+        description="Decision time Δ in simulated ms, added to the delay of every action "
+        "it returns. At most period_ms.",
+    )
 
 
 class DegradationRef(PluginRef):
@@ -136,7 +158,7 @@ class Experiment(StrictModel):
     replay: ReplaySpec | None = None
     scenario: ScenarioRef
     episode: EpisodeSpec = EpisodeSpec()
-    agents: Annotated[list[PluginRef], Field(min_length=1)]
+    agents: Annotated[list[AgentRef], Field(min_length=1)]
     degradations: list[DegradationRef] = Field(default_factory=list)
     seeds: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1)]
     output: OutputSpec = OutputSpec()
@@ -153,6 +175,8 @@ class ResolvedAgent(StrictModel):
     name: str
     kind: str
     params: dict[str, Any]
+    period_ms: int
+    decision_ms: float = 0.0
 
 
 class ResolvedDegradation(StrictModel):
@@ -190,3 +214,19 @@ class ResolvedExperiment(StrictModel):
     degradations: list[ResolvedDegradation] = Field(default_factory=list)
     seeds: list[int]
     output_root: Path
+
+    @model_validator(mode="before")
+    @classmethod
+    def _agents_decide_every_period(cls, data: Any) -> Any:
+        """An agent without ``period_ms`` decides every control period.
+
+        config.resolved.yaml leaves the default out (see canonical_config),
+        and so do files written before agents had a period.
+        """
+        if isinstance(data, dict) and isinstance(data.get("agents"), list):
+            period = data.get("control_period_ms")
+            agents = [
+                {"period_ms": period, **a} if isinstance(a, dict) else a for a in data["agents"]
+            ]
+            data = {**data, "agents": agents}
+        return data

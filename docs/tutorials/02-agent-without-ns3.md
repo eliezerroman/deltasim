@@ -52,9 +52,9 @@ head -3 "$d"seed-0001/actions.csv
 ```
 
 ```text
-action_id,k,agent,type,imsi,lte_fraction,delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status
-1,1,fixed-split,SetLteSplit,1,0.5,0.0,,,,,open_loop
-2,1,fixed-split,SetLteSplit,2,0.5,0.0,,,,,open_loop
+action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status
+1,1,fixed-split,SetLteSplit,1,0.5,0,0,0,0,0,,,,,open_loop
+2,1,fixed-split,SetLteSplit,2,0.5,0,0,0,0,0,,,,,open_loop
 ```
 
 Every action has the status `open_loop`, and the columns ns-3 would fill
@@ -159,7 +159,7 @@ uv run deltasim run configs/experiments/weak-nr.yaml --set backend=replay --set 
 Expected: `runs/weak-nr/<time>-<hash>: ok`. What did the agent decide?
 
 ```bash
-d=$(ls -td runs/weak-nr/*/ | head -1); cut -d, -f2,5,6,12 "$d"seed-0001/actions.csv | head -5
+d=$(ls -td runs/weak-nr/*/ | head -1); cut -d, -f2,5,6,16 "$d"seed-0001/actions.csv | head -5
 ```
 
 ```text
@@ -235,7 +235,7 @@ spread, not one number.
 mostly at other steps:
 
 ```bash
-d=$(ls -td runs/weak-nr/*/ | head -1); cut -d, -f2,5,6,12 "$d"seed-0001/actions.csv | head -5
+d=$(ls -td runs/weak-nr/*/ | head -1); cut -d, -f2,5,6,16 "$d"seed-0001/actions.csv | head -5
 ```
 
 ```text

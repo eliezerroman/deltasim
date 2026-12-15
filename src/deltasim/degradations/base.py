@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The degradation interface.
 
-A degradation changes what agents receive, so that an experiment can ask how
-an agent copes with information that is noisy, coarse, incomplete or late.
-The environment keeps the true observation; agents get the degraded one.
+A degradation changes what passes between the network and the agents, so
+that an experiment can ask how an agent copes with information that is
+noisy, coarse, incomplete or late, and with actions that arrive late. The
+environment keeps the true observation; agents get the degraded one.
 
-Writing one takes a class with a stage and one method::
+Writing one that changes observations takes a class with a stage and one
+method::
 
     from deltasim.degradations import ObservationDegradation, Stage
 
@@ -17,8 +19,9 @@ Writing one takes a class with a stage and one method::
 
 and a YAML file that names it (``kind: my_module:Blackout``). To change one
 numeric field of every UE report, subclass :class:`FieldDegradation` and
-write only ``degrade_value``. ``docs/how-to/add-a-degradation.md`` walks
-through a complete example.
+write only ``degrade_value``. To change the actions on their way to the
+network, subclass :class:`ActionDegradation`. ``docs/how-to/add-a-degradation.md``
+walks through complete examples.
 
 Randomness: use :meth:`Degradation.normal` and :meth:`Degradation.uniform`
 with a key that names what the draw is for, e.g. ``(imsi, report.t_ms)``. A
@@ -37,24 +40,25 @@ import math
 import random
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, ClassVar
 
 from deltasim.observation import measured_ue_fields, ue_field, ue_value, with_ue_value
 from deltasim.plugins import Registry
-from deltasim.types import Observation, UeReport
+from deltasim.types import Action, Observation, UeReport
 
 Key = int | str
 
 
 class Stage(StrEnum):
-    """Where on the way from the network to the agent a degradation acts.
+    """Where on the way between the network and the agents a degradation acts.
 
-    Observation degradations run in this order, whatever their order in the
-    experiment file, because that is the order of a real measurement chain:
-    a report that is lost on the way keeps the measurement error it had when
-    it was made, and a value is measured before it is encoded.
+    Degradations run in this order, whatever their order in the experiment
+    file, because that is the order of a real measurement chain: a report that
+    is lost on the way keeps the measurement error it had when it was made, and
+    a value is measured before it is encoded. The first three stages change
+    observations; ``ACTION`` changes what the agents decided.
     """
 
     MEASURE = "measure"
@@ -66,12 +70,16 @@ class Stage(StrEnum):
     TRANSPORT = "transport"
     """What happens on the way to the agent (loss, delay)."""
 
+    ACTION = "action"
+    """What happens to an action on its way to the network (delay)."""
 
-STAGE_ORDER: tuple[Stage, ...] = (Stage.MEASURE, Stage.ENCODE, Stage.TRANSPORT)
+
+STAGE_ORDER: tuple[Stage, ...] = (Stage.MEASURE, Stage.ENCODE, Stage.TRANSPORT, Stage.ACTION)
+OBSERVATION_STAGES: tuple[Stage, ...] = (Stage.MEASURE, Stage.ENCODE, Stage.TRANSPORT)
 
 
 class DegradationError(RuntimeError):
-    """A degradation failed or returned something that is not an observation."""
+    """A degradation failed or returned something it should not."""
 
 
 def derive_seed(episode_seed: int, name: str) -> int:
@@ -88,7 +96,7 @@ class Degradation(ABC):  # noqa: B024 - its subclasses declare the abstract meth
     """What every degradation has: a name, parameters and seeded randomness.
 
     Subclass :class:`ObservationDegradation` (or :class:`FieldDegradation`)
-    rather than this class.
+    or :class:`ActionDegradation` rather than this class.
 
     Attributes:
         name: the name in the experiment, unique within it.
@@ -197,6 +205,44 @@ class FieldDegradation(ObservationDegradation):
     @abstractmethod
     def degrade_value(self, value: float, report: UeReport) -> float:
         """The degraded value of the field in ``report``, which holds ``value``."""
+
+
+@dataclass(frozen=True)
+class ActionOrigin:
+    """Where an action comes from: what an action degradation can key draws on.
+
+    Attributes:
+        agent: name of the agent that returned it.
+        k: control step at which it was decided.
+        t_ms: simulated time of the observation it was decided on (t_k).
+        index: its position among the actions the agent returned at that
+            step, from 0.
+    """
+
+    agent: str
+    k: int
+    t_ms: int
+    index: int
+
+
+class ActionDegradation(Degradation):
+    """Changes the actions on their way from the agents to the network.
+
+    The stage is always :attr:`Stage.ACTION`: action degradations run after
+    the agents, in the order of the experiment file.
+    """
+
+    stage: ClassVar[Stage] = Stage.ACTION
+
+    @abstractmethod
+    def degrade(self, action: Action, origin: ActionOrigin) -> Action:
+        """Return the action the network will get instead of ``action``.
+
+        To delay it, add to its ``delay_ms``, e.g.
+        ``replace(action, delay_ms=action.delay_ms + 30)``; the time added
+        is reported in ``actions.csv`` as ``action_delay_ms``. An action
+        cannot be made to arrive earlier than the agent asked.
+        """
 
 
 def check_number(

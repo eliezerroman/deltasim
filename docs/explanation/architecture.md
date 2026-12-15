@@ -91,9 +91,10 @@ sequenceDiagram
 
 The 5 ms between `t_k` and `t_dec` is ns-O-RAN's own margin for the reports
 of period k to reach their files. The delay of an action is where the
-simulated cost of deciding goes: the observation and action degradations add
-to it in F1, the inference time Δ of the hardware profile in F3. With delay 0
-an action is applied at `t_dec`, as ns-O-RAN's own control file does. The
+simulated cost of deciding goes: the observation and action delays and the
+agent's decision time Δ add to it ([time model](time-model.md)); in F3, Δ can
+come from a hardware profile. With delay 0 an action is applied at `t_dec`,
+as ns-O-RAN's own control file does. The
 eNB's own control path stays off; see the
 [module README](../../ns3/contrib/deltasim/README.md) for the file formats.
 
@@ -119,16 +120,20 @@ promoted to a field.
 
 ## Degradations
 
-Agents do not always see the network as it is. A degradation changes the
-observation on its way to the agents: noise, quantization, lost reports, and
-in the time model, delay. The environment keeps the true observation, which
-`steps.csv`, the outcome and the log are built from, and hands agents the
-degraded copy:
+Agents do not always see the network as it is, and their actions do not
+take effect at once. A degradation changes the observation on its way to the
+agents (noise, quantization, lost or late reports) or an action on its way
+back (delay). The environment keeps the true observation, which `steps.csv`,
+the outcome and the log are built from, and hands agents the degraded copy:
 
 ```mermaid
 flowchart LR
-    T["true observation<br/>(typed reports)"] --> M["measure<br/>obs-noise"] --> E["encode<br/>obs-quantization"] --> X["transport<br/>obs-loss"] --> A["agents"]
+    T["true observation<br/>(typed reports)"] --> M["measure<br/>obs-noise"] --> E["encode<br/>obs-quantization"] --> X["transport<br/>obs-loss, obs-delay"] --> A["agents<br/>period, Δ"] --> C["action<br/>action-delay"] --> N["ns-3<br/>at t_apply"]
 ```
+
+Delays do not hold anything back: ns-3 waits while the agents decide, so
+every delay on the way, and the agent's decision time Δ, is added to the
+instant the action takes effect ([time model](time-model.md)).
 
 Three choices keep results comparable and hard to get wrong. The chain runs
 by stage, as a measurement chain would, whatever the order in the experiment
@@ -139,9 +144,9 @@ keyed by what it is for (the episode seed, the degradation's name, the UE and
 the report time) instead of taken from a stream: the same report always gets
 the same draw, two levels of a degradation share their draws, and a change in
 the agents' actions, which changes the network, does not shift the draws of
-other reports. A degradation is a class with a stage and one method
-([add a degradation](../how-to/add-a-degradation.md)); the built-in ones are
-in the [reference](../reference/degradations.md).
+other reports. A degradation is a class with one method, and a stage for
+observation degradations ([add a degradation](../how-to/add-a-degradation.md));
+the built-in ones are in the [reference](../reference/degradations.md).
 
 ## How the outcome is measured
 

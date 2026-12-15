@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The time model: when agents decide and when their actions take effect.
+
+ns-3 pauses at every decision point, t_dec = k·T + 5 ms, while the agents
+decide (the lockstep of docs/explanation/architecture.md), so in simulated
+time nothing happens between an observation and a decision. Every delay on
+the way is therefore added to the moment the action takes effect, which the
+ns-3 ControlBridge schedules with nanosecond resolution:
+
+    t_apply = t_dec + agent delay + d_obs + Δ + d_action
+
+* agent delay: the ``delay_ms`` the agent put on the action itself;
+* d_obs: how late the observation reached the agents (``obs.age_ms``, set by
+  ``obs-delay``);
+* Δ: the agent's decision time (``decision_ms`` of the agent in the
+  experiment);
+* d_action: how long the action took to reach the network (``action-delay``).
+
+An agent also has a decision period (``period_ms``, a multiple of T): it
+decides on the first observation and then every ``period_ms``. It must
+finish deciding before its next observation arrives (Δ ≤ period_ms).
+
+For the network only the sum matters: an observation delay and an action
+delay of the same length change the network in the same way. They differ in
+what the agent knows: only d_obs shows in ``obs.age_ms``.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from deltasim.agents import Agent
+from deltasim.types import Action
+
+
+@dataclass(frozen=True)
+class ScheduledAgent:
+    """An agent and when it decides.
+
+    Attributes:
+        agent: the agent.
+        every: it decides at control steps 1, 1 + every, 1 + 2·every, ...
+            (``period_ms`` / T).
+        decision_ms: Δ, its decision time in simulated ms.
+    """
+
+    agent: Agent
+    every: int = 1
+    decision_ms: float = 0.0
+
+    def __post_init__(self) -> None:
+        if isinstance(self.every, bool) or not isinstance(self.every, int) or self.every < 1:
+            raise ValueError(f"every must be an integer >= 1, not {self.every!r}")
+        if not (math.isfinite(self.decision_ms) and self.decision_ms >= 0):
+            raise ValueError(f"decision_ms must be a finite number >= 0, not {self.decision_ms!r}")
+
+    def due(self, k: int) -> bool:
+        """Whether the agent decides at control step ``k`` (from 1)."""
+        return (k - 1) % self.every == 0
+
+
+@dataclass(frozen=True)
+class Delays:
+    """The parts of an action's delay, in ms; ``total_ms`` is t_apply - t_dec."""
+
+    agent_ms: float = 0.0
+    observation_ms: float = 0.0
+    decision_ms: float = 0.0
+    action_ms: float = 0.0
+
+    @property
+    def total_ms(self) -> float:
+        return self.agent_ms + self.observation_ms + self.decision_ms + self.action_ms
+
+
+@dataclass(frozen=True)
+class SentAction:
+    """An action as the network gets it, and where its delay comes from.
+
+    Attributes:
+        k: control step at which the agent decided it.
+        agent: name of the agent.
+        action: the action sent to the backend; its ``delay_ms`` is
+            ``delays.total_ms``.
+        delays: the parts of that delay.
+    """
+
+    k: int
+    agent: str
+    action: Action
+    delays: Delays
+
+    def __post_init__(self) -> None:
+        if abs(self.action.delay_ms - self.delays.total_ms) > 1e-6:  # 1 ns
+            raise ValueError(
+                f"{self.action!r}: delay_ms is not the sum of its parts ({self.delays})"
+            )

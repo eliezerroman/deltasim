@@ -1,8 +1,9 @@
 # Add a degradation
 
-A degradation changes what agents receive. You will use a built-in one
-without writing code, write one of your own in a file outside DeltaSim, and
-check what it did. About 15 minutes. Every run here replays the recording
+A degradation changes what passes between the network and the agents. You
+will use a built-in one without writing code, write one of your own in a file
+outside DeltaSim, check what it did, and write one that delays actions. About
+20 minutes. Every run here replays the recording
 that comes with DeltaSim (`replay-a`), so it takes a second and needs no ns-3
 ([tutorial 02](../tutorials/02-agent-without-ns3.md)). The same `--set`
 options work on an ns-3 experiment such as `f1-fixed-split.yaml`.
@@ -133,18 +134,100 @@ grep -A2 '"degradations"' "$d"seed-0001/episode.json
 parameter (`--set degradations.0.params.end_ms=0` after the `--set` above)
 stops before anything runs, naming the file and the parameter.
 
+## 4. A degradation of actions
+
+An action degradation changes each action on its way from the agents to the
+network. This one delays every action by a random time up to `max_ms`, a
+different one for each action (jitter):
+
+```bash
+cat > my_degradations/jitter.py <<'EOF'
+"""Every action reaches the network up to max_ms late."""
+
+from dataclasses import replace
+
+from deltasim.degradations import ActionDegradation, check_number
+
+
+class Jitter(ActionDegradation):
+    @classmethod
+    def check_params(cls, params):
+        return check_number(params, "max_ms")  # a number, 0 or more
+
+    def degrade(self, action, origin):
+        """Called for every action an agent returns, before the network gets it."""
+        draw = self.uniform(origin.agent, origin.t_ms, origin.index)  # in [0, 1)
+        return replace(action, delay_ms=action.delay_ms + draw * self.params["max_ms"])
+EOF
+```
+
+```bash
+cat > configs/degradations/jitter.yaml <<'EOF'
+schema_version: 1
+name: jitter
+kind: my_degradations.jitter:Jitter
+description: Every action reaches the network up to 50 ms late.
+params:
+  max_ms: 50
+labels: {cause: congested-link}
+EOF
+```
+
+`origin` says where the action comes from (the agent, the step `k`, the time
+`t_ms` of the observation and the action's `index` among those the agent
+returned), so the key gives every action its own draw. Combine it with a
+late observation and a decision time of 20 ms for the agent:
+
+```bash
+uv run deltasim validate configs/experiments/replay-a.yaml --set 'degradations=[{ref: jitter}, {ref: obs-delay, params: {delay_ms: 150}}]' --set agents.0.decision_ms=20
+```
+
+```text
+configs/experiments/replay-a.yaml: ok (1 seed(s), 99 control steps each)
+agents, when they decide:
+  fixed-split: every 100 ms, taking 20 ms
+degradations, in the order they act:
+  obs-delay (transport)
+  jitter (action)
+```
+
+```bash
+uv run deltasim run configs/experiments/replay-a.yaml --set 'degradations=[{ref: jitter}, {ref: obs-delay, params: {delay_ms: 150}}]' --set agents.0.decision_ms=20
+```
+
+```bash
+d=$(ls -td runs/replay-a/*/ | head -1); cut -d, -f1,5,7-11 "$d"seed-0001/actions.csv | head -4
+```
+
+```text
+action_id,imsi,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms
+1,1,214.073728,0,150,20,44.073728
+2,2,190.69813,0,150,20,20.69813
+3,3,194.412758,0,150,20,24.412758
+```
+
+`delay_ms` is the sum of the four columns after it: the agent's own delay
+(0 here), d_obs, Δ and the jitter. In ns-3 each action takes effect
+`delay_ms` after its decision instant
+([time model](../explanation/time-model.md)).
+
 ## What a degradation can rely on
 
 - `degrade(obs)` is called once per control step, in order, with the
   observation as the previous degradations left it. Return a new one with
   `dataclasses.replace`; observations are immutable.
-- It sees typed reports only (`obs.ues`, `obs.cells`): with degradations,
-  `obs.kpm` and `ue.raw` are empty for everybody, so agents cannot read the
-  true value around it.
+- It sees typed reports only (`obs.ues`, `obs.cells`): with observation
+  degradations, `obs.kpm` and `ue.raw` are empty for everybody, so agents
+  cannot read the true value around them.
 - `stage` sets its place in the chain: `Stage.MEASURE` (error in the measured
   value), `Stage.ENCODE` (what reporting does to it) or `Stage.TRANSPORT`
   (what happens on the way). The order in the experiment file matters only
   within a stage.
+- An action degradation sets no stage: it always acts after the agents, in
+  the order of the experiment file. `degrade(action, origin)` is called for
+  every action; to delay one, add to its `delay_ms`. It may make an action
+  later, never earlier, and the time it adds is `action_delay_ms` in
+  `actions.csv`.
 - For randomness, use `self.normal(...)` and `self.uniform(...)` with a key
   that names what the draw is for, e.g. `self.uniform(imsi, ue.t_ms)`. A keyed
   draw depends only on the episode seed, the degradation's name and the key,

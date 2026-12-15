@@ -16,7 +16,7 @@ fields. Source of truth: `src/deltasim/config/schema.py`.
 | `scenario.ref` | slug | required | File `configs/scenarios/<ref>.yaml`. |
 | `scenario.params` | mapping | `{}` | Overrides of the scenario's parameters, checked against its limits. |
 | `episode.control_period_ms` | int, 1–10000 | `100` | T. Passed to ns-3 as the E2 period. |
-| `agents` | list of `{ref, params}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. |
+| `agents` | list of `{ref, params, period_ms, decision_ms}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. `period_ms` and `decision_ms` say when the agent decides; see [Agent timing](#agent-timing). |
 | `degradations` | list of `{ref, params, name, labels}` | `[]` | Files `configs/degradations/<ref>.yaml`; `params` override theirs, `labels` are merged over theirs, `name` replaces the file's name. See [Degradations](#degradations). |
 | `seeds` | list of unique ints ≥ 1 | required | One episode per seed; ns-3 gets `--RngRun=<seed>`. |
 | `output.root` | path | `runs` | Where run folders are created. |
@@ -45,12 +45,33 @@ The replay is open loop: agents' actions are logged but cannot change a
 recorded network. It is for developing and testing agents, not for comparing
 them ([tutorial 02](../tutorials/02-agent-without-ns3.md)).
 
+### Agent timing
+
+Each agent entry can say how often the agent decides and how long it takes
+([time model](../explanation/time-model.md)):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `period_ms` | int, a multiple of `episode.control_period_ms` | the control period | The agent decides on the first observation and then every `period_ms`. |
+| `decision_ms` | number ≥ 0, at most `period_ms` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. |
+
+```yaml
+agents:
+  - ref: fixed-split
+    period_ms: 200     # decides at 100, 300, 500 ms, ...
+    decision_ms: 20    # its actions take effect 20 ms later
+```
+
+From the command line: `--set agents.0.decision_ms=20`. `deltasim validate`
+prints when each agent decides if either field is set. With the defaults the
+config hash is the same as without them.
+
 ### Degradations
 
-Each entry changes what the agents receive; the
-[degradations reference](degradations.md) lists the built-in ones. They act in
-a fixed order, measure, then encode, then transport, whatever their order in
-the file; `deltasim validate` prints it. Names must be unique within an
+Each entry changes what the agents receive or what happens to their actions;
+the [degradations reference](degradations.md) lists the built-in ones. They act
+in a fixed order, measure, then encode, then transport, then action, whatever
+their order in the file; `deltasim validate` prints it. Names must be unique within an
 experiment, because each degradation's random draws are seeded by the episode
 seed and its name: to use one file twice, give the second entry a `name`.
 
@@ -64,12 +85,15 @@ degradations:
   - ref: obs-loss
     params: {probability: 0.2}
     labels: {cause: congested-backhaul}  # free-form, copied to the manifest
+  - ref: action-delay
+    params: {delay_ms: 30}               # every action takes effect 30 ms later
 ```
 
 From the command line: `--set degradations.2.params.probability=0.5`, or a
 whole list, `--set 'degradations=[{ref: obs-loss}]'`. With at least one
-degradation, agents get typed reports only: `obs.kpm` and `ue.raw` are empty,
-so the true value of a degraded field cannot be read from the raw rows.
+observation degradation, agents get typed reports only: `obs.kpm` and
+`ue.raw` are empty, so the true value of a degraded field cannot be read from
+the raw rows.
 
 ## Scenario · `configs/scenarios/<name>.yaml`
 

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The chain of observation degradations of an experiment.
+"""The chains of degradations of an experiment.
 
-The environment hands every true observation to the chain and gives agents
-what comes out. Two rules make results comparable and hard to get wrong:
+The environment hands every true observation to the observation chain and
+gives agents what comes out; every action the agents return goes through the
+action chain on its way to the network. Two rules make results comparable and
+hard to get wrong:
 
-* Order by stage. Degradations run measure, then encode, then transport
-  (:class:`~deltasim.degradations.base.Stage`); within a stage, in the order of
-  the experiment file. Reordering the file never changes a result.
+* Order by stage. Degradations run measure, then encode, then transport,
+  then action (:class:`~deltasim.degradations.base.Stage`); within a stage, in
+  the order of the experiment file. Reordering the file never changes a result.
 * Typed reports only. With at least one degradation, agents get ``ues`` and
   ``cells`` and nothing else: ``obs.kpm`` and every ``ue.raw`` are empty.
   Otherwise the true value of a degraded field would still be readable in the
@@ -21,12 +23,15 @@ from dataclasses import replace
 from typing import Any
 
 from deltasim.degradations.base import (
+    OBSERVATION_STAGES,
     STAGE_ORDER,
+    ActionDegradation,
+    ActionOrigin,
     DegradationError,
     ObservationDegradation,
     Stage,
 )
-from deltasim.types import Observation
+from deltasim.types import Action, Observation
 
 
 def chain_order(degradations: Iterable[Any]) -> list[tuple[str, Stage]]:
@@ -52,10 +57,10 @@ class ObservationChain:
     def __init__(self, degradations: Iterable[ObservationDegradation] = ()) -> None:
         items = list(degradations)
         for d in items:
-            if not isinstance(getattr(d, "stage", None), Stage):
+            if getattr(d, "stage", None) not in OBSERVATION_STAGES:
                 raise DegradationError(
                     f"degradation '{d.name}' ({type(d).__name__}) must declare a stage, "
-                    f"one of {', '.join(s.value for s in Stage)}"
+                    f"one of {', '.join(s.value for s in OBSERVATION_STAGES)}"
                 )
         self.items = sorted(items, key=lambda d: STAGE_ORDER.index(d.stage))  # stable
 
@@ -82,6 +87,43 @@ class ObservationChain:
                 raise DegradationError(
                     f"degradation '{d.name}' returned {type(result).__name__} at "
                     f"t={obs.t_ms} ms, not an Observation"
+                )
+            out = result
+        return out
+
+    def summary(self) -> dict[str, Mapping[str, Any]]:
+        """Each degradation's counters, by name, for ``episode.json``."""
+        return {d.name: dict(d.summary()) for d in self.items}
+
+
+class ActionChain:
+    """Applies a list of action degradations, in order, to every action."""
+
+    def __init__(self, degradations: Iterable[ActionDegradation] = ()) -> None:
+        self.items = list(degradations)
+
+    def __bool__(self) -> bool:
+        return bool(self.items)
+
+    def reset(self, seed: int) -> None:
+        for d in self.items:
+            d.reset(seed)
+
+    def apply(self, action: Action, origin: ActionOrigin) -> Action:
+        """What the network gets for ``action``."""
+        out = action
+        for d in self.items:
+            where = f"degradation '{d.name}' at t={origin.t_ms} ms ({origin.agent}, {action!r})"
+            try:
+                result = d.degrade(out, origin)
+            except Exception as exc:
+                raise DegradationError(f"{where} failed: {exc}") from exc
+            if not isinstance(result, Action):
+                raise DegradationError(f"{where} returned {type(result).__name__}, not an Action")
+            if result.delay_ms < out.delay_ms:
+                raise DegradationError(
+                    f"{where} shortened the delay from {out.delay_ms} to {result.delay_ms} ms; "
+                    "an action cannot arrive earlier than it was sent"
                 )
             out = result
         return out

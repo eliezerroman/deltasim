@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,12 +18,12 @@ from deltasim.agents import Agent, registry
 from deltasim.backends.base import Backend
 from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
-from deltasim.degradations import ObservationDegradation
+from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
 from deltasim.degradations import registry as degradation_registry
 from deltasim.env import EdgeAgenticEnv
 from deltasim.kpm import kpm_digest
 from deltasim.outcome import has_outcome, write_outcome
-from deltasim.outputs.actions import SentAction, write_actions
+from deltasim.outputs.actions import write_actions
 from deltasim.outputs.manifest import (
     build_manifest,
     canonical_config,
@@ -32,6 +33,7 @@ from deltasim.outputs.manifest import (
     write_json,
 )
 from deltasim.outputs.schema import ACTIONS, OUTCOME, STEPS, SUMMARY
+from deltasim.timing import ScheduledAgent, SentAction
 from deltasim.types import Action, ActionError, Observation, SetLteSplit
 
 
@@ -91,55 +93,71 @@ def scenario_ues(resolved: ResolvedExperiment) -> int | None:
     return int(ues) if isinstance(ues, int | str) and str(ues).isdigit() else None
 
 
-def make_agents(resolved: ResolvedExperiment) -> list[Agent]:
-    return [registry.get(a.kind)(a.name, a.params) for a in resolved.agents]
+def make_agents(resolved: ResolvedExperiment) -> list[ScheduledAgent]:
+    """The experiment's agents, each with its period and decision time."""
+    return [
+        ScheduledAgent(
+            registry.get(a.kind)(a.name, a.params),
+            every=a.period_ms // resolved.control_period_ms,
+            decision_ms=a.decision_ms,
+        )
+        for a in resolved.agents
+    ]
 
 
-def make_degradations(resolved: ResolvedExperiment) -> list[ObservationDegradation]:
+def make_degradations(resolved: ResolvedExperiment) -> list[Degradation]:
     made = [degradation_registry.get(d.kind)(d.name, d.params) for d in resolved.degradations]
-    assert all(isinstance(d, ObservationDegradation) for d in made), "checked by the loader"
-    return made  # type: ignore[return-value]
+    assert all(isinstance(d, ObservationDegradation | ActionDegradation) for d in made), (
+        "checked by the loader"
+    )
+    return made
+
+
+def decide(agent: Agent, obs: Observation, n_ues: int | None) -> list[Action]:
+    """Ask one agent; check what it returns.
+
+    Errors name the agent and the step, so that a broken agent is easy to find.
+    """
+    try:
+        actions = list(agent.decide(obs))
+    except Exception as exc:
+        raise ActionError(f"agent '{agent.name}' failed at t={obs.t_ms} ms: {exc}") from exc
+    for action in actions:
+        if not isinstance(action, Action):
+            raise ActionError(
+                f"agent '{agent.name}' returned {action!r}, which is not an Action; "
+                "use the types in deltasim.types, e.g. SetLteSplit(imsi, lte_fraction)"
+            )
+        if isinstance(action, SetLteSplit) and n_ues is not None and action.imsi > n_ues:
+            raise ActionError(
+                f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
+                f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
+            )
+    return actions
 
 
 def decide_all(
     agents: list[Agent], obs: Observation, n_ues: int | None
 ) -> list[tuple[str, Action]]:
-    """Ask every agent, in order; return (agent name, action) pairs.
-
-    Errors name the agent and the step, so that a broken agent is easy to find.
-    """
-    decided = []
-    for agent in agents:
-        try:
-            actions = list(agent.decide(obs))
-        except Exception as exc:
-            raise ActionError(f"agent '{agent.name}' failed at t={obs.t_ms} ms: {exc}") from exc
-        for action in actions:
-            if not isinstance(action, Action):
-                raise ActionError(
-                    f"agent '{agent.name}' returned {action!r}, which is not an Action; "
-                    "use the types in deltasim.types, e.g. SetLteSplit(imsi, lte_fraction)"
-                )
-            if isinstance(action, SetLteSplit) and n_ues is not None and action.imsi > n_ues:
-                raise ActionError(
-                    f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
-                    f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
-                )
-            decided.append((agent.name, action))
-    return decided
+    """Ask every agent, in order; return (agent name, action) pairs."""
+    return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues)]
 
 
 def run_episode(
     env: EdgeAgenticEnv,
-    agents: list[Agent],
+    agents: Sequence[Agent | ScheduledAgent],
     seed: int,
     episode_dir: Path,
     period_ms: int,
     n_ues: int | None = None,
 ) -> dict[str, Any]:
-    """One seed. Returns the row written to summary.csv and episode.json."""
-    for agent in agents:
-        agent.reset(seed)
+    """One seed. Returns the row written to summary.csv and episode.json.
+
+    A plain :class:`Agent` decides at every step and takes no time.
+    """
+    scheduled = [a if isinstance(a, ScheduledAgent) else ScheduledAgent(a) for a in agents]
+    for s in scheduled:
+        s.agent.reset(seed)
     t_start = time.perf_counter()
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
@@ -153,11 +171,18 @@ def run_episode(
             while not done:
                 k += 1
                 delivered = env.deliver(obs)  # what agents see; obs stays the truth
-                t0 = time.perf_counter()
-                decided = decide_all(agents, delivered, n_ues)
-                actions = [a for _, a in decided]
-                sent.extend(SentAction(k, name, a) for name, a in decided)
-                wall_agents = time.perf_counter() - t0
+                batch: list[SentAction] = []
+                wall_agents = 0.0
+                for s in scheduled:
+                    if not s.due(k):
+                        continue
+                    t0 = time.perf_counter()
+                    decided = decide(s.agent, delivered, n_ues)
+                    wall_agents += time.perf_counter() - t0
+                    # Action degradations and the time model: when each takes effect.
+                    batch += env.dispatch(k, delivered, s.agent.name, s.decision_ms, decided)
+                sent.extend(batch)
+                actions = [b.action for b in batch]
                 result = env.step(actions)
                 rows = sum(len(r) for r in obs.kpm.values())
                 kpm_t_ms = max(

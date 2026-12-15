@@ -1,0 +1,94 @@
+# Time model
+
+When an agent sees the network and when its decision takes effect shape what
+the agent can achieve: information that arrives late describes a network that
+has moved on, and a decision that takes effect late acts on that network.
+DeltaSim models four delays and how often each agent decides. This page
+explains how they combine and what they mean for an experiment. The source is
+`src/deltasim/timing.py`.
+
+## One decision, in simulated time
+
+Every control period T (100 ms by default), ns-3 writes the KPM reports of
+t_k = k·T and pauses at the decision instant t_dec = t_k + 5 ms (ns-O-RAN's
+margin for the reports to be written; see
+[architecture](architecture.md#one-control-step)).
+While ns-3 is paused, the agents decide, so in simulated time no time passes
+between the observation and the decision. The time a real system would need
+is added to the moment the action takes effect instead. ns-3's
+`ControlBridge` applies each action at
+
+```text
+t_apply = t_dec + agent delay + d_obs + Δ + d_action
+```
+
+| Part | What it is | Set by | Column of `actions.csv` |
+| --- | --- | --- | --- |
+| agent delay | A delay the agent put on the action itself (`SetLteSplit(..., delay_ms=250)`). | the agent | `agent_delay_ms` |
+| d_obs | How late the observation reaches the agents. | `obs-delay` | `obs_delay_ms` |
+| Δ | The agent's decision time. | `decision_ms` of the agent in the experiment | `decision_ms` |
+| d_action | How long the action takes to reach the network. | `action-delay` | `action_delay_ms` |
+
+`delay_ms` in `actions.csv` is their sum, and `t_apply_ms = t_dec_ms +
+delay_ms`; `t_applied_ms` is when ns-3 really applied the action. ns-3
+schedules it with nanosecond resolution, and the run fails if any action was
+scheduled at another time.
+
+An example, with T = 100 ms, d_obs = 150 ms, Δ = 20 ms and d_action = 30 ms:
+
+| Simulated time | What happens |
+| --- | --- |
+| 100 ms | ns-3 writes the reports of t_1. |
+| 105 ms | t_dec: ns-3 pauses; the agent gets the reports of 100 ms, with `obs.age_ms` = 150, and decides. |
+| 105 ms + 200 ms = 305 ms | ns-3 applies the action. |
+
+Meanwhile the network kept running: the reports of 200 and 300 ms were
+written, and the agent decided on them too, each decision taking effect
+200 ms after its own t_dec. The integration test
+`tests/integration/test_degradations.py` checks this example in ns-3.
+
+## How often an agent decides
+
+An agent decides on the first observation and then every `period_ms` (a
+multiple of T; by default every period). Between its decisions the
+observations still pass through the degradations: a report that arrives
+while the agent is idle counts as delivered for `obs-loss`. Two agents in
+one experiment can have different periods and decision times; the
+degradations are shared by all agents.
+
+An agent must finish deciding before its next observation: Δ ≤ `period_ms`.
+An agent still busy when the next observation arrives (which would have to
+skip or queue it) is not modelled yet.
+
+## What the agent knows
+
+The agent sees `obs.age_ms` = d_obs, so it knows how old its information is.
+For a UE report the age is `obs.t_ms - ue.t_ms + obs.age_ms`: older still if
+the report was lost and an earlier one kept. The agent does not see d_action,
+which belongs to the way back.
+
+## What only the sum changes
+
+For the network, only the total delay matters. An observation delay of 50 ms
+and an action delay of 50 ms move every action to the same instant, so for an
+agent that ignores `obs.age_ms` they give the same result. They differ in what
+the agent can know and react to, which is why they are separate parts. An
+analysis that compares them needs an agent that uses the age.
+
+## Why the observation is not held back
+
+Another way to model d_obs is to hand the agent, at t_k, the report of
+t_k − d_obs and apply its action at once. That only works for delays that are
+whole multiples of T: a delay of 50 ms would deliver information 100 ms old.
+Shifting the instant the action takes effect works for any delay, to the
+nanosecond, and gives the same network as holding the observation back
+whenever both are possible.
+
+## Not modelled yet
+
+- Delays that vary (jitter) or follow a distribution: the built-in delays
+  are fixed. A degradation can draw a delay with its keyed draws
+  ([add a degradation](../how-to/add-a-degradation.md)).
+- Lost actions.
+- Different observation or action delays per agent.
+- An agent that is still deciding when its next observation arrives.

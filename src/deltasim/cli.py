@@ -8,6 +8,7 @@ deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001
 deltasim kpm-columns runs/f0-noop/<run>/seed-0001
 deltasim doctor --ns3-path ~/ns-3-mmwave-oran
+deltasim docs outputs > docs/reference/outputs.md
 """
 
 from __future__ import annotations
@@ -67,6 +68,12 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="ns-O-RAN tree to check (default: $DELTASIM_NS3_PATH)",
+    )
+    p = sub.add_parser("docs", help="print a reference page generated from the code")
+    p.add_argument(
+        "page",
+        choices=["outputs"],
+        help="outputs: the output files and their columns (docs/reference/outputs.md)",
     )
 
     args = parser.parse_args(argv)
@@ -130,6 +137,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for name, digest in kpm_digest(directory, normalize_time=args.normalize_time).items():
             print(f"{digest}  {name}")
+        return 0
+    if args.command == "docs":
+        from deltasim.outputs.reference import outputs_markdown
+
+        print(outputs_markdown(), end="")
         return 0
     if args.command == "doctor":
         from deltasim.doctor import FAIL, report, run_checks

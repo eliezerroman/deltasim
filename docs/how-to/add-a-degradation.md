@@ -27,9 +27,29 @@ d=$(ls -td runs/replay-a/*/ | head -1); python3 -c "import json,sys; print(json.
 {'obs-loss': {'reports': 594, 'reports_lost': 177}}
 ```
 
+What the agent received at each step, next to the truth, is in
+`observations.csv`. These are the rows where it got an older report than
+the newest one:
+
+```bash
+awk -F, 'NR == 1 || $4 != $5' "$d"seed-0001/observations.csv | cut -d, -f1,3-5,7,8 | head -5
+```
+
+```text
+k,imsi,report_t_ms,delivered.report_t_ms,nr.sinr_db,delivered.nr.sinr_db
+1,6,100,,29.35135,
+2,4,200,100,23.474978,21.010755
+2,5,200,100,17.146598,16.403596
+3,1,300,200,76.782815,78.059246
+```
+
+At step 1 the first report of UE 6 was lost, so the agent knew nothing of
+it yet; at step 2 UE 4's report of 200 ms was lost, and the agent still had
+the one of 100 ms. There are 177 such rows, one per lost report.
+
 The [degradations reference](../reference/degradations.md) lists the
 built-in ones and their parameters. The same seed always loses the same
-reports, so this number is the same on your machine.
+reports, so these numbers are the same on your machine.
 
 ## 2. Your own degradation
 

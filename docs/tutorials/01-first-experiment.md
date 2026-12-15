@@ -58,6 +58,7 @@ runs/f0-noop/20270108T142233Z-3f9c2a1/
 └── seed-0001/
     ├── episode.json       ns-3 command line, KPM file hashes
     ├── steps.csv          one row per 100 ms control step
+    ├── observations.csv   what the agents received at each step, next to the truth
     ├── outcome.csv        throughput and delay per UE and period, measured at the UEs
     ├── actions.csv        what the agents asked for and when ns-3 applied it
     └── ns3/<id>/          raw ns-O-RAN output (du-cell-2.txt, cu-up-cell-1.txt, ...)

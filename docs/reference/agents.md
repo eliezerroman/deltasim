@@ -121,7 +121,10 @@ The agent decides on what it receives, so every degradation reaches it:
   `period_ms`: each switch takes effect later, while the UE keeps losing
   packets on a weak NR link.
 
-How much each costs is what gate G1 measures, against a fixed split.
+How much each costs is what gate G1 measures, against a fixed split. What
+the agent received at each step, next to the truth, is in
+`observations.csv` ([output reference](outputs.md)); join it with
+`actions.csv` on `k` and `imsi` to see each switch next to the SINR behind it.
 
 ### Limits
 

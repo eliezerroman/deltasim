@@ -14,7 +14,7 @@ import pytest
 from deltasim import runner
 from deltasim.backends.base import BackendInfo
 from deltasim.config import load_experiment
-from deltasim.outputs.schema import OUTCOME, STEPS, SUMMARY
+from deltasim.outputs.schema import OBSERVATIONS, OUTCOME, STEPS, SUMMARY
 from deltasim.types import Action, Observation, StepResult
 from tests.conftest import FIXTURES
 
@@ -62,6 +62,7 @@ def test_run_directory_layout(run_dir: Path) -> None:
         assert (run_dir / name).is_file()
     for seed in ("seed-0001", "seed-0002"):
         assert (run_dir / seed / "steps.csv").is_file()
+        assert (run_dir / seed / "observations.csv").is_file()
         assert (run_dir / seed / "episode.json").is_file()
 
 
@@ -72,6 +73,11 @@ def test_tables_follow_the_data_dictionary(run_dir: Path) -> None:
         rows = list(csv.DictReader(fh))
     assert list(rows[0]) == STEPS.header
     assert [r["t_ms"] for r in rows] == ["100", "200"]  # no decision on the final observation
+    with (run_dir / "seed-0001" / OBSERVATIONS.file).open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert list(rows[0]) == OBSERVATIONS.header
+    imsis = [str(i) for i in range(1, 7)]  # the fixture's 6 UEs, every step
+    assert [(r["k"], r["imsi"]) for r in rows] == [(k, i) for k in ("1", "2") for i in imsis]
 
 
 def test_outcome_from_the_recorder_files(run_dir: Path) -> None:

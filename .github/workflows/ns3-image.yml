@@ -157,7 +157,15 @@ jobs:
           seen = json.load(open(path))["degradations"]
           print(seen)
           assert seen == {"obs-loss": {"reports": 594, "reports_lost": 177}}, seen
+          import csv
+          (log,) = glob.glob("runs/degraded/replay-a/*/seed-0001/observations.csv")
+          rows = list(csv.DictReader(open(log)))
+          stale = sum(r["delivered.report_t_ms"] != r["report_t_ms"] for r in rows)
+          print(len(rows), "rows in observations.csv,", stale, "with an older report")
+          assert (len(rows), stale) == (594, 177), (len(rows), stale)
           EOF
+      - name: The output reference matches the installed package
+        run: docker run --rm deltasim:test deltasim docs outputs | diff - docs/reference/outputs.md
       - name: The time model in ns-3 (every action applied 200 ms after its decision)
         run: |
           docker run --rm --shm-size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp \

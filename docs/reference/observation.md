@@ -16,7 +16,8 @@ When the experiment has [degradations](degradations.md), agents receive a
 degraded copy of the observation: values may be noisy or coarse, a UE's
 report may be an older one (`ue.t_ms` < `obs.t_ms`) or missing, and only the
 typed fields are filled (`obs.kpm` and `ue.raw` are empty). The true
-observation stays with the environment.
+observation stays with the environment; `observations.csv` records both,
+step by step ([output reference](outputs.md)).
 
 ```python
 from deltasim.types import SetLteSplit

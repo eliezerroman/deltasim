@@ -45,6 +45,14 @@ break compatibility; configs and outputs carry their own `schema_version`.
   the UE received in the next period, over the calibration runs. Above about
   10 dB a UE on the 50/50 split loses practically nothing at the default
   load; the defaults of `sinr-threshold` (10 and 14 dB) come from it.
+- Each seed gets an `observations.csv`, the log of what the agents received:
+  one row per step and UE, with every typed field as it really was
+  (`nr.sinr_db`) and as the agents received it (`delivered.nr.sinr_db`),
+  the time of the report they got and d_obs. Written for every run, with or
+  without degradations, and kept up to the step where an episode fails.
+- `deltasim docs outputs` prints `docs/reference/outputs.md`, generated from
+  the data dictionary (`deltasim.outputs.schema`); a test fails when the page
+  is out of date.
 - Typed observation: `obs.ues[imsi]` holds each UE's newest report (NR SINR,
   RLC buffer, PDCP packets, throughput, delay and LTE share) and
   `obs.cells[cell_id]` each cell's active UEs, in plain units, with `None`
@@ -116,6 +124,10 @@ break compatibility; configs and outputs carry their own `schema_version`.
   ns-3 applies each action exactly 200 ms after its decision instant.
 
 ### Changed
+- `docs/reference/outputs.md` is generated: its text moved into
+  `deltasim.outputs.schema` (each table's title, introduction, notes and
+  column descriptions). The files themselves are unchanged apart from the new
+  `observations.csv`; the output schema stays at version 1.
 - Runs say which backend made them: `manifest.json` gains `backend`,
   `closed_loop` and `replay` (the recording and the SHA-256 of its config);
   a replay's `episode.json` gains `replay_of` and `actions_not_applied`.

@@ -9,11 +9,17 @@ An experiment names its parts; each part lives in its own file::
 
 Command-line overrides (``--set scenario.params.sim_time_s=5``) are applied
 to the experiment file before validation, so they are checked the same way.
+
+With ``backend: replay`` the experiment must describe the network that was
+recorded: the same scenario, parameters and control period, no more simulated
+time than the recording has, and seeds the recording ran. Otherwise the
+resolved config would claim a network the replay does not deliver.
 """
 
 from __future__ import annotations
 
 import difflib
+import hashlib
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypeVar
@@ -28,6 +34,7 @@ from deltasim.config.schema import (
     ParamValue,
     ResolvedAgent,
     ResolvedExperiment,
+    ResolvedReplay,
     ScenarioSpec,
 )
 from deltasim.plugins import PluginError
@@ -35,6 +42,7 @@ from deltasim.plugins import PluginError
 M = TypeVar("M", bound=BaseModel)
 
 SIM_TIME_PARAM = "sim_time_s"
+RECORDED_CONFIG = "config.resolved.yaml"
 
 
 class ConfigError(ValueError):
@@ -80,7 +88,7 @@ def load_experiment(
 
     agents = [_resolve_agent(configs_dir, ref.ref, ref.params) for ref in exp.agents]
 
-    return ResolvedExperiment(
+    resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
         name=exp.name,
         description=exp.description,
@@ -94,6 +102,15 @@ def load_experiment(
         seeds=exp.seeds,
         output_root=exp.output.root,
     )
+    if exp.replay is not None and exp.backend != "replay":
+        raise ConfigError(
+            path, ["replay: used only with backend: replay; set it, or remove replay"]
+        )
+    if exp.backend == "replay":
+        sim_arg = scenario.params[SIM_TIME_PARAM].ns3
+        replay = _resolve_replay(exp.replay.run if exp.replay else None, resolved, sim_arg, path)
+        resolved = resolved.model_copy(update={"replay": replay})
+    return resolved
 
 
 # ---------------------------------------------------------------- helpers
@@ -200,6 +217,59 @@ def _check_param(name: str, spec: ParamSpec, value: ParamValue) -> str | None:
         if spec.max is not None and value > spec.max:
             return f"{value} is above the maximum {spec.max}{spec.unit and ' ' + spec.unit}"
     return None
+
+
+def _resolve_replay(
+    run: Path | None, resolved: ResolvedExperiment, sim_arg: str, path: Path
+) -> ResolvedReplay:
+    """Check that the recording in ``run`` is the network ``resolved`` describes."""
+    if run is None:
+        raise ConfigError(
+            path,
+            ["replay.run: required with backend: replay; the run directory to replay, "
+             "e.g. data/recordings/scenario-a-noop or runs/<experiment>/<run>"],
+        )  # fmt: skip
+    config_file = run / RECORDED_CONFIG
+    if not config_file.is_file():
+        raise ConfigError(
+            path,
+            [f"replay.run: {run} is not a run directory written by `deltasim run` "
+             f"(no {RECORDED_CONFIG}); paths are relative to {Path.cwd()}"],
+        )  # fmt: skip
+    text = config_file.read_text()
+    try:
+        recorded = ResolvedExperiment.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise ConfigError(path, [f"replay.run: cannot read {config_file}: {exc}"]) from None
+    if recorded.backend == "replay":
+        origin = recorded.replay.run if recorded.replay else "?"
+        raise ConfigError(
+            path, [f"replay.run: {run} is itself a replay; replay the run it came from ({origin})"]
+        )
+    problems = []
+    for name in ("scenario_name", "program", "control_period_ms"):
+        mine, theirs = getattr(resolved, name), getattr(recorded, name)
+        if mine != theirs:
+            problems.append(f"{name} is {mine!r} here but {theirs!r} in the recording")
+    for key in sorted((set(resolved.ns3_args) | set(recorded.ns3_args)) - {sim_arg}):
+        mine, theirs = resolved.ns3_args.get(key), recorded.ns3_args.get(key)
+        if mine != theirs:
+            problems.append(
+                f"scenario argument {key} is {mine!r} here but {theirs!r} in the recording"
+            )
+    if resolved.sim_time_ms > recorded.sim_time_ms:
+        problems.append(
+            f"scenario.params.{SIM_TIME_PARAM} is {resolved.sim_time_ms / 1000:g} s, but the "
+            f"recording has {recorded.sim_time_ms / 1000:g} s"
+        )
+    missing = [s for s in resolved.seeds if s not in recorded.seeds]
+    if missing:
+        problems.append(f"seeds {missing} are not in the recording, which has {recorded.seeds}")
+    if problems:
+        raise ConfigError(
+            path, [f"replay.run: {run} does not match this experiment: {p}" for p in problems]
+        )
+    return ResolvedReplay(run=run, config_sha256=hashlib.sha256(text.encode()).hexdigest())
 
 
 def _resolve_agent(configs_dir: Path, ref: str, overrides: Mapping[str, Any]) -> ResolvedAgent:

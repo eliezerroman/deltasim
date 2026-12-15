@@ -9,13 +9,17 @@ A plugin is a class registered under the name used in YAML configs::
     class MyAgent(Agent): ...
 
 Code that lives outside this repository does not need to be registered: a
-config may name it with an import path, ``"my_package.agents:MyAgent"``.
+config may name it with an import path, ``"my_package.agents:MyAgent"``. The
+module is looked up in the installed packages, then in the working directory
+(``my_agents/late_switch.py`` next to ``configs/``, as in the how-to).
 """
 
 from __future__ import annotations
 
 import importlib
+import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Generic, TypeVar, cast
 
 T = TypeVar("T")
@@ -62,6 +66,9 @@ class Registry(Generic[T]):
 
     def _import(self, path: str) -> type[T]:
         module_name, _, class_name = path.partition(":")
+        cwd = str(Path.cwd())
+        if cwd not in sys.path:
+            sys.path.append(cwd)  # last: an installed package of the same name wins
         try:
             obj = getattr(importlib.import_module(module_name), class_name)
         except (ImportError, AttributeError) as exc:

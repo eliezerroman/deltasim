@@ -1,0 +1,3 @@
+# KPM files are hashed byte for byte (kpm_sha256): never convert their line endings.
+data/recordings/** -text
+tests/fixtures/kpm/** -text

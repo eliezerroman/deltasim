@@ -38,11 +38,14 @@ def _fields(action: Action) -> tuple[object, object]:
     return "", ""
 
 
-def write_actions(sent: Sequence[SentAction], workdir: Path | None, out_file: Path) -> list[str]:
+def write_actions(
+    sent: Sequence[SentAction], workdir: Path | None, out_file: Path, *, open_loop: bool = False
+) -> list[str]:
     """Write ``out_file``; return integrity problems (empty when all is well).
 
     Without an ``applied.csv`` (a backend that applies nothing, or a run that
-    never started) the ns-3 columns stay empty and nothing is checked.
+    never started) the ns-3 columns stay empty and nothing is checked. With
+    ``open_loop`` (the replay backend) every action's status is ``open_loop``.
     """
     applied: dict[int, dict[str, str]] = {}
     problems: list[str] = []
@@ -88,7 +91,7 @@ def write_actions(sent: Sequence[SentAction], workdir: Path | None, out_file: Pa
                     _ms(row.get("t_dec_ns", "")),
                     _ms(row.get("t_apply_ns", "")),
                     _ms(row.get("t_applied_ns", "")),
-                    row.get("status", "missing" if check else ""),
+                    "open_loop" if open_loop else row.get("status", "missing" if check else ""),
                 ]
             )
     extra = sorted(set(applied) - set(range(1, len(sent) + 1)))

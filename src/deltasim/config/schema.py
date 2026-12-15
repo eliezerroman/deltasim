@@ -91,6 +91,14 @@ class OutputSpec(StrictModel):
     root: Path = Path("runs")
 
 
+class ReplaySpec(StrictModel):
+    """Which earlier run the replay backend delivers again."""
+
+    run: Path
+    """A run directory written by ``deltasim run`` (it holds config.resolved.yaml),
+    relative to the working directory."""
+
+
 class Experiment(StrictModel):
     """configs/experiments/<name>.yaml, as written by the user."""
 
@@ -98,6 +106,7 @@ class Experiment(StrictModel):
     name: Slug
     description: str = ""
     backend: Literal["ns3", "replay"] = "ns3"
+    replay: ReplaySpec | None = None
     scenario: ScenarioRef
     episode: EpisodeSpec = EpisodeSpec()
     agents: Annotated[list[PluginRef], Field(min_length=1)]
@@ -126,6 +135,13 @@ class ResolvedAgent(StrictModel):
     params: dict[str, Any]
 
 
+class ResolvedReplay(StrictModel):
+    """The recording a replay delivers, identified by the hash of its config."""
+
+    run: Path
+    config_sha256: str
+
+
 class ResolvedExperiment(StrictModel):
     """Everything a run needs, after composition and defaults.
 
@@ -137,6 +153,7 @@ class ResolvedExperiment(StrictModel):
     name: str
     description: str
     backend: Literal["ns3", "replay"]
+    replay: ResolvedReplay | None = None
     scenario_name: str
     program: str
     ns3_args: dict[str, ParamValue]

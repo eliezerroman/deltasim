@@ -84,6 +84,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - How-to "Add a degradation", tested end to end, and
   `docs/reference/degradations.md`.
 - `deltasim validate` prints the degradations in the order they act.
+- An integration test (marker `ns3`) runs degradations in a closed loop:
+  at level zero the network is the same as without them; with every report
+  lost the agent never acts.
 
 ### Changed
 - Runs say which backend made them: `manifest.json` gains `backend`,

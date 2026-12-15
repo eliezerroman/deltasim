@@ -41,10 +41,14 @@ def run(config: Path, overrides: list[str], ns3_path: Path | None, root: Path) -
 
 
 def decisions(run_dir: Path) -> list[tuple[str, str, str]]:
-    return [(a["k"], a["imsi"], a["lte_fraction"]) for a in rows(run_dir / "seed-0001" / ACTIONS.file)]
+    return [
+        (a["k"], a["imsi"], a["lte_fraction"]) for a in rows(run_dir / "seed-0001" / ACTIONS.file)
+    ]
 
 
-def test_with_no_ue_ever_weak_it_is_the_fixed_split_baseline(tmp_path: Path, ns3_path: Path) -> None:
+def test_with_no_ue_ever_weak_it_is_the_fixed_split_baseline(
+    tmp_path: Path, ns3_path: Path
+) -> None:
     xapp_dir, xapp = run(XAPP, ["agents.0.params.threshold_db=-1000"], ns3_path, tmp_path)
     fixed_dir, fixed = run(FIXED, [], ns3_path, tmp_path)
     assert decisions(xapp_dir) == decisions(fixed_dir)

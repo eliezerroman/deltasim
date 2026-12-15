@@ -73,7 +73,9 @@ class SinrThreshold(Agent):
     @classmethod
     def check_params(cls, params: Mapping[str, Any]) -> list[str]:
         unknown = sorted(set(params) - set(DEFAULTS))
-        problems = [f"{', '.join(unknown)}: unknown; expected {', '.join(DEFAULTS)}"] if unknown else []
+        problems = (
+            [f"{', '.join(unknown)}: unknown; expected {', '.join(DEFAULTS)}"] if unknown else []
+        )
         merged = {**DEFAULTS, **params}
         for problem in (
             _number_problem("threshold_db", merged["threshold_db"]),

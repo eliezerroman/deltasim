@@ -7,13 +7,16 @@ its own (kbit/s, 0.1 ms), zero-padded IMSIs, placeholders such as ``-inf`` for
 values it does not compute, and one file per cell and report type. This module
 turns them, once, into the :class:`~deltasim.types.UeReport` and
 :class:`~deltasim.types.CellReport` of every observation, with plain units and
-``None`` for "not reported".
+``None`` for "not reported". Every column also stays available, as a number
+but unchecked, in ``UeReport.raw``.
 
 The catalog (:data:`UE_FIELDS`, :data:`CELL_FIELDS`) is the only place where a
-field is tied to its file and column. It also writes the tables of
-docs/reference/observation.md (:func:`catalog_markdown`), and the degradations
-and the log of F1 will read units from it. Facts about ns-O-RAN quoted below
-refer to the commit pinned in ns3/upstream.lock.
+field is tied to its file and column, and :data:`NOT_TYPED` says which columns
+were left out of it on purpose, and why. Both write tables of
+docs/reference/observation.md (:func:`catalog_markdown`,
+:func:`not_typed_markdown`), and the degradations and the log of F1 will read
+units from the catalog. Facts about ns-O-RAN quoted below refer to the commit
+pinned in ns3/upstream.lock.
 """
 
 from __future__ import annotations
@@ -67,6 +70,14 @@ def number(raw: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def raw_number(raw: str) -> float | None:
+    """A value of ``UeReport.raw``: like :func:`number`, and None for text too."""
+    try:
+        return number(raw)
+    except ValueError:
+        return None
+
+
 def count(raw: str) -> int | None:
     value = number(raw)
     return None if value is None else round(value)
@@ -82,6 +93,17 @@ def divided_by(divisor: float, *, zero_is_none: bool = False) -> Parser:
         return value / divisor
 
     return parse
+
+
+def source_key(kind: str, rat: Rat) -> str:
+    """Key of ``UeReport.raw`` for a file: ``"cu-up.lte"`` for ``cu-up-cell-1.txt``."""
+    return f"{kind}.{rat}"
+
+
+def file_pattern(kind: str, rat: Rat | None) -> str:
+    """How the reference pages name a file: ``du-cell-<NR>.txt``."""
+    cell = {"lte": str(LTE_CELL), "nr": "<NR>", None: "<id>"}[rat]
+    return f"{kind}-cell-{cell}.txt"
 
 
 @dataclass(frozen=True)
@@ -110,10 +132,9 @@ class FieldSpec:
 
     @property
     def source(self) -> str:
-        if self.column is None:
+        if self.column is None or self.kind is None:
             return "derived"
-        cell = {"lte": "1", "nr": "<NR>", None: "<id>"}[self.rat]
-        return f"`{self.kind}-cell-{cell}.txt`, `{self.column}`"
+        return f"`{file_pattern(self.kind, self.rat)}`, `{self.column}`"
 
 
 UE_FIELDS: tuple[FieldSpec, ...] = (
@@ -175,6 +196,112 @@ CELL_FIELDS: tuple[FieldSpec, ...] = (
         "UEs connected to the cell when the report is written.",
     ),
 )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Untyped:
+    """Columns left out of the catalog on purpose. They stay in ``UeReport.raw``.
+
+    Attributes:
+        columns: how the reference page lists them.
+        kind: report type of the file.
+        rat: cell whose file holds them; None for any cell.
+        pattern: regular expression matching the whole column name, as
+            :func:`normalize` writes it.
+        short: the reason in a few words, for docs/reference/kpm-columns.md.
+        reason: the reason, for docs/reference/observation.md.
+    """
+
+    columns: str
+    kind: str
+    rat: Rat | None
+    pattern: str
+    short: str
+    reason: str
+
+    def matches(self, kind: str, rat: Rat, column: str) -> bool:
+        return (
+            kind == self.kind
+            and self.rat in (None, rat)
+            and re.fullmatch(self.pattern, column) is not None
+        )
+
+
+ALWAYS_ZERO = Untyped(
+    "`dlPrbUsage`, `ulPrbUsage`, `TB.*`, `RRU.PrbUsedDl*`, "
+    "`QosFlow.PdcpPduVolumeDL_Filter*`, `CARR.PDSCHMCSDist.*`, `L1M.RS-SINR.*`",
+    "du", "nr",
+    r"(dl|ul)PrbUsage|TB\..+|RRU\.PrbUsedDl.*|QosFlow\.PdcpPduVolumeDL_Filter.*"
+    r"|CARR\.PDSCHMCSDist\..+|L1M\.RS-SINR\..+",
+    "always 0 in scenario A",
+    "Always 0 in scenario A, so their units and meaning cannot be checked against "
+    "data. They may count in other scenarios.",
+)  # fmt: skip
+
+NOT_TYPED: tuple[Untyped, ...] = (
+    ALWAYS_ZERO,
+    Untyped(
+        "`DRB.UEThpDl.UEID`", "du", "nr", r"DRB\.UEThpDl\.UEID",
+        "cumulative, not per period",
+        "Not a per-period value: mean RLC PDU size divided by mean RLC delay, from "
+        "statistics that are never reset, so it drifts slowly from the start of the "
+        "episode whatever the network does (mmwave-enb-net-device.cc:811-821).",
+    ),
+    Untyped(
+        "`DRB.UEThpDlPdcpBased.UEID`", "du", "nr", r"DRB\.UEThpDlPdcpBased\.UEID",
+        "depends on report order",
+        "Read from a PDCP counter that the eNB resets at the same instant, so its "
+        "value depends on which device reports first.",
+    ),
+    Untyped(
+        "every column", "cu-up", "nr", r".*",
+        "empty in EN-DC",
+        "Empty, and its rows have more values than its header has columns. In EN-DC "
+        "the PDCP of the split bearer is at the eNB, whose file has these columns.",
+    ),
+    Untyped(
+        "`DRB.PdcpSduDelayDl(cellAverageLatency)`, `m_pDCPBytesDL(cellDlTxVolume)`",
+        "cu-up", "lte",
+        r"DRB\.PdcpSduDelayDl\(cellAverageLatency\)|m_pDCPBytesDL\(cellDlTxVolume\)",
+        "cell-wide aggregate of per-UE columns",
+        "Cell-wide aggregates of per-UE columns: the mean of pdcpLatency and the sum of "
+        "txBytes over the UEs (lte-enb-net-device.cc:1161, 1254).",
+    ),
+    Untyped(
+        "`L3 neigh *`", "cu-cp", "nr", r"L3 neigh .*",
+        "neighbour cell; scenario A has one gNB",
+        "Measurements of neighbour NR cells. Scenario A has one gNB, so they are always "
+        "empty or 0.",
+    ),
+    Untyped(
+        "`L3 serving SINR 3gpp`, `sameCellSinr 3gpp encoded`", "cu-cp", None, r".*3gpp.*",
+        "3GPP code of an SINR",
+        "SINR encoded as a 3GPP report value, which saturates above 40 dB; the SINR in "
+        "dB is next to it.",
+    ),
+)  # fmt: skip
+
+
+def column_use(kind: str, rat: Rat, column: str) -> str:
+    """What DeltaSim reads from a KPM column, for docs/reference/kpm-columns.md.
+
+    The typed field that reads it, ``not typed: <why>`` for a column left out on
+    purpose, or ``raw only`` for one no field needs yet.
+    """
+    if column == TIMESTAMP:
+        return "`ue.t_ms`"
+    if column == IMSI:
+        return "`ue.imsi`"
+    for spec in UE_FIELDS:
+        if (spec.kind, spec.rat, spec.column) == (kind, rat, column):
+            return f"`ue.{spec.name}`"
+    for spec in CELL_FIELDS:
+        if spec.kind == kind and spec.rat in (None, rat) and spec.column == column:
+            return f"`obs.cells[id].{spec.name}`"
+    for untyped in NOT_TYPED:
+        if untyped.matches(kind, rat, column):
+            return f"not typed: {untyped.short}"
+    return "raw only"
 
 
 @dataclass
@@ -249,12 +376,17 @@ class ObservationBuilder:
             if found is not None:
                 group, attribute = spec.name.split(".")
                 groups[group][attribute] = _value(spec, *found)
+        raw = {
+            source_key(kind, rat): {column: raw_number(text) for column, text in row.items()}
+            for (kind, rat), (_, _, row) in sorted(latest.rows.items())
+        }
         return UeReport(
             imsi=imsi,
             t_ms=latest.t_ms,
             nr=NrMetrics(**groups["nr"]),
             lte=LteMetrics(**groups["lte"]),
             pdcp=PdcpMetrics(**groups["pdcp"]),
+            raw=raw,
         )
 
     def _update_cell(
@@ -315,3 +447,10 @@ def catalog_markdown() -> str:
         lines += [f"| `{s.name}` | {s.unit or '-'} | {s.source} | {s.description} |" for s in specs]
         lines.append("")
     return "\n".join(lines)
+
+
+def not_typed_markdown() -> str:
+    """The table of columns left out of the catalog, for docs/reference/observation.md."""
+    lines = ["| Columns | File | Why |", "| --- | --- | --- |"]
+    lines += [f"| {u.columns} | `{file_pattern(u.kind, u.rat)}` | {u.reason} |" for u in NOT_TYPED]
+    return "\n".join(lines) + "\n"

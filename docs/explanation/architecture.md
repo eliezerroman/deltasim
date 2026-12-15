@@ -109,6 +109,14 @@ same reading serves every backend, and the degradations and the log of F1
 start from it. The [observation reference](../reference/observation.md) lists
 the fields, and the counters left out with the reason.
 
+Typing a column means checking its unit and meaning in the ns-O-RAN source,
+so only the columns an agent of the dissertation needs are typed. The others
+are not hidden: every column of a UE's report is also in `ue.raw`, as a
+number in ns-O-RAN's own units, and `deltasim kpm-columns` lists the columns
+of any run with the values they take ([KPM columns](../reference/kpm-columns.md)).
+Typed fields are the trusted part; a raw value that becomes important is
+promoted to a field.
+
 ## How the outcome is measured
 
 What the agents see and what the experiment is judged by come from different

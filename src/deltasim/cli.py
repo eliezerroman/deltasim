@@ -5,7 +5,8 @@ deltasim validate configs/experiments/f0-noop.yaml
 deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
 deltasim plugins
 deltasim config-schema > experiment.schema.json
-deltasim digest runs/f0-noop/<run>/seed-0001/ns3
+deltasim digest runs/f0-noop/<run>/seed-0001
+deltasim kpm-columns runs/f0-noop/<run>/seed-0001
 deltasim doctor --ns3-path ~/ns-3-mmwave-oran
 """
 
@@ -51,8 +52,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("plugins", help="list registered agents and degradations")
     sub.add_parser("config-schema", help="print the JSON Schema of experiment files")
     p = sub.add_parser("digest", help="print the SHA-256 of every KPM file in a directory")
-    p.add_argument("directory", type=Path)
+    p.add_argument("directory", type=Path, help="a seed directory, or the one with the files")
     p.add_argument("--normalize-time", action="store_true")
+    p = sub.add_parser(
+        "kpm-columns",
+        help="list every KPM column of a run: its values and what DeltaSim reads from it",
+    )
+    p.add_argument("directory", type=Path, help="a seed directory, or the one with the files")
     p = sub.add_parser(
         "doctor", help="check this machine and the ns-3 tree, and say how to fix them"
     )
@@ -95,10 +101,19 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(Experiment.model_json_schema(), indent=2))
         return 0
 
-    if args.command == "digest":
-        from deltasim.kpm import kpm_digest
+    if args.command in ("digest", "kpm-columns"):
+        from deltasim.kpm import find_kpm_dir, kpm_digest
+        from deltasim.kpm_columns import columns_markdown, describe
 
-        for name, digest in kpm_digest(args.directory, normalize_time=args.normalize_time).items():
+        try:
+            directory = find_kpm_dir(args.directory)
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        if args.command == "kpm-columns":
+            print(columns_markdown(describe(directory)), end="")
+            return 0
+        for name, digest in kpm_digest(directory, normalize_time=args.normalize_time).items():
             print(f"{digest}  {name}")
         return 0
     if args.command == "doctor":

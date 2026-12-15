@@ -158,8 +158,10 @@ docker compose -f docker/compose.yaml run --rm \
   plain units: NR SINR (`ue.nr.sinr_db`), the split actually used
   (`ue.pdcp.lte_share`), PDCP delay (`ue.pdcp.delay_ms`) and more; `None` means
   not reported. The [observation reference](../reference/observation.md)
-  lists every field, its unit and where it comes from. The raw KPM rows stay
-  in `obs.kpm`.
+  lists every field, its unit and where it comes from. Every other KPM column
+  is in `ue.raw`, as a number but in ns-O-RAN's own units
+  ([KPM columns](../reference/kpm-columns.md)), and the raw rows stay in
+  `obs.kpm`.
 - Return a list of actions; today that is `SetLteSplit(imsi, lte_fraction,
   delay_ms=0)` from `deltasim.types`. A bad value raises an error naming the
   agent and the simulated time.

@@ -28,6 +28,22 @@ def kpm_files(directory: Path) -> list[Path]:
     return sorted(files)
 
 
+def find_kpm_dir(path: Path) -> Path:
+    """The directory with the KPM files: ``path`` itself, or the only one below it.
+
+    So a seed directory works too: its KPM files are in ``ns3/<id>/``.
+    """
+    if kpm_files(path):
+        return path
+    found = sorted({f.parent for pattern in KPM_PATTERNS for f in path.rglob(pattern)})
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise FileNotFoundError(f"no KPM files (du-cell-*.txt, ...) in or below {path}")
+    shown = ", ".join(str(d) for d in found[:5]) + (", ..." if len(found) > 5 else "")
+    raise ValueError(f"KPM files in {len(found)} directories below {path}; name one: {shown}")
+
+
 class KpmReader:
     """Returns only the rows appended since the previous call.
 

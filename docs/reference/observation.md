@@ -7,7 +7,7 @@ tables below are generated from it.
 | Attribute | What it holds |
 | --- | --- |
 | `obs.t_ms` | Simulated time of the step, k × T. |
-| `obs.ues` | The newest report of every UE seen so far, by IMSI (`UeReport`). |
+| `obs.ues` | The newest report of every UE seen so far, by IMSI (`UeReport`): typed fields, and every column in `ue.raw`. |
 | `obs.cells` | The newest report of every cell, by cell id (`CellReport`); 1 is the LTE eNB. |
 | `obs.kpm` | The raw KPM rows that arrived since the previous step, by file name, all values as text. |
 | `obs.age_ms` | Age of the information (d_obs); 0 until the degradations of F1. |
@@ -69,30 +69,76 @@ def decide(self, obs):
 | `active_ues` | UEs | `cu-cp-cell-<id>.txt`, `numActiveUes` | UEs connected to the cell when the report is written. |
 <!-- catalog:end -->
 
-## Left out, and why
+## Every column: `ue.raw`
+
+The typed fields are the columns DeltaSim has checked. Every column of the
+rows a report was built from is also in `ue.raw`, as a number, by source:
+
+| Key | File |
+| --- | --- |
+| `"cu-cp.lte"` | `cu-cp-cell-1.txt` |
+| `"cu-cp.nr"` | `cu-cp-cell-<NR>.txt` |
+| `"cu-up.lte"` | `cu-up-cell-1.txt` |
+| `"cu-up.nr"` | `cu-up-cell-<NR>.txt` |
+| `"du.nr"` | `du-cell-<NR>.txt` |
+
+```python
+ue = obs.ues[3]
+lte_kbit = ue.raw["cu-up.lte"]["txPdcpPduBytesLteRlc"]  # kbit, not bytes
+```
+
+- **No promise.** Values are in ns-O-RAN's own units, which the column name
+  does not always tell: `txPdcpPduBytesLteRlc` is in kbit, not bytes
+  (`lte-enb-net-device.cc:1183`). Check the unit, and whether the counter is
+  reset each period, in the ns-O-RAN source before relying on a raw value.
+- **Names** are spelled as in the file, without a space before `(`.
+- **`None`** means the file wrote an empty value, `nan`, `inf`, `-inf` or
+  text; a raw value never stops an episode. A missing key means that file
+  had no row for this UE at `ue.t_ms`.
+- The [KPM columns](kpm-columns.md) page lists all 125 columns of scenario A,
+  the values each takes, and whether a field reads it. For a new scenario,
+  `deltasim kpm-columns <seed directory>` prints the same list for its run.
+
+A raw value that an agent of the dissertation needs should become a field
+(below), so that its unit and meaning are checked once and documented.
+
+## Not typed, and why
 
 DeltaSim reads the KPM files as ns-O-RAN writes them and changes nothing in
 ns-O-RAN. These columns were checked in its source (commit pinned in
-`ns3/upstream.lock`) and in scenario A runs, and left out of `obs.ues`;
-they stay in `obs.kpm`:
+`ns3/upstream.lock`) and in scenario A runs, and left out of the typed fields
+on purpose; they stay in `ue.raw`. Generated from `NOT_TYPED` in
+`src/deltasim/observation.py`.
 
-| Columns | Why |
-| --- | --- |
-| NR MAC counters of the DU: `TB.*`, `RRU.PrbUsedDl*`, `dlPrbUsage`, `CARR.PDSCHMCSDist.*`, `L1M.RS-SINR.*` | Always 0 in scenario A. |
-| `DRB.UEThpDl.UEID` (DU) | Not a per-period value: mean RLC PDU size divided by mean RLC delay, from statistics that are never reset, so it drifts slowly from the start of the episode whatever the network does (`mmwave-enb-net-device.cc:811-821`). |
-| `DRB.UEThpDlPdcpBased.UEID` (DU) | Read from a PDCP counter that the eNB resets at the same instant, so its value depends on which device reports first. |
-| `cu-up-cell-<NR>.txt` | Empty. In EN-DC the PDCP of the split bearer is at the eNB, whose file (`cu-up-cell-1.txt`) has these fields. |
-| `cellAverageLatency`, `cellDlTxVolume`, the 3GPP-encoded SINRs | Cell-wide copies of per-UE values, and SINR codes that saturate at 40 dB. |
+<!-- not-typed:start -->
+| Columns | File | Why |
+| --- | --- | --- |
+| `dlPrbUsage`, `ulPrbUsage`, `TB.*`, `RRU.PrbUsedDl*`, `QosFlow.PdcpPduVolumeDL_Filter*`, `CARR.PDSCHMCSDist.*`, `L1M.RS-SINR.*` | `du-cell-<NR>.txt` | Always 0 in scenario A, so their units and meaning cannot be checked against data. They may count in other scenarios. |
+| `DRB.UEThpDl.UEID` | `du-cell-<NR>.txt` | Not a per-period value: mean RLC PDU size divided by mean RLC delay, from statistics that are never reset, so it drifts slowly from the start of the episode whatever the network does (mmwave-enb-net-device.cc:811-821). |
+| `DRB.UEThpDlPdcpBased.UEID` | `du-cell-<NR>.txt` | Read from a PDCP counter that the eNB resets at the same instant, so its value depends on which device reports first. |
+| every column | `cu-up-cell-<NR>.txt` | Empty, and its rows have more values than its header has columns. In EN-DC the PDCP of the split bearer is at the eNB, whose file has these columns. |
+| `DRB.PdcpSduDelayDl(cellAverageLatency)`, `m_pDCPBytesDL(cellDlTxVolume)` | `cu-up-cell-1.txt` | Cell-wide aggregates of per-UE columns: the mean of pdcpLatency and the sum of txBytes over the UEs (lte-enb-net-device.cc:1161, 1254). |
+| `L3 neigh *` | `cu-cp-cell-<NR>.txt` | Measurements of neighbour NR cells. Scenario A has one gNB, so they are always empty or 0. |
+| `L3 serving SINR 3gpp`, `sameCellSinr 3gpp encoded` | `cu-cp-cell-<id>.txt` | SINR encoded as a 3GPP report value, which saturates above 40 dB; the SINR in dB is next to it. |
+<!-- not-typed:end -->
+
+The other columns that are not typed are "raw only": no agent needed them
+yet.
 
 ## Adding a field
 
-1. Add the attribute, default `None`, to its type in `src/deltasim/types.py`
+1. Find the column on the [KPM columns](kpm-columns.md) page, or with
+   `deltasim kpm-columns`, and check that it carries data in your runs.
+2. Add the attribute, default `None`, to its type in `src/deltasim/types.py`
    (`NrMetrics`, `LteMetrics`, `PdcpMetrics` or `CellReport`).
-2. Add one `FieldSpec` to the catalog in `src/deltasim/observation.py`:
+3. Add one `FieldSpec` to the catalog in `src/deltasim/observation.py`:
    name, unit, report type, cell, column, conversion and meaning. Check the
    unit and when the counter is reset in the ns-O-RAN source, and cite the line.
-3. Add a test with a real row, and replace the tables above with the output of
-   `uv run python -c "from deltasim.observation import catalog_markdown; print(catalog_markdown())"`.
+   If the column was in `NOT_TYPED`, remove it from there.
+4. Add a test with a real row, and update the generated tables: the output of
+   `uv run python -c "from deltasim.observation import catalog_markdown; print(catalog_markdown())"`
+   (and `not_typed_markdown`) between the markers above, and the "In DeltaSim"
+   column of [KPM columns](kpm-columns.md).
 
-`tests/unit/test_observation.py` fails if the catalog and the types disagree,
-or if this page is out of date.
+`tests/unit/test_observation.py` and `tests/unit/test_kpm_columns.py` fail if
+the catalog and the types disagree, or if these pages are out of date.

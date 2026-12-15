@@ -97,7 +97,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   Interface for new action degradations: `ActionDegradation`, which gets
   each action and where it comes from (`ActionOrigin`); `check_number` is
   exported for parameter checks. The how-to adds an example (jitter).
-- The image workflow also runs a degraded replay inside the image.
+- The image workflow also runs a degraded replay inside the image, and a
+  1 s ns-3 run that checks every action is applied 200 ms after its
+  decision with d_obs 150 ms, Δ 20 ms and d_action 30 ms.
 - An integration test (marker `ns3`) runs degradations in a closed loop:
   at level zero the network is the same as without them; with every report
   lost the agent never acts; with d_obs 150 ms, Δ 20 ms and d_action 30 ms

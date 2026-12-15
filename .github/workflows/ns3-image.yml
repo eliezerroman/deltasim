@@ -158,6 +158,17 @@ jobs:
           print(seen)
           assert seen == {"obs-loss": {"reports": 594, "reports_lost": 177}}, seen
           EOF
+      - name: The time model in ns-3 (every action applied 200 ms after its decision)
+        run: |
+          docker run --rm --shm-size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/configs:/work/configs" -v "$PWD/runs:/work/runs" \
+            -v "$PWD/ns3/upstream.lock:/work/ns3/upstream.lock:ro" -w /work \
+            deltasim:test deltasim run configs/experiments/f1-fixed-split.yaml \
+              --set 'seeds=[1]' --set scenario.params.sim_time_s=1 \
+              --set 'degradations=[{ref: obs-delay, params: {delay_ms: 150}}, {ref: action-delay, params: {delay_ms: 30}}]' \
+              --set agents.0.decision_ms=20 --output-root runs/timed
+          cut -d, -f1,7-11,13-16 runs/timed/f1-fixed-split/*/seed-0001/actions.csv
+          test "$(grep -c ',105.000000,305.000000,305.000000,applied' runs/timed/f1-fixed-split/*/seed-0001/actions.csv)" = 6
       - name: Tags to publish
         id: tags
         run: |

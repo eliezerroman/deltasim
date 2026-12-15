@@ -9,6 +9,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [0.2.0] - 2026-12-15
 
+DOI: [10.5281/zenodo.25255652](https://doi.org/10.5281/zenodo.25255652).
+
 Phase F1 (control loop): agents act on the network. Each UE's downlink is
 split between LTE and NR by typed actions that ns-3 applies at their
 simulated instant, after the observation delay, the agent's decision time Δ

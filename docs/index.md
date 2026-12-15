@@ -5,8 +5,8 @@ Organised by what you need ([Diátaxis](https://diataxis.fr/)).
 | Section | For | Pages |
 | --- | --- | --- |
 | Tutorials | learning by doing, start to finish | [01 · First experiment](tutorials/01-first-experiment.md) · [02 · An agent without ns-3](tutorials/02-agent-without-ns3.md) |
-| How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [Add an agent](how-to/add-an-agent.md) · [planned guides](how-to/README.md) |
-| Reference | looking something up | [Configuration](reference/configuration.md) · [Observation](reference/observation.md) · [KPM columns](reference/kpm-columns.md) · [Output files](reference/outputs.md) |
+| How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [Add an agent](how-to/add-an-agent.md) · [Add a degradation](how-to/add-a-degradation.md) · [planned guides](how-to/README.md) |
+| Reference | looking something up | [Configuration](reference/configuration.md) · [Observation](reference/observation.md) · [Degradations](reference/degradations.md) · [KPM columns](reference/kpm-columns.md) · [Output files](reference/outputs.md) |
 | Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
 
 Reading order for a newcomer (under an hour): README → Architecture →

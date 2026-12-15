@@ -117,6 +117,32 @@ of any run with the values they take ([KPM columns](../reference/kpm-columns.md)
 Typed fields are the trusted part; a raw value that becomes important is
 promoted to a field.
 
+## Degradations
+
+Agents do not always see the network as it is. A degradation changes the
+observation on its way to the agents: noise, quantization, lost reports, and
+in the time model, delay. The environment keeps the true observation, which
+`steps.csv`, the outcome and the log are built from, and hands agents the
+degraded copy:
+
+```mermaid
+flowchart LR
+    T["true observation<br/>(typed reports)"] --> M["measure<br/>obs-noise"] --> E["encode<br/>obs-quantization"] --> X["transport<br/>obs-loss"] --> A["agents"]
+```
+
+Three choices keep results comparable and hard to get wrong. The chain runs
+by stage, as a measurement chain would, whatever the order in the experiment
+file, so a lost report keeps the error it was measured with. Under
+degradation agents get the typed fields only, so the true value of a
+degraded field cannot be read from the raw rows. And every random draw is
+keyed by what it is for (the episode seed, the degradation's name, the UE and
+the report time) instead of taken from a stream: the same report always gets
+the same draw, two levels of a degradation share their draws, and a change in
+the agents' actions, which changes the network, does not shift the draws of
+other reports. A degradation is a class with a stage and one method
+([add a degradation](../how-to/add-a-degradation.md)); the built-in ones are
+in the [reference](../reference/degradations.md).
+
 ## How the outcome is measured
 
 What the agents see and what the experiment is judged by come from different

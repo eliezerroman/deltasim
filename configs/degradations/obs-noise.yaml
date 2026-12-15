@@ -1,0 +1,10 @@
+schema_version: 1
+name: obs-noise
+kind: obs-noise
+description: >-
+  Gaussian measurement noise on one numeric UE field: every report gets
+  sigma x N(0, 1) added, in the field's unit.
+params:
+  field: nr.sinr_db   # any measured UE field (docs/reference/observation.md)
+  sigma: 1.0          # standard deviation, in the field's unit; 0 changes nothing
+labels: {}            # free-form tags for the analysis, e.g. {cause: sensor-error}

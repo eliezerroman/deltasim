@@ -99,6 +99,23 @@ class AlwaysLte(Agent):
         return []  # list of deltasim.types.Action
 ```
 
+A degradation that changes what agents receive, here a constant bias on one
+measured field:
+
+```python
+from deltasim.degradations import FieldDegradation, Stage
+
+
+class Bias(FieldDegradation):  # params: field, offset
+    stage = Stage.MEASURE
+
+    def degrade_value(self, value, report):
+        return value + self.params["offset"]
+```
+
+Step by step: [add an agent](docs/how-to/add-an-agent.md),
+[add a degradation](docs/how-to/add-a-degradation.md).
+
 ## Reproducibility
 
 Every run writes `manifest.json` with the DeltaSim commit, the resolved

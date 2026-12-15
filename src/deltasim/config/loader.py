@@ -6,6 +6,7 @@ An experiment names its parts; each part lives in its own file::
     configs/experiments/f0-noop.yaml   -> scenario: {ref: scenario-a}
     configs/scenarios/scenario-a.yaml  -> program, parameters and their limits
     configs/agents/noop.yaml           -> plugin kind and parameters
+    configs/degradations/*.yaml        -> the same, for each degradation
 
 Command-line overrides (``--set scenario.params.sim_time_s=5``) are applied
 to the experiment file before validation, so they are checked the same way.
@@ -29,10 +30,13 @@ from pydantic import BaseModel, ValidationError
 
 from deltasim.config.schema import (
     AgentSpec,
+    DegradationRef,
+    DegradationSpec,
     Experiment,
     ParamSpec,
     ParamValue,
     ResolvedAgent,
+    ResolvedDegradation,
     ResolvedExperiment,
     ResolvedReplay,
     ScenarioSpec,
@@ -87,6 +91,8 @@ def load_experiment(
         )
 
     agents = [_resolve_agent(configs_dir, ref.ref, ref.params) for ref in exp.agents]
+    degradations = [_resolve_degradation(configs_dir, ref) for ref in exp.degradations]
+    _check_unique_names(degradations, path)
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -99,6 +105,7 @@ def load_experiment(
         control_period_ms=exp.episode.control_period_ms,
         sim_time_ms=sim_time_ms,
         agents=agents,
+        degradations=degradations,
         seeds=exp.seeds,
         output_root=exp.output.root,
     )
@@ -286,3 +293,44 @@ def _resolve_agent(configs_dir: Path, ref: str, overrides: Mapping[str, Any]) ->
     if problems:
         raise ConfigError(agent_path, [f"params.{p}" for p in problems])
     return ResolvedAgent(name=spec.name, kind=spec.kind, params=params)
+
+
+def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegradation:
+    from deltasim.degradations import ObservationDegradation, Stage, registry  # built-ins
+
+    spec_path = configs_dir / "degradations" / f"{ref.ref}.yaml"
+    spec = _validate(DegradationSpec, _read_yaml(spec_path), spec_path)
+    try:
+        cls = registry.get(spec.kind)
+    except PluginError as exc:
+        raise ConfigError(spec_path, [f"kind: {exc}"]) from None
+    if not issubclass(cls, ObservationDegradation):
+        raise ConfigError(
+            spec_path,
+            [f"kind: {spec.kind} is not an ObservationDegradation (deltasim.degradations)"],
+        )
+    if not isinstance(getattr(cls, "stage", None), Stage):
+        stages = ", ".join(f"Stage.{s.name}" for s in Stage)
+        raise ConfigError(spec_path, [f"kind: {spec.kind} must set stage, one of {stages}"])
+    params = {**spec.params, **ref.params}
+    problems = cls.check_params(params)
+    if problems:
+        raise ConfigError(spec_path, [f"params.{p}" for p in problems])
+    return ResolvedDegradation(
+        name=ref.name or spec.name,
+        kind=spec.kind,
+        params=params,
+        labels={**spec.labels, **ref.labels},
+    )
+
+
+def _check_unique_names(degradations: list[ResolvedDegradation], path: Path) -> None:
+    seen: set[str] = set()
+    for i, d in enumerate(degradations):
+        if d.name in seen:
+            raise ConfigError(
+                path,
+                [f"degradations.{i}: the name '{d.name}' is used twice; give this one its own "
+                 f"name, e.g. name: {d.name}-2"],
+            )  # fmt: skip
+        seen.add(d.name)

@@ -81,6 +81,12 @@ def main(argv: list[str] | None = None) -> int:
             # ns-3 stops at simTime, so the last period is never delivered.
             steps = resolved.sim_time_ms // resolved.control_period_ms - 1
             print(f"{args.config}: ok ({len(resolved.seeds)} seed(s), {steps} control steps each)")
+            if resolved.degradations:
+                from deltasim.degradations import chain_order
+
+                print("degradations, in the order they act:")
+                for name, stage in chain_order(resolved.degradations):
+                    print(f"  {name} ({stage})")
             return 0
         from deltasim.runner import missing_ns3, run_experiment
 

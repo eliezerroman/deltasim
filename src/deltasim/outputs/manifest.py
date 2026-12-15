@@ -32,12 +32,14 @@ def sha256_file(path: Path) -> str:
 def canonical_config(resolved: ResolvedExperiment) -> str:
     """YAML text of the resolved config, stable across runs (sorted keys).
 
-    ``replay`` is left out when empty, so that ns-3 experiments keep the hash
-    they had before the replay backend existed.
+    ``replay`` and ``degradations`` are left out when empty, so that
+    experiments keep the hash they had before these existed.
     """
     data = resolved.model_dump(mode="json")
     if data.get("replay") is None:
         data.pop("replay", None)
+    if not data.get("degradations"):
+        data.pop("degradations", None)
     return yaml.safe_dump(data, sort_keys=True)
 
 
@@ -120,6 +122,7 @@ def build_manifest(
         "backend": resolved.backend,
         "closed_loop": resolved.backend != "replay",
         "replay": resolved.replay.model_dump(mode="json") if resolved.replay else None,
+        "degradations": [d.model_dump(mode="json") for d in resolved.degradations],
         "config_sha256": config_sha256(resolved),
         "lock_sha256": sha256_file(lock) if lock and lock.is_file() else None,
         "seeds": resolved.seeds,

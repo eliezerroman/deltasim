@@ -1,0 +1,9 @@
+schema_version: 1
+name: obs-loss
+kind: obs-loss
+description: >-
+  Each UE report is lost on the way to the agent with a fixed probability;
+  the agent keeps the last report that arrived.
+params:
+  probability: 0.1    # from 0 (none lost) to 1 (all lost)
+labels: {}

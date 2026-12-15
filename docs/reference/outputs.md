@@ -102,9 +102,12 @@ the episode fails.
 (image, digest), `python`, `platform`, `config_sha256`, `lock_sha256`, `seeds`,
 `started_utc`, `finished_utc`, `status`, `episodes`, `files` (SHA-256 of every
 output file except the raw `ns3/` folders), `backend`, `closed_loop` (false for
-a replay) and `replay` (the recording's `run` and `config_sha256`; null for
-ns-3). `episode.json` also has `backend` and `closed_loop`; a replay adds
-`replay_of` and `actions_not_applied`, and its `ns3_workdir` is the
+a replay), `replay` (the recording's `run` and `config_sha256`; null for
+ns-3) and `degradations` (each one's `name`, `kind`, `params` and `labels`;
+empty without degradations). `episode.json` also has `backend`,
+`closed_loop` and `degradations` (each degradation's counters, by name; see
+the [degradations reference](degradations.md#what-a-run-records)); a replay
+adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is the
 recording's.
 
 ## Raw ns-O-RAN KPM files

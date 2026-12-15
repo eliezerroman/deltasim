@@ -54,6 +54,11 @@ Without Docker, on Ubuntu 22.04 and with or without an ns-O-RAN tree you
 already have, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).
 `uv run deltasim doctor` checks the setup and prints the fix for anything missing.
 
+To write an agent before installing anything heavy, you need only Python and
+[uv](https://docs.astral.sh/uv/): `uv sync` and a recorded run included in the
+repository are enough
+([tutorial 02](docs/tutorials/02-agent-without-ns3.md)).
+
 ## How it works
 
 ```mermaid

@@ -180,3 +180,15 @@ def test_a_replay_cannot_be_replayed(tmp_path: Path) -> None:
     run_dir = run_experiment(load_experiment(REPLAY_A), output_root=tmp_path)
     (problem,) = problems(f"replay.run={run_dir}")
     assert f"is itself a replay; replay the run it came from ({RECORDING})" in problem
+
+
+def test_without_ns3_the_run_command_points_to_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from deltasim.cli import main
+
+    monkeypatch.delenv("DELTASIM_NS3_PATH", raising=False)
+    noop = CONFIGS / "experiments" / "f0-noop.yaml"
+    assert main(["run", str(noop), "--output-root", str(tmp_path / "runs")]) == 2
+    assert "--set backend=replay --set replay.run=" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()  # nothing written

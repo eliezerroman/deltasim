@@ -90,3 +90,5 @@ full values.
 - Change `scenario.params.ues` or `sim_time_s` and rerun.
 - Read the [architecture](../explanation/architecture.md) to see what happened
   at each step.
+- Write an agent of your own on a recorded run, then measure it in ns-3:
+  [tutorial 02](02-agent-without-ns3.md).

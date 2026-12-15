@@ -51,16 +51,31 @@ def ns3_tree_path(ns3_path: Path | None) -> Path | None:
     return Path(env) if env else None
 
 
+def missing_ns3(resolved: ResolvedExperiment, ns3_path: Path | None) -> str | None:
+    """Why the ns3 backend cannot run here, or None (also for other backends)."""
+    if resolved.backend != "ns3":
+        return None
+    path = ns3_tree_path(ns3_path)
+    if path is not None and (path / "ns3").is_file():
+        return None
+    where = f"no built ns-3 tree at {path}" if path else "no ns-3 tree given"
+    return (
+        f"{where}. Set DELTASIM_NS3_PATH or pass --ns3-path (inside the container it is "
+        "/opt/ns-3). Without ns-3, replay a recorded run instead: add --set backend=replay "
+        "--set replay.run=data/recordings/scenario-a-noop "
+        "(docs/tutorials/02-agent-without-ns3.md)."
+    )
+
+
 def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend:
     if resolved.backend == "ns3":
         from deltasim.backends.ns3 import Ns3Backend
 
+        problem = missing_ns3(resolved, ns3_path)
+        if problem:
+            raise FileNotFoundError(problem)
         path = ns3_tree_path(ns3_path)
-        if path is None or not (path / "ns3").is_file():
-            raise FileNotFoundError(
-                f"no ns-3 tree at '{path}'. Set DELTASIM_NS3_PATH or pass --ns3-path; "
-                "inside the container it is /opt/ns-3."
-            )
+        assert path is not None
         return Ns3Backend(path, resolved.program, resolved.ns3_args, resolved.control_period_ms)
     from deltasim.backends.replay import ReplayBackend
 

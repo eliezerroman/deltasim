@@ -108,12 +108,17 @@ output:
 EOF
 ```
 
-`my_agents` is not part of DeltaSim, so tell Python where to find it with
-`PYTHONPATH` (the folder that contains `my_agents/`):
+Run it from the folder that contains `my_agents/`: DeltaSim looks for
+`module.path` in the installed packages, then in the working directory.
 
 ```bash
-PYTHONPATH=. uv run deltasim run configs/experiments/late-switch.yaml
+uv run deltasim run configs/experiments/late-switch.yaml
 ```
+
+To try an agent in a second instead of a run of ns-3, replay a recorded run:
+add `--set backend=replay --set replay.run=data/recordings/scenario-a-noop`.
+The agent sees the observations of that run, but its actions are not applied
+([tutorial 02](../tutorials/02-agent-without-ns3.md)).
 
 ## 3. Check what it did
 
@@ -138,14 +143,14 @@ KPMs the agent sees.
 
 ## Running your agent in Docker
 
-The container sees `configs/` and `runs/` from your folder, but not
-`my_agents/`: mount it and set `PYTHONPATH`. The built-in `fixed-split` needs
-neither: prefix the commands of section 1 with
+The container sees `configs/`, `runs/` and `data/` from your folder, but not
+`my_agents/`: mount it. The built-in `fixed-split` does not need that: prefix
+the commands of section 1 with
 `docker compose -f docker/compose.yaml run --rm deltasim`.
 
 ```bash
 docker compose -f docker/compose.yaml run --rm \
-    -v "$PWD/my_agents:/work/my_agents:ro" -e PYTHONPATH=/work \
+    -v "$PWD/my_agents:/work/my_agents:ro" \
     deltasim deltasim run configs/experiments/late-switch.yaml
 ```
 

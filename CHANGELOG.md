@@ -47,8 +47,37 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - `deltasim kpm-columns <seed directory>`: every KPM column of a run, the
   values it took and what DeltaSim reads from it.
   `docs/reference/kpm-columns.md` is its output for scenario A (125 columns).
+- Replay backend (`backend: replay`, `replay.run: <run directory>`): an
+  earlier run's KPM files delivered again, step by step, by the same reader,
+  without ns-3 or nsoran (about 0.1 s for a 10 s episode). It is open loop:
+  actions are logged, not applied. The loader checks that the recording
+  describes the experiment's network (scenario, program, control period,
+  ns-3 arguments, seed and length) and says what differs. Any ns-3
+  experiment becomes a replay with `--set backend=replay --set
+  replay.run=...`.
+- Reference recording `data/recordings/scenario-a-noop` (scenario A, seed 1,
+  10 s, no actions, 288 KB, CC-BY-4.0) and experiment `replay-a`, so the
+  tutorial and CI work offline. A test checks that the recording is intact.
+- Tutorial 02 "An agent without ns-3": install with `uv sync`, write an
+  agent, develop it on the recording, then measure it in ns-3. Tested end to
+  end, including the ns-3 step.
+- An integration test (marker `ns3`) records a run with actions and replays
+  it: the agents see the same observations at every step and return the
+  same actions.
+- The image workflow runs a replay inside the image with an agent from a
+  mounted `my_agents/` before publishing it.
 
 ### Changed
+- Runs say which backend made them: `manifest.json` gains `backend`,
+  `closed_loop` and `replay` (the recording and the SHA-256 of its config);
+  a replay's `episode.json` gains `replay_of` and `actions_not_applied`.
+  For a replay, the actions' status is `open_loop`, the `dl_*` columns are
+  empty and there is no `outcome.csv`. The config hash of an ns-3 experiment
+  is unchanged.
+- An agent named `module.path:ClassName` is also looked up in the working
+  directory, so `my_agents/` works without `PYTHONPATH`, natively and in
+  Docker.
+- `docker/compose.yaml` mounts `data/` (read-only), for the recordings.
 - `fixed-split` finds the UEs in `obs.ues`. The helper
   `deltasim.kpm.imsis_in`, added earlier in this cycle, is removed.
 - **Breaking:** `Action(kind, target, value)` is replaced by `SetLteSplit`;
@@ -64,6 +93,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   options, so that a newly linked module is found.
 
 ### Fixed
+- `deltasim run` of an ns-3 experiment without an ns-3 tree printed a
+  traceback after creating an empty run directory. It now writes nothing,
+  says how to point to ns-3, and how to replay a recording instead.
 - `deltasim digest` accepts a seed directory; given `seed-0001/ns3`, as its
   help suggested, it printed nothing, because the files are one level below.
 - Inside the container image, `deltasim doctor` skipped the module check

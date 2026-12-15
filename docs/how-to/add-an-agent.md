@@ -127,13 +127,15 @@ cat runs/late-switch/*/seed-0001/actions.csv
 ```
 
 ```text
-action_id,k,agent,type,imsi,lte_fraction,delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status
-1,10,late-switch,SetLteSplit,3,1.0,250,1000,1005.000000,1255.000000,1255.000000,applied
+action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status
+1,10,late-switch,SetLteSplit,3,1.0,250,250,0,0,0,1000,1005.000000,1255.000000,1255.000000,applied
 ```
 
 The agent saw the KPMs up to 1000 ms, decided at step 10
 (`t_dec` = 10 × 100 + 5 ms), and ns-3 applied the action 250 ms later, at
-1255 ms. The [output reference](../reference/outputs.md) explains every
+1255 ms. All 250 ms are the agent's own delay; late observations, a
+decision time and late actions would add to it
+([time model](../explanation/time-model.md)). The [output reference](../reference/outputs.md) explains every
 column.
 
 How the network did is in `summary.csv` (columns `dl_throughput_mbps`,

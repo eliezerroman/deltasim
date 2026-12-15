@@ -14,9 +14,9 @@ The catalog (:data:`UE_FIELDS`, :data:`CELL_FIELDS`) is the only place where a
 field is tied to its file and column, and :data:`NOT_TYPED` says which columns
 were left out of it on purpose, and why. Both write tables of
 docs/reference/observation.md (:func:`catalog_markdown`,
-:func:`not_typed_markdown`), and the degradations and the log of F1 will read
-units from the catalog. Facts about ns-O-RAN quoted below refer to the commit
-pinned in ns3/upstream.lock.
+:func:`not_typed_markdown`), and the degradations and the observation log
+(observations.csv) read units and bounds from the catalog. Facts about
+ns-O-RAN quoted below refer to the commit pinned in ns3/upstream.lock.
 """
 
 from __future__ import annotations

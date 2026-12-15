@@ -18,16 +18,20 @@ the work allows. When time runs short, scope is cut in the order of the
 
 ## Status (v0.2.0)
 
-- **F0 and F1 are done.** Gate G0 passed in F0. Gate G1 passed: part 1 (an
-  action with 500 ms of delay is applied at its simulated instant) is an
-  integration test in ns-3; part 2 ran as a functional check, not as an
-  experiment, in [studies/f1-gate](studies/f1-gate/README.md). The
-  comparison under realistic settings belongs to the campaign (F4–F5).
+- **F0 and F1 are done.** Gate G0 passed in F0. Gate G1, part 1 passed (an
+  action with 500 ms of delay is applied at its simulated instant; an
+  integration test in ns-3). Part 2 ran as a functional check, not as an
+  experiment, in [studies/f1-gate](studies/f1-gate/README.md): the pieces
+  work together and the xApp beats the 50/50 split on every seed, but at
+  scenario A's default load the gap does not shrink as observations degrade,
+  because LTE alone carries the traffic there. The comparison under
+  realistic settings belongs to the campaign (F4–F5).
 - **Open, not blocking:** the usability checks of F0 and F1; the review of
   the structural decisions ([ADR-0001](docs/adr/0001-structural-decisions.md))
   and of scenario A with the advisor, together with scenario A's load and the
-  baseline of G1 ([calibration](studies/f1-calibration/README.md)). A change
-  agreed then goes into a new ADR and a later release.
+  baseline of G1 ([calibration](studies/f1-calibration/README.md)), so that
+  degradations make a difference; the f1-gate check then runs again on the
+  chosen load. A change agreed then goes into a new ADR and a later release.
 - **Next:** F2, the edge model and task offloading.
 
 ## Cut list (first to go first)

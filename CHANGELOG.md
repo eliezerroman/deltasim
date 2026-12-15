@@ -15,13 +15,16 @@ simulated instant, after the observation delay, the agent's decision time Δ
 and the action delay; agents see typed observations, possibly degraded
 (noise, quantization, loss, delay), and every run logs what they saw next to
 the truth. A heuristic xApp (`sinr-threshold`) and a replay backend for
-writing agents without ns-3 come with it. Gate G1 passed: an action sent
-with 500 ms of delay is applied at its simulated instant (integration test
-in ns-3), and, as a functional check (`studies/f1-gate`), the xApp delivers
-more than the fixed 50/50 split on every seed, with a gap that shrinks as
-noise on the SINR it reads grows. ns-O-RAN and nsoran are not modified.
-Scenario A, ADR-0001, the load of scenario A and the baseline of G1 are
-still to be reviewed with the advisor.
+writing agents without ns-3 come with it. Gate G1, part 1 passed: an action
+sent with 500 ms of delay is applied at its simulated instant (integration
+test in ns-3). Part 2 ran as a functional check (`studies/f1-gate`): the
+pieces work together and the xApp delivers more than the fixed 50/50 split
+on every seed, but at scenario A's default load its advantage does not
+shrink with noise on the SINR it reads and shrinks with observation delay
+only at 3 s, mostly because it starts acting later. At that load LTE alone
+carries the traffic, so the scenario cannot tell degradations apart; this
+goes into the review of scenario A, its load and the baseline of G1 with
+the advisor, together with ADR-0001. ns-O-RAN and nsoran are not modified.
 
 ### Added
 - ns-3 module `deltasim` (`ns3/contrib/deltasim`) with the `ControlBridge`:
@@ -63,9 +66,11 @@ still to be reviewed with the advisor.
   load; the defaults of `sinr-threshold` (10 and 14 dB) come from it.
 - Study `studies/f1-gate`, gate G1 part 2 as a functional check: the
   `sinr-threshold` xApp against fixed splits (50/50 and all-LTE) on paired
-  seeds, with noise on the NR SINR it reads; `sweep.py` takes the seeds,
-  noise levels, baselines, load and xApp parameters, and `analyze.py` writes
-  the paired gaps and the check. `studies/README.md` lists the studies.
+  seeds, with noise on the NR SINR it reads (`obs-noise`) or late
+  observations (`obs-delay`); `sweep.py` takes the seeds, levels, baselines,
+  load and xApp parameters, and `analyze.py` writes the paired gaps, the
+  check, and the gap once every xApp run has acted. Results of the release
+  run in `studies/f1-gate/results`. `studies/README.md` lists the studies.
 - Each seed gets an `observations.csv`, the log of what the agents received:
   one row per step and UE, with every typed field as it really was
   (`nr.sinr_db`) and as the agents received it (`delivered.nr.sinr_db`),

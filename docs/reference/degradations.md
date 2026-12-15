@@ -81,8 +81,10 @@ through one of each kind.
 | `config.resolved.yaml` | The list as resolved: `name`, `kind`, `params`, `labels`. |
 | `manifest.json` | `degradations`: the same list, with the `labels`, for grouping results. |
 | `seed-NNNN/episode.json` | `degradations`: counters of each, by name; `obs-loss` gives `reports` (new UE reports in the episode) and `reports_lost`, `action-delay` gives `actions`. |
+| `seed-NNNN/observations.csv` | For every step and UE, each field as it really was (`nr.sinr_db`) and as the agents received it (`delivered.nr.sinr_db`), with the time of the report they got (`delivered.report_t_ms`) and d_obs (`delivered.age_ms`). |
 | `seed-NNNN/actions.csv` | For every action, its delay in parts: `agent_delay_ms`, `obs_delay_ms` (d_obs), `decision_ms` (Δ) and `action_delay_ms` (d_action), which add up to `delay_ms`. |
 
 `steps.csv`, `outcome.csv` and the KPM files always describe the true
-network. A per-step record of what each agent received next to the truth is
-part of the log of F1.
+network. `observations.csv` is the only file with what the agents received,
+and the [output reference](outputs.md#observationscsv--one-row-per-control-step-and-ue)
+describes every column.

@@ -150,7 +150,9 @@ decision time and late actions would add to it
 ([time model](../explanation/time-model.md)). The [output reference](../reference/outputs.md) explains every
 column.
 
-How the network did is in `summary.csv` (columns `dl_throughput_mbps`,
+What the agent saw at each step is in `seed-0001/observations.csv`, one row
+per step and UE (with degradations, next to the truth). How the network did
+is in `summary.csv` (columns `dl_throughput_mbps`,
 `dl_delay_ms`, `dl_delivery`) and, per UE and period, in
 `seed-0001/outcome.csv`. Both are measured at the UEs, not taken from the
 KPMs the agent sees.

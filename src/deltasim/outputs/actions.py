@@ -17,7 +17,7 @@ from deltasim.outputs.schema import ACTIONS
 from deltasim.timing import SentAction
 from deltasim.types import Action, SetLteSplit
 
-__all__ = ["APPLIED_FILE", "SentAction", "write_actions"]
+__all__ = ["APPLIED_FILE", "SentAction", "format_delay", "write_actions"]
 
 APPLIED_FILE = "applied.csv"
 NS_PER_MS = 1_000_000
@@ -27,7 +27,7 @@ def _ms(ns: str) -> str:
     return f"{int(ns) / NS_PER_MS:.6f}" if ns else ""
 
 
-def _delay(ms: float) -> str:
+def format_delay(ms: float) -> str:
     """A delay in ms to the nanosecond, without trailing zeros: 250, 0, 12.5."""
     text = f"{ms:.6f}".rstrip("0").rstrip(".")
     return "0" if text in ("", "-0") else text
@@ -96,11 +96,11 @@ def write_actions(
                     type(s.action).__name__,
                     imsi,
                     fraction,
-                    _delay(s.action.delay_ms),
-                    _delay(d.agent_ms),
-                    _delay(d.observation_ms),
-                    _delay(d.decision_ms),
-                    _delay(d.action_ms),
+                    format_delay(s.action.delay_ms),
+                    format_delay(d.agent_ms),
+                    format_delay(d.observation_ms),
+                    format_delay(d.decision_ms),
+                    format_delay(d.action_ms),
                     row.get("t_obs_ms", ""),
                     _ms(row.get("t_dec_ns", "")),
                     _ms(row.get("t_apply_ns", "")),

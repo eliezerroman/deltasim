@@ -33,7 +33,7 @@ flowchart LR
         AGT["agents (plugins)<br/>noop (F0), fixed-split and<br/>sinr-threshold xApp (F1), LLM (F3)"]
     end
     LLM["LLM server<br/>OpenAI-compatible API (F3)"]
-    OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>outcome.csv, actions.csv, episode.json")]
+    OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>observations.csv, outcome.csv,<br/>actions.csv, episode.json")]
 
     SCN --- ENB
     SCN --- MOD
@@ -123,8 +123,8 @@ promoted to a field.
 Agents do not always see the network as it is, and their actions do not
 take effect at once. A degradation changes the observation on its way to the
 agents (noise, quantization, lost or late reports) or an action on its way
-back (delay). The environment keeps the true observation, which `steps.csv`,
-the outcome and the log are built from, and hands agents the degraded copy:
+back (delay). The environment keeps the true observation and hands agents
+the degraded copy; `observations.csv` records both, step by step:
 
 ```mermaid
 flowchart LR

@@ -32,7 +32,8 @@ from deltasim.outputs.manifest import (
     utc_now,
     write_json,
 )
-from deltasim.outputs.schema import ACTIONS, OUTCOME, STEPS, SUMMARY
+from deltasim.outputs.observations import ObservationLog
+from deltasim.outputs.schema import ACTIONS, OBSERVATIONS, OUTCOME, STEPS, SUMMARY
 from deltasim.timing import ScheduledAgent, SentAction
 from deltasim.types import Action, ActionError, Observation, SetLteSplit
 
@@ -162,7 +163,10 @@ def run_episode(
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
     sent: list[SentAction] = []
-    with steps_path.open("w", newline="") as fh:
+    with (
+        steps_path.open("w", newline="") as fh,
+        ObservationLog(episode_dir / OBSERVATIONS.file) as observations,
+    ):
         writer = csv.writer(fh)
         writer.writerow(STEPS.header)
         try:
@@ -171,6 +175,7 @@ def run_episode(
             while not done:
                 k += 1
                 delivered = env.deliver(obs)  # what agents see; obs stays the truth
+                observations.write(k, obs, delivered)
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:

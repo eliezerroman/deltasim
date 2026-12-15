@@ -4,5 +4,6 @@
 from deltasim.agents.base import Agent, registry
 from deltasim.agents.fixed_split import FixedSplit
 from deltasim.agents.noop import NoOpAgent
+from deltasim.agents.sinr_threshold import SinrThreshold
 
-__all__ = ["Agent", "FixedSplit", "NoOpAgent", "registry"]
+__all__ = ["Agent", "FixedSplit", "NoOpAgent", "SinrThreshold", "registry"]

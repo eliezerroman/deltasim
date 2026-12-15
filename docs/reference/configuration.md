@@ -110,7 +110,7 @@ Every scenario must declare `sim_time_s` and `ues` (nsoran reads `ues`).
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | Registered plugin name (`deltasim plugins`) or `module.path:ClassName`. |
+| `kind` | Registered plugin name (`deltasim plugins`; the built-in agents are in the [agents reference](agents.md)) or `module.path:ClassName`. |
 | `params` | Passed to the agent's constructor, after the experiment's `params` and `--set` overrides. Checked when the configuration is loaded (the agent's `check_params`), so `deltasim validate` reports bad values. |
 
 ## Degradation · `configs/degradations/<name>.yaml`

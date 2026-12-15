@@ -1,0 +1,12 @@
+schema_version: 1
+name: sinr-threshold
+kind: sinr-threshold
+description: >-
+  Sends a UE's downlink over LTE while its NR SINR is low, and back to the
+  normal split once it recovers: a threshold with hysteresis, like 3GPP
+  measurement events A2 and A1. See docs/reference/agents.md.
+params:
+  threshold_db: 12            # NR SINR threshold, in dB
+  hysteresis_db: 2            # NR is weak below 10 dB, good again above 14 dB
+  lte_fraction: 0.5           # split while NR is good: the 50/50 baseline
+  fallback_lte_fraction: 1.0  # split while NR is weak: everything over LTE

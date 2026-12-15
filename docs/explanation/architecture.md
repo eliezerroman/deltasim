@@ -30,7 +30,7 @@ flowchart LR
         RNR["runner<br/>seeds, timing, manifest"]
         ENV["EdgeAgenticEnv<br/>typed observation, degradations (F1),<br/>edge model (F2)"]
         BCK["backends<br/>Ns3Backend via nsoran (F0)<br/>ReplayBackend (F1)"]
-        AGT["agents (plugins)<br/>noop (F0), xApp (F1), LLM (F3)"]
+        AGT["agents (plugins)<br/>noop (F0), fixed-split and<br/>sinr-threshold xApp (F1), LLM (F3)"]
     end
     LLM["LLM server<br/>OpenAI-compatible API (F3)"]
     OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>outcome.csv, actions.csv, episode.json")]

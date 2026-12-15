@@ -32,6 +32,18 @@ Bad values stop the run before ns-3 starts, with the file and the field:
 uv run deltasim validate configs/experiments/f1-fixed-split.yaml --set agents.0.params.lte_fraction=1.5
 ```
 
+The adaptive heuristic `sinr-threshold` works the same way. It sends a UE's
+downlink over LTE while the UE's NR SINR is low: below `threshold_db -
+hysteresis_db`, 12 - 2 = 10 dB by default. Here a UE counts as weak below
+15 dB instead:
+
+```bash
+uv run deltasim run configs/experiments/f1-sinr-threshold.yaml --set agents.0.params.threshold_db=17
+```
+
+The [agents reference](../reference/agents.md) describes every built-in
+agent and its parameters.
+
 ## 2. Your own agent
 
 This agent sends one UE entirely over LTE once the simulation reaches a given
@@ -180,4 +192,5 @@ docker compose -f docker/compose.yaml run --rm \
 To ship an agent with DeltaSim instead, put the class in `src/deltasim/agents/`,
 decorate it with `@registry.register("my-name")`, import it in
 `src/deltasim/agents/__init__.py`, and use `kind: my-name`.
-`src/deltasim/agents/fixed_split.py` is a complete example.
+`src/deltasim/agents/fixed_split.py` and `sinr_threshold.py` are complete
+examples.

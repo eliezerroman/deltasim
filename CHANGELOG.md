@@ -35,6 +35,16 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - Calibration study of scenario A (`studies/f1-calibration`): fixed splits
   over load x LTE share x seed, and how much room they leave to an
   adaptive agent; scripts and results.
+- Built-in agent `sinr-threshold`, the heuristic xApp of F1: a UE's downlink
+  goes over LTE (`fallback_lte_fraction`) while its NR SINR is below
+  `threshold_db - hysteresis_db`, and back to `lte_fraction` once it is
+  above `threshold_db + hysteresis_db`, like 3GPP events A2 and A1. It sends
+  an action only when a UE switches. Experiment `f1-sinr-threshold.yaml`;
+  reference page `docs/reference/agents.md` for every built-in agent.
+- `studies/f1-calibration/sinr.py`: the NR SINR of every report next to what
+  the UE received in the next period, over the calibration runs. Above about
+  10 dB a UE on the 50/50 split loses practically nothing at the default
+  load; the defaults of `sinr-threshold` (10 and 14 dB) come from it.
 - Typed observation: `obs.ues[imsi]` holds each UE's newest report (NR SINR,
   RLC buffer, PDCP packets, throughput, delay and LTE share) and
   `obs.cells[cell_id]` each cell's active UEs, in plain units, with `None`

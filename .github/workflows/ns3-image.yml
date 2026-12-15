@@ -169,6 +169,20 @@ jobs:
               --set agents.0.decision_ms=20 --output-root runs/timed
           cut -d, -f1,7-11,13-16 runs/timed/f1-fixed-split/*/seed-0001/actions.csv
           test "$(grep -c ',105.000000,305.000000,305.000000,applied' runs/timed/f1-fixed-split/*/seed-0001/actions.csv)" = 6
+      - name: The sinr-threshold xApp in ns-3 (UEs switch both ways, every switch applied)
+        run: |
+          docker run --rm --shm-size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/configs:/work/configs" -v "$PWD/runs:/work/runs" \
+            -v "$PWD/ns3/upstream.lock:/work/ns3/upstream.lock:ro" -w /work \
+            deltasim:test deltasim run configs/experiments/f1-sinr-threshold.yaml \
+              --set 'seeds=[1]' --set scenario.params.sim_time_s=2 \
+              --set agents.0.params.threshold_db=20 --set agents.0.params.hysteresis_db=1 \
+              --output-root runs/xapp
+          f=$(ls runs/xapp/f1-sinr-threshold/*/seed-0001/actions.csv)
+          cut -d, -f2,5,6,14-16 "$f"
+          test "$(awk -F, '{ sub(/\r$/, "") } NR > 1 && $16 != "applied"' "$f" | wc -l)" = 0
+          test "$(awk -F, 'NR > 1 && $2 > 1 && $6 == "1.0"' "$f" | wc -l)" -ge 1
+          test "$(awk -F, 'NR > 1 && $2 > 1 && $6 == "0.5"' "$f" | wc -l)" -ge 1
       - name: Tags to publish
         id: tags
         run: |

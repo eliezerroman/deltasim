@@ -1,7 +1,7 @@
 # DeltaSim
 
 [![CI](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml/badge.svg)](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25169044.svg)](https://doi.org/10.5281/zenodo.25169044)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25255652.svg)](https://doi.org/10.5281/zenodo.25255652)
 
 DeltaSim lets you test decision-making agents (heuristics, RL policies, LLMs)
 on a simulated O-RAN network with edge computing, before you move to a real
@@ -143,9 +143,14 @@ and results, are in [studies/](studies/).
 
 ## Citing
 
-Cite the release you used. Version 0.1.0 is
-[doi:10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044); every release gets its own DOI on
-Zenodo. [CITATION.cff](CITATION.cff) holds the full entry, which GitHub's
+Cite the release you used; every release gets its own DOI on Zenodo:
+
+| Version | DOI |
+| --- | --- |
+| 0.2.0 | [10.5281/zenodo.25255652](https://doi.org/10.5281/zenodo.25255652) |
+| 0.1.0 | [10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044) |
+
+[CITATION.cff](CITATION.cff) holds the full entry, which GitHub's
 "Cite this repository" button turns into APA or BibTeX.
 
 ## Contributing

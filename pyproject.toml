@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "deltasim"
-version = "0.2.0"
+version = "0.3.0.dev0"
 description = "Test agents on a simulated O-RAN edge, with the cost of deciding modelled in simulated time."
 readme = "README.md"
 license = "GPL-2.0-or-later"

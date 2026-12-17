@@ -6,11 +6,11 @@ Organised by what you need ([Diátaxis](https://diataxis.fr/)).
 | --- | --- | --- |
 | Tutorials | learning by doing, start to finish | [01 · First experiment](tutorials/01-first-experiment.md) · [02 · An agent without ns-3](tutorials/02-agent-without-ns3.md) |
 | How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [Add an agent](how-to/add-an-agent.md) · [Add a degradation](how-to/add-a-degradation.md) · [planned guides](how-to/README.md) |
-| Reference | looking something up | [Configuration](reference/configuration.md) · [Agents](reference/agents.md) · [Observation](reference/observation.md) · [Degradations](reference/degradations.md) · [KPM columns](reference/kpm-columns.md) · [Output files](reference/outputs.md) |
+| Reference | looking something up | [Configuration](reference/configuration.md) · [Agents](reference/agents.md) · [Observation](reference/observation.md) · [Degradations](reference/degradations.md) · [KPM columns](reference/kpm-columns.md) · [Output files](reference/outputs.md) · [Bibliography (BibTeX)](references.bib) |
 | Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Time model](explanation/time-model.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
 
 Reading order for a newcomer (under an hour): README → Architecture →
-Tutorial 01 → ADR-0001. To write an agent first, Tutorial 02 needs only
+Tutorial 01 → ADR-0001 → ADR-0002 (the edge model, from F2). To write an agent first, Tutorial 02 needs only
 Python.
 
 The studies behind the project's choices and gates (calibration of scenario A,

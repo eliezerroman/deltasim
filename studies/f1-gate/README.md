@@ -1,11 +1,12 @@
 # Gate G1, part 2: the heuristic xApp against fixed splits (F1)
 
-**Question.** Gate G1 asks, in its second part, that the heuristic xApp beat
+**Question.** Gate G1 asked, in its second part, that the heuristic xApp beat
 a fixed 50/50 split and that its advantage shrink as its observations degrade
-([ROADMAP](../../ROADMAP.md)). This study checks that the pieces of F1 work
-together to show this: the xApp, the degradations, the time model and the
-outcome measured at the UEs. It is a **functional check, not an experiment**:
-one load (scenario A's default), five seeds, a few levels of two
+(its text when this study ran; it was reworded on 2026-12-17, see the
+[update](#what-this-means-for-gate-g1) at the end). This study checks that the
+pieces of F1 work together to show this: the xApp, the degradations, the time
+model and the outcome measured at the UEs. It is a **functional check, not an
+experiment**: one load (scenario A's default), five seeds, a few levels of two
 degradations. Realistic settings and enough seeds for an effect estimate
 belong to the campaign (F4–F5).
 
@@ -126,3 +127,13 @@ is to the 50/50 split on the same seed, in percentage points of delivery
   which the fallback has a cost. This goes into the review of scenario A and
   its load with the advisor ([ROADMAP](../../ROADMAP.md)); the check runs
   again on the load chosen there with `--interval`.
+
+**Update, 2026-12-17.** After the meeting with the advisor, G1 was reworded
+to what a functional check can show: the xApp beats a fixed 50/50 split
+without degradations, and every configured degradation reaches the agent,
+changes what it does and is recorded in the log. Points 1 and 2 above show
+both, so G1 passed, with a caveat: the check ran at one load only. Whether
+the gap shrinks as observations degrade is a question for the campaign
+(F4–F5), and scenarios and their loads are evaluated once the simulator can
+run complete scenarios ([ROADMAP](../../ROADMAP.md)). The results above are
+unchanged.

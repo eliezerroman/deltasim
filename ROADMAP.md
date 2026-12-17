@@ -10,29 +10,50 @@ the work allows. When time runs short, scope is cut in the order of the
 | Phase | Status | Delivers | Gate | Usability criterion |
 | --- | --- | --- | --- | --- |
 | F0 Foundation | done, v0.1.0 | repo, scenario A, lockstep env, no-op agent, YAML validation, manifest, Docker images, CI | G0: same seed → same KPMs, other seed → other KPMs; wall time of a 60 s episode recorded | a colleague runs Tutorial 01 from the README alone on a clean machine |
-| F1 Control loop | done, v0.2.0 | ControlBridge (t_apply), typed actions, `applied.csv`, degradations, log schema v1, heuristic xApp, replay backend | G1: an action sent with 500 ms delay is applied at the right simulated instant; xApp beats a fixed 50/50 split and the gap shrinks as observations degrade | someone adds an agent following the how-to in under an hour; the replay tutorial runs without Docker |
-| F2 Edge and offloading | next | SimPy edge model, hardware profiles v0, TaskOffloadApp, MEC and cloud hosts, DNN replay tables, `deltasim data fetch` | G2: every task has latency, energy and accuracy; offloading latency rises when SINR falls, with no rule written for it | a new hardware profile is a YAML file, validated with clear errors |
+| F1 Control loop | done, v0.2.0 | ControlBridge (t_apply), typed actions, `applied.csv`, degradations, log schema v1, heuristic xApp, replay backend | G1: an action sent with 500 ms delay is applied at the right simulated instant; the heuristic xApp beats a fixed 50/50 split without degradations, and every configured degradation reaches the agent, changes what it does and is recorded in the log | someone adds an agent following the how-to in under an hour; the replay tutorial runs without Docker |
+| F2 Edge and offloading | next | SimPy edge model (tasks and task classes, FIFO nodes, N hosts such as MEC and cloud), hardware profiles v0 (measured and theoretical, a source for every value), radio energy with promotion and tail, TaskOffloadApp over TCP with event-driven pauses, placement by policy (default) or per task, `tasks.csv` and `edge_state.csv` ([ADR-0002](docs/adr/0002-edge-and-offloading.md)) | G2: every task has its latency by component, energy and node load recorded; offloading latency rises when SINR falls, with no rule written for it | a new hardware profile is a YAML file, validated with clear errors |
 | F3 LLM agents, scenario B | planned | inference client + response cache, Δ from tokens and profile, busy agent, LLM rApp, device agent, shadow agent | G3: scenarios A and B run end to end with 3 seeds; a rerun with a full cache reproduces them without the LLM server | someone reproduces a scenario B figure from the published cache without a GPU |
 | F4 Scenario C, pilot | planned | negotiation protocol, scenario C, `deltasim sweep`, `deltasim collect`, pilot campaign, power analysis | G4: every hypothesis has an effect estimate with a confidence interval; seeds for the final campaign computed | a sweep starts with one command and resumes after a crash |
 | F5 Campaign, release | planned | final campaign, figures from logs, v1.0.0 with DOI | G5: every dissertation figure regenerates with one command from published logs | someone outside regenerates one figure from the published logs |
 
 ## Status (v0.2.0)
 
-- **F0 and F1 are done.** Gate G0 passed in F0. Gate G1, part 1 passed (an
-  action with 500 ms of delay is applied at its simulated instant; an
-  integration test in ns-3). Part 2 ran as a functional check, not as an
-  experiment, in [studies/f1-gate](studies/f1-gate/README.md): the pieces
-  work together and the xApp beats the 50/50 split on every seed, but at
-  scenario A's default load the gap does not shrink as observations degrade,
-  because LTE alone carries the traffic there. The comparison under
-  realistic settings belongs to the campaign (F4–F5).
-- **Open, not blocking:** the usability checks of F0 and F1; the review of
-  the structural decisions ([ADR-0001](docs/adr/0001-structural-decisions.md))
-  and of scenario A with the advisor, together with scenario A's load and the
-  baseline of G1 ([calibration](studies/f1-calibration/README.md)), so that
-  degradations make a difference; the f1-gate check then runs again on the
-  chosen load. A change agreed then goes into a new ADR and a later release.
-- **Next:** F2, the edge model and task offloading.
+- **F0 and F1 are done.** Gate G0 passed in F0. Gate G1 passed, with a
+  caveat. Part 1: an action sent with 500 ms of delay is applied at its
+  simulated instant (an integration test in ns-3). Part 2 ran as a functional
+  check, not as an experiment, in [studies/f1-gate](studies/f1-gate/README.md):
+  the xApp beats the 50/50 split on every seed, and every degradation reaches
+  it, changes what it does and is recorded in the log. The caveat: the check
+  ran at one load only; the comparison under realistic settings belongs to
+  the campaign (F4–F5).
+- **G1 was reworded on 2026-12-17.** Its first text also asked that the
+  xApp's advantage shrink as observations degrade. That is an experimental
+  question: the answer depends on the scenario and its load, and at scenario
+  A's default load it is no, because LTE alone carries the traffic there. The
+  gates up to F3 check that the pieces work together, so G1 now asks that
+  every degradation reach the agent, change what it does and be logged.
+- **Meeting with the advisor (2026-12-16):** the usability checks are
+  postponed, to be run later by the author; scenarios (scenario A's load, the
+  baseline of G1) are evaluated once the simulator can run complete scenarios,
+  such as scenario C, and not before; the gates up to F3 are functional
+  checks, not experiments. [ADR-0001](docs/adr/0001-structural-decisions.md)
+  was confirmed on 2026-12-17, amended by
+  [ADR-0002](docs/adr/0002-edge-and-offloading.md).
+- **Open, not blocking:** the check of the license with Inova Unicamp
+  (ADR-0001, decision 9).
+- **Next: F2**, the edge model and task offloading, as decided in ADR-0002.
+  It comes in this order:
+  1. these decisions in the repository (ADRs, roadmap, `docs/references.bib`);
+  2. a throwaway spike of the ns-3 side: tasks over TCP, event-driven pauses
+     and their cost, two hosts in parallel, the uplink path, KPMs unchanged
+     with the edge off;
+  3. the Python core of the edge (tasks, profiles, SimPy nodes, radio energy),
+     in parallel with the spike;
+  4. the ns-3 side (TaskOffloadApp, task server, pauses in the
+     `ControlBridge`);
+  5. the coupling of both and the policy mode;
+  6. the per-task mode;
+  7. gate G2 and v0.3.0.
 
 ## Cut list (first to go first)
 
@@ -44,3 +65,20 @@ the work allows. When time runs short, scope is cut in the order of the
 
 Never cut: the lockstep loop, t_apply, the degradation layer, the shadow agent
 and the cloud vs edge comparison.
+
+Within F2, first to go first: the roofline time model (W/(n·f) and measured
+tables stay); admission by memory; tasks in the replay backend (replay keeps
+the RAN only); the `greedy-latency` agent (the example in the how-to stays).
+Never cut in F2: the two placement modes, the two profile modes and the exact
+synchronisation of ns-3 and SimPy.
+
+## After 1.0
+
+Noted for later, not planned in any phase:
+
+- Device temperature and thermal throttling: under a high load a device heats
+  up and lowers its frequency, so its tasks take longer (a HotSpot-style
+  thermal model, `skadron2003temperature` and `skadron2004temperature` in
+  [docs/references.bib](docs/references.bib)).
+- Kinetic battery model (KiBaM, `manwell1993lead`) in place of the linear
+  state of charge of F2.

@@ -1,9 +1,9 @@
 # ADR-0001: Structural decisions for DeltaSim
 
-- Status: accepted provisionally on 2026-12-13, so that F1 can start; to be
-  confirmed with the advisor together with scenario A
-  (`configs/scenarios/scenario-a.yaml`). Any change agreed then goes into a
-  new ADR that amends or supersedes this one.
+- Status: accepted. Provisionally on 2026-12-13, so that F1 could start;
+  confirmed with the advisor on 2026-12-17, with the amendments of
+  [ADR-0002](0002-edge-and-offloading.md) to decisions 3 and 5. The check of
+  the license with Inova Unicamp (decision 9) is still open.
 - Date: 2026-12-13
 - Deciders: Eliezer, advisor
 
@@ -40,14 +40,18 @@ reproducible runs. Facts checked in the code before deciding:
    behaviours above. Fork only if a blocking bug stays unanswered upstream for
    two weeks. Rejected: vendoring (GPL-3.0 copy without upstream fixes).
 3. **Monorepo** for Python, C++, configs, docs and analysis; large data
-   (replay tables, LLM cache, reference runs) as Zenodo release files listed in
-   `data/registry.toml` with SHA-256.
+   (LLM cache, reference runs) as Zenodo release files listed in
+   `data/registry.toml` with SHA-256. *Amended by ADR-0002: the DNN replay
+   tables first listed here are no longer planned.*
 4. **A replay backend** (F1) implements the same `Backend` protocol from
    recorded KPMs: agents can be developed without ns-3 and CI runs an end-to-end
    test in under a minute. It is open loop and says so in every manifest.
 5. **Plugins by name** (decorator registry) plus `module:Class` import paths for
    external code; entry points only if an external package appears. Only agents
    and degradations are code; profiles and scenarios are validated YAML.
+   *Amended by ADR-0002: result quality (accuracy, for example) joins the
+   extensions in code, designed but not implemented; task classes are
+   validated YAML too.*
 6. **Configuration** with pydantic v2 models that forbid unknown fields; an
    experiment composes scenario, agents, degradations and seeds by reference,
    with `--set` overrides. Rejected: Hydra (implicit composition rules).

@@ -46,7 +46,9 @@ the work allows. When time runs short, scope is cut in the order of the
   1. these decisions in the repository (ADRs, roadmap, `docs/references.bib`);
   2. a throwaway spike of the ns-3 side: tasks over TCP, event-driven pauses
      and their cost, two hosts in parallel, the uplink path, KPMs unchanged
-     with the edge off;
+     with the edge off (done on 2026-12-17:
+     [studies/f2-spike](studies/f2-spike/README.md); its result and what the
+     ns-3 side must do because of it are in ADR-0002);
   3. the Python core of the edge (tasks, profiles, SimPy nodes, radio energy),
      in parallel with the spike;
   4. the ns-3 side (TaskOffloadApp, task server, pauses in the

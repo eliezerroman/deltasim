@@ -9,6 +9,7 @@ versioned); the tables and numbers the README quotes are in its `results/`.
 | --- | --- | --- |
 | [f1-calibration](f1-calibration/README.md) | Does scenario A leave room for an agent that adapts each UE's LTE/NR split, and does the NR SINR tell when a UE's NR link fails? | F1 |
 | [f1-gate](f1-gate/README.md) | Gate G1, part 2: does the heuristic xApp beat a fixed 50/50 split, and does its advantage shrink as its observations degrade? A functional check, not an experiment. | F1 |
+| [f2-spike](f2-spike/README.md) | Can ns-O-RAN and the lockstep do what the edge model of F2 needs: tasks over TCP, pauses when an upload ends, two hosts at once, the uplink path, the cost of a pause, KPMs unchanged with the edge off? A throwaway spike, not an experiment. | F2 |
 | [dissertation](dissertation/README.md) | The dissertation's figures, regenerated from published logs. | F4–F5 |
 
 The same seed gives the same numbers on any machine (gate G0), so a study's

@@ -7,6 +7,29 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+### Added
+- ADR-0002, the edge model and task offloading of F2: event-driven
+  co-simulation of ns-3 and SimPy, generic tasks, placement by policy (the
+  default) or per task, YAML profiles in a measured and a theoretical mode
+  with a source for every value, radio energy with promotion and tail, N hosts
+  off by default, one TCP connection per (UE, host), FIFO nodes, the new
+  outputs, references in the docs, and result quality as a designed
+  extension point only.
+- `docs/references.bib`: BibTeX of every reference of the edge model and of
+  the models noted for later, each DOI checked against Crossref.
+
+### Changed
+- ADR-0001 confirmed with the advisor, amended by ADR-0002: no DNN replay
+  tables among the large data (decision 3); result quality joins the
+  extensions in code, designed only (decision 5).
+- Roadmap: G1 reworded to what a functional check shows (the xApp beats the
+  50/50 split without degradations; every degradation reaches the agent,
+  changes what it does and is logged); passed, with a caveat. F2 row and G2
+  follow ADR-0002 (no accuracy, no DNN tables, no `deltasim data fetch` in
+  F2); the decisions of the meeting with the advisor, the order and the cuts
+  of F2, and a list of models noted for after 1.0 (device temperature, KiBaM
+  battery).
+
 ## [0.2.0] - 2026-12-15
 
 DOI: [10.5281/zenodo.25255652](https://doi.org/10.5281/zenodo.25255652).

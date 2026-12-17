@@ -1,0 +1,348 @@
+% References of DeltaSim's edge model (F2) and of the models noted for later.
+%
+% Every entry was checked: the DOI against Crossref, and the values DeltaSim
+% takes from a paper against the paper itself (the comment above the entry
+% says where). Docstrings, docs/reference/edge-models.md and the sources in
+% hardware profiles cite these keys. Decisions: docs/adr/0002-edge-and-offloading.md.
+%
+% Plain ASCII with LaTeX accents, so the file works with BibTeX and Biber.
+
+% ---------------------------------------------------------------------------
+% Tasks, offloading and latency
+% ---------------------------------------------------------------------------
+
+% Generic task, theoretical execution time W/(n f), CMOS energy, latency.
+@article{mao2017survey,
+  author    = {Mao, Yuyi and You, Changsheng and Zhang, Jun and Huang, Kaibin and Letaief, Khaled B.},
+  title     = {A Survey on Mobile Edge Computing: The Communication Perspective},
+  journal   = {IEEE Communications Surveys \& Tutorials},
+  year      = {2017},
+  volume    = {19},
+  number    = {4},
+  pages     = {2322--2358},
+  doi       = {10.1109/COMST.2017.2745201}
+}
+
+% Generic task, end-to-end latency, taxonomy of offloading decisions.
+@article{mach2017mobile,
+  author    = {Mach, Pavel and Becvar, Zdenek},
+  title     = {Mobile Edge Computing: A Survey on Architecture and Computation Offloading},
+  journal   = {IEEE Communications Surveys \& Tutorials},
+  year      = {2017},
+  volume    = {19},
+  number    = {3},
+  pages     = {1628--1656},
+  doi       = {10.1109/COMST.2017.2682318}
+}
+
+% Task arrivals (periodic, Poisson), FIFO queue with c servers, utilisation.
+@book{kleinrock1975queueing,
+  author    = {Kleinrock, Leonard},
+  title     = {Queueing Systems, Volume 1: Theory},
+  publisher = {Wiley},
+  year      = {1975}
+}
+
+% Consistency check of the logs: L = lambda W.
+@article{little1961proof,
+  author    = {Little, John D. C.},
+  title     = {A Proof for the Queuing Formula: {$L = \lambda W$}},
+  journal   = {Operations Research},
+  year      = {1961},
+  volume    = {9},
+  number    = {3},
+  pages     = {383--387},
+  doi       = {10.1287/opre.9.3.383}
+}
+
+% ---------------------------------------------------------------------------
+% Execution time and measured inference
+% ---------------------------------------------------------------------------
+
+% Optional roofline time model for accelerators.
+@article{williams2009roofline,
+  author    = {Williams, Samuel and Waterman, Andrew and Patterson, David},
+  title     = {Roofline: An Insightful Visual Performance Model for Multicore Architectures},
+  journal   = {Communications of the ACM},
+  year      = {2009},
+  volume    = {52},
+  number    = {4},
+  pages     = {65--76},
+  doi       = {10.1145/1498765.1498785}
+}
+
+% Measured mode: how inference latency is measured (MLPerf Inference).
+@inproceedings{reddi2020mlperf,
+  author    = {Reddi, Vijay Janapa and Cheng, Christine and Kanter, David and Mattson, Peter and Schmuelling, Guenther and Wu, Carole-Jean and Anderson, Brian and Breughe, Maximilien and Charlebois, Mark and Chou, William and Chukka, Ramesh and Coleman, Cody and Davis, Sam and Deng, Pan and Diamos, Greg and Duke, Jared and Fick, Dave and Gardner, J. Scott and Hubara, Itay and Idgunji, Sachin and Jablin, Thomas B. and Jiao, Jeff and St. John, Tom and Kanwar, Pankaj and Lee, David and Liao, Jeffery and Lokhmotov, Anton and Massa, Francisco and Meng, Peng and Micikevicius, Paulius and Osborne, Colin and Pekhimenko, Gennady and Rajan, Arun Tejusve Raghunath and Sequeira, Dilip and Sirasao, Ashish and Sun, Fei and Tang, Hanlin and Thomson, Michael and Wei, Frank and Wu, Ephrem and Xu, Lingjie and Yamada, Koichi and Yu, Bing and Yuan, George and Zhong, Aaron and Zhang, Peizhao and Zhou, Yuchen},
+  title     = {{MLPerf} Inference Benchmark},
+  booktitle = {2020 ACM/IEEE 47th Annual International Symposium on Computer Architecture (ISCA)},
+  publisher = {IEEE},
+  year      = {2020},
+  pages     = {446--459},
+  doi       = {10.1109/ISCA45697.2020.00045}
+}
+
+% Measured profiles of the Jetson Nano, Raspberry Pi 4, Coral Dev Board and
+% Tinker Edge R (MobileNetV2): time from Fig. 4, energy per task from Fig. 5,
+% idle power from Table III. Checked in the arXiv version and in the authors'
+% data (results/results.py); the two figures come from two measurement series.
+@inproceedings{baller2021deepedgebench,
+  author        = {Baller, Stephan Patrick and Jindal, Anshul and Chadha, Mohak and Gerndt, Michael},
+  title         = {{DeepEdgeBench}: Benchmarking Deep Neural Networks on Edge Devices},
+  booktitle     = {2021 IEEE International Conference on Cloud Engineering (IC2E)},
+  publisher     = {IEEE},
+  year          = {2021},
+  pages         = {20--30},
+  doi           = {10.1109/IC2E52221.2021.00016},
+  eprint        = {2108.09457},
+  archiveprefix = {arXiv}
+}
+
+% Other sources of edge measurements, not used yet.
+@inproceedings{hadidi2019characterizing,
+  author    = {Hadidi, Ramyad and Cao, Jiashen and Xie, Yilun and Asgari, Bahar and Krishna, Tushar and Kim, Hyesoon},
+  title     = {Characterizing the Deployment of Deep Neural Networks on Commercial Edge Devices},
+  booktitle = {2019 IEEE International Symposium on Workload Characterization (IISWC)},
+  publisher = {IEEE},
+  year      = {2019},
+  pages     = {35--48},
+  doi       = {10.1109/IISWC47752.2019.9041955}
+}
+
+@inproceedings{holly2020profiling,
+  author    = {Holly, Stephan and Wendt, Alexander and Lechner, Martin},
+  title     = {Profiling Energy Consumption of Deep Neural Networks on {NVIDIA} {Jetson} {Nano}},
+  booktitle = {2020 11th International Green and Sustainable Computing Workshops (IGSC)},
+  publisher = {IEEE},
+  year      = {2020},
+  pages     = {1--6},
+  doi       = {10.1109/IGSC51522.2020.9290876}
+}
+
+@inproceedings{ignatov2019ai,
+  author    = {Ignatov, Andrey and Timofte, Radu and Kulik, Andrei and Yang, Seungsoo and Wang, Ke and Baum, Felix and Wu, Max and Xu, Lirong and Van Gool, Luc},
+  title     = {{AI} Benchmark: All About Deep Learning on Smartphones in 2019},
+  booktitle = {2019 IEEE/CVF International Conference on Computer Vision Workshop (ICCVW)},
+  publisher = {IEEE},
+  year      = {2019},
+  pages     = {3617--3635},
+  doi       = {10.1109/ICCVW.2019.00447}
+}
+
+% Table I: power under load of the Jetson Nano (5-10 W), Jetson TX2 and
+% Raspberry Pi 4. These are the boards' specified power modes, not measured
+% idle and maximum power; DeltaSim uses them only as a ceiling in the
+% profile validator.
+@inproceedings{suzen2020benchmark,
+  author    = {S{\"u}zen, Ahmet Ali and Duman, Burhan and {\c{S}}en, Bet{\"u}l},
+  title     = {Benchmark Analysis of {Jetson} {TX2}, {Jetson} {Nano} and {Raspberry} {PI} using Deep-{CNN}},
+  booktitle = {2020 International Congress on Human-Computer Interaction, Optimization and Robotic Applications (HORA)},
+  publisher = {IEEE},
+  year      = {2020},
+  pages     = {1--5},
+  doi       = {10.1109/HORA49412.2020.9152915}
+}
+
+% Task class mobilenetv2-224: W = 300 M multiply-adds and 3.4 M parameters
+% (Table 4). Checked in arXiv:1801.04381v4.
+@inproceedings{sandler2018mobilenetv2,
+  author        = {Sandler, Mark and Howard, Andrew and Zhu, Menglong and Zhmoginov, Andrey and Chen, Liang-Chieh},
+  title         = {{MobileNetV2}: Inverted Residuals and Linear Bottlenecks},
+  booktitle     = {2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  publisher     = {IEEE},
+  year          = {2018},
+  pages         = {4510--4520},
+  doi           = {10.1109/CVPR.2018.00474},
+  eprint        = {1801.04381},
+  archiveprefix = {arXiv}
+}
+
+% ---------------------------------------------------------------------------
+% Power and energy of computing
+% ---------------------------------------------------------------------------
+
+% Node power as a linear function of utilisation, P(u); idle against active.
+@inproceedings{fan2007power,
+  author    = {Fan, Xiaobo and Weber, Wolf-Dietrich and Barroso, Luiz Andre},
+  title     = {Power Provisioning for a Warehouse-Sized Computer},
+  booktitle = {Proceedings of the 34th Annual International Symposium on Computer Architecture (ISCA '07)},
+  publisher = {ACM},
+  year      = {2007},
+  pages     = {13--23},
+  doi       = {10.1145/1250662.1250665}
+}
+
+% Linear power model P(u) used in cloud simulators. Published online in 2011.
+@article{beloglazov2012optimal,
+  author    = {Beloglazov, Anton and Buyya, Rajkumar},
+  title     = {Optimal Online Deterministic Algorithms and Adaptive Heuristics for Energy and Performance Efficient Dynamic Consolidation of Virtual Machines in Cloud Data Centers},
+  journal   = {Concurrency and Computation: Practice and Experience},
+  year      = {2012},
+  volume    = {24},
+  number    = {13},
+  pages     = {1397--1420},
+  doi       = {10.1002/cpe.1867}
+}
+
+% Theoretical mode: dynamic CMOS power and energy, kappa W f^2.
+@article{burd1996processor,
+  author    = {Burd, Thomas D. and Brodersen, Robert W.},
+  title     = {Processor Design for Portable Systems},
+  journal   = {Journal of VLSI Signal Processing Systems for Signal, Image and Video Technology},
+  year      = {1996},
+  volume    = {13},
+  number    = {2--3},
+  pages     = {203--221},
+  doi       = {10.1007/BF01130406}
+}
+
+% Servers Xeon E5430, E5507 and E5645: idle and maximum power, cores, memory
+% and MIPS (Table 4, values from SPECpower_ssj2008). Published online in 2020.
+@article{zakarya2022epcaware,
+  author    = {Zakarya, Muhammad and Gillam, Lee and Ali, Hashim and Rahman, Izaz Ur and Salah, Khaled and Khan, Rahim and Rana, Omer and Buyya, Rajkumar},
+  title     = {{epcAware}: A Game-Based, Energy, Performance and Cost-Efficient Resource Management Technique for Multi-Access Edge Computing},
+  journal   = {IEEE Transactions on Services Computing},
+  year      = {2022},
+  volume    = {15},
+  number    = {3},
+  pages     = {1634--1648},
+  doi       = {10.1109/TSC.2020.3005347}
+}
+
+% ---------------------------------------------------------------------------
+% Radio energy of the device
+% ---------------------------------------------------------------------------
+
+% LTE: P = alpha_u t_u + alpha_d t_d + beta (Table 4); promotion and tail
+% (Table 3); 12.76 J for one isolated packet with promotion and tail.
+@inproceedings{huang2012close,
+  author    = {Huang, Junxian and Qian, Feng and Gerber, Alexandre and Mao, Z. Morley and Sen, Subhabrata and Spatscheck, Oliver},
+  title     = {A Close Examination of Performance and Power Characteristics of {4G} {LTE} Networks},
+  booktitle = {Proceedings of the 10th International Conference on Mobile Systems, Applications, and Services (MobiSys '12)},
+  publisher = {ACM},
+  year      = {2012},
+  pages     = {225--238},
+  doi       = {10.1145/2307636.2307658}
+}
+
+% 5G NR mmWave (NSA): slopes alpha (Table 8), tail power (Table 2), timers
+% (Table 7). beta only appears in Fig. 11 and includes the rest of the phone:
+% DeltaSim reads it from the figure as an approximation.
+@inproceedings{narayanan2021variegated,
+  author    = {Narayanan, Arvind and Zhang, Xumiao and Zhu, Ruiyang and Hassan, Ahmad and Jin, Shuowei and Zhu, Xiao and Zhang, Xiaoxuan and Rybkin, Denis and Yang, Zhengxuan and Mao, Z. Morley and Qian, Feng and Zhang, Zhi-Li},
+  title     = {A Variegated Look at {5G} in the Wild: Performance, Power, and {QoE} Implications},
+  booktitle = {Proceedings of the 2021 ACM SIGCOMM Conference},
+  publisher = {ACM},
+  year      = {2021},
+  pages     = {610--625},
+  doi       = {10.1145/3452296.3472923}
+}
+
+% Energy of the device while it waits for the result of an offloaded task.
+@article{kumar2010cloud,
+  author    = {Kumar, Karthik and Lu, Yung-Hsiang},
+  title     = {Cloud Computing for Mobile Users: Can Offloading Computation Save Energy?},
+  journal   = {Computer},
+  year      = {2010},
+  volume    = {43},
+  number    = {4},
+  pages     = {51--56},
+  doi       = {10.1109/MC.2010.98}
+}
+
+% ---------------------------------------------------------------------------
+% Battery
+% ---------------------------------------------------------------------------
+
+% Linear state of charge (F2) and the comparison of battery models.
+@article{jongerden2009which,
+  author    = {Jongerden, M. R. and Haverkort, B. R.},
+  title     = {Which Battery Model to Use?},
+  journal   = {IET Software},
+  year      = {2009},
+  volume    = {3},
+  number    = {6},
+  pages     = {445--457},
+  doi       = {10.1049/iet-sen.2009.0001}
+}
+
+% Kinetic battery model (KiBaM), after 1.0.
+@article{manwell1993lead,
+  author    = {Manwell, James F. and McGowan, Jon G.},
+  title     = {Lead Acid Battery Storage Model for Hybrid Energy Systems},
+  journal   = {Solar Energy},
+  year      = {1993},
+  volume    = {50},
+  number    = {5},
+  pages     = {399--405},
+  doi       = {10.1016/0038-092X(93)90060-2}
+}
+
+% ---------------------------------------------------------------------------
+% Noted for later, extensions and related simulators
+% ---------------------------------------------------------------------------
+
+% Temperature and thermal throttling (HotSpot), after 1.0.
+@inproceedings{skadron2003temperature,
+  author    = {Skadron, Kevin and Stan, Mircea R. and Huang, Wei and Velusamy, Sivakumar and Sankaranarayanan, Karthik and Tarjan, David},
+  title     = {Temperature-Aware Microarchitecture},
+  booktitle = {Proceedings of the 30th Annual International Symposium on Computer Architecture (ISCA '03)},
+  publisher = {ACM},
+  year      = {2003},
+  doi       = {10.1145/859618.859620}
+}
+
+@article{skadron2004temperature,
+  author    = {Skadron, Kevin and Stan, Mircea R. and Sankaranarayanan, Karthik and Huang, Wei and Velusamy, Sivakumar and Tarjan, David},
+  title     = {Temperature-Aware Microarchitecture: Modeling and Implementation},
+  journal   = {ACM Transactions on Architecture and Code Optimization},
+  year      = {2004},
+  volume    = {1},
+  number    = {1},
+  pages     = {94--125},
+  doi       = {10.1145/980152.980157}
+}
+
+% Example for the result-quality extension point (accuracy per corruption).
+% Published at ICLR, which has no DOI.
+@inproceedings{hendrycks2019benchmarking,
+  author        = {Hendrycks, Dan and Dietterich, Thomas},
+  title         = {Benchmarking Neural Network Robustness to Common Corruptions and Perturbations},
+  booktitle     = {International Conference on Learning Representations (ICLR)},
+  year          = {2019},
+  eprint        = {1903.12261},
+  archiveprefix = {arXiv}
+}
+
+% EdgeSimPy: catalogue of models and values; admission by memory.
+@article{souza2023edgesimpy,
+  author    = {Souza, Paulo S. and Ferreto, Tiago and Calheiros, Rodrigo N.},
+  title     = {{EdgeSimPy}: Python-Based Modeling and Simulation of Edge Computing Resource Management Policies},
+  journal   = {Future Generation Computer Systems},
+  year      = {2023},
+  volume    = {148},
+  pages     = {446--459},
+  doi       = {10.1016/j.future.2023.06.013}
+}
+
+% Related simulator, for comparison.
+@article{sonmez2018edgecloudsim,
+  author    = {Sonmez, Cagatay and Ozgovde, Atay and Ersoy, Cem},
+  title     = {{EdgeCloudSim}: An Environment for Performance Evaluation of Edge Computing Systems},
+  journal   = {Transactions on Emerging Telecommunications Technologies},
+  year      = {2018},
+  volume    = {29},
+  number    = {11},
+  doi       = {10.1002/ett.3493}
+}
+
+% Energy of switches and routers (used in EdgeSimPy); out of DeltaSim's scope.
+@inproceedings{conterato2019reducing,
+  author    = {Conterato, Marcelo da Silva and Ferreto, Tiago Coelho and Rossi, F{\'a}bio and Marques, Wagner dos Santos and de Souza, Paulo Silas Severo},
+  title     = {Reducing Energy Consumption in {SDN}-Based Data Center Networks through Flow Consolidation Strategies},
+  booktitle = {Proceedings of the 34th ACM/SIGAPP Symposium on Applied Computing (SAC '19)},
+  publisher = {ACM},
+  year      = {2019},
+  pages     = {1384--1391},
+  doi       = {10.1145/3297280.3297420}
+}

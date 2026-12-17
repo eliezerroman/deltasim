@@ -1,6 +1,6 @@
-# One entry per large file. Example (F2):
-# ["replay/resnet18-int8-imagenetc.csv.gz"]
-# url = "https://zenodo.org/records/<id>/files/resnet18-int8-imagenetc.csv.gz"
+# One entry per large file. Example:
+# ["llm-cache/scenario-b.jsonl.gz"]
+# url = "https://zenodo.org/records/<id>/files/scenario-b.jsonl.gz"
 # sha256 = "<64 hex chars>"
 # license = "CC-BY-4.0"
-# description = "Accuracy and latency of ResNet-18 INT8 per ImageNet-C corruption"
+# description = "LLM responses cached for the runs of scenario B"

@@ -17,6 +17,14 @@ break compatibility; configs and outputs carry their own `schema_version`.
   extension point only.
 - `docs/references.bib`: BibTeX of every reference of the edge model and of
   the models noted for later, each DOI checked against Crossref.
+- Study `studies/f2-spike`: a throwaway spike of the ns-3 side of the edge
+  model. It checks tasks over TCP through EN-DC, pauses at upload ends with
+  the result sent at the instant Python gives, two hosts at once, the uplink
+  path in scenario A, the cost of a pause, a persistent connection against
+  one per task, and KPMs unchanged with the edge off. Its result is in
+  ADR-0002. It found two settings the ns-3 side needs, both without a patch
+  to ns-O-RAN: 40 uplink HARQ processes, because ns-O-RAN's NR scheduler runs
+  out of them with 20, and explicit RNG streams for the edge's nodes.
 
 ### Changed
 - ADR-0001 confirmed with the advisor, amended by ADR-0002: no DNN replay

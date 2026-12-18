@@ -1,7 +1,7 @@
 # ADR-0002: Edge model and task offloading (F2)
 
-- Status: accepted on 2026-12-17. The result of the F2 spike goes into the
-  consequences when the spike is done.
+- Status: accepted on 2026-12-17. The result of the F2 spike was added to
+  the consequences on 2026-12-17.
 - Date: 2026-12-17
 - Deciders: Eliezer, advisor
 
@@ -102,9 +102,38 @@ replay, so tasks run only on the device itself, with no offloading.
 - Harder: every extra pause costs wall time; the `ControlBridge` protocol
   grows (events from ns-3, scheduling requests from Python); the C++ module
   grows, still with no patch to ns-O-RAN.
-- Spike result: to be filled in (upload and return over TCP, return at the
-  requested instant, two hosts in parallel, uplink path in scenario A, KPMs
-  with the edge off, cost of each pause, persistent connection against one
-  connection per task).
+- Spike result ([studies/f2-spike](../../studies/f2-spike/README.md),
+  2026-12-17): the decisions stand. Three seeds, 6 s each, functional checks
+  only.
+  - Tasks go up and come back over TCP through EN-DC.
+  - With a pause at each upload end, every result leaves at the instant
+    Python gives. Four ways of scheduling the return give the same tasks and
+    KPMs: none, the grid alone, events, requested wakes.
+  - Two hosts serve tasks at once.
+  - Scenario A's uplink goes over NR, and over LTE only while the RRC has the
+    UE on LTE.
+  - With the edge off, the KPMs are scenario A's.
+  - A pause costs about 1 ms of wall time on the spike's machine (debug
+    build), so pauses at events are cheap at F2's loads.
+  - A connection per task waits for the TCP handshake before its first byte
+    (median 14 ms to the MEC, 54 ms to the cloud), so decision 6 stands.
+- What the ns-3 side must do because of the spike; none of it patches
+  ns-O-RAN:
+  - Set `ns3::MmWavePhyMacCommon::NumHarqProcess` to 40. With the default of
+    20, ns-O-RAN's NR scheduler runs out of uplink HARQ processes and stops
+    at an assertion; from the source, a build without asserts would index
+    out of range. 40 leaves scenario A's KPMs unchanged.
+  - Build the edge's nodes with explicit RNG streams. With automatic streams,
+    the hosts' internet stacks shift the random draws of the scenario, and
+    the KPMs change with no task at all.
+  - Keep sockets by `Ptr` and close them outside their callbacks. A crash in
+    ns-3's TCP (SACK on a closing socket) in the per-task mode went away
+    after this; its cause was not isolated.
+  - Read the radio of each uplink transfer at the UE's PHY. ns-O-RAN's two
+    uplink E2 RLC files get the same traces.
+  - Choose TCP's minimum retransmission timeout and write it down: 1 s in
+    ns-3 (RFC 6298), 200 ms in Linux. A result lost in a congested downlink
+    waits for it.
 - Revisit if: the cost of pauses makes the per-task mode impractical;
   scenario A's uplink does not go over NR; the KPMs change with the edge off.
+  The spike found none of these.

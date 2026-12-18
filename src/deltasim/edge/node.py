@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Edge nodes in SimPy: a FIFO queue with c slots, and the clock they share.
+
+Each node runs tasks first come, first served, c at a time (ADR-0002,
+decision 7; ``kleinrock1975queueing``). Because execution times are known,
+a task's start and end are known when it arrives:
+
+    t_start = max(t_arrival, first free slot),  t_end = t_start + t_exec.
+
+:meth:`EdgeNode.submit` returns them at once, so the co-simulation can
+schedule the result's return without another pause; SimPy then runs the same
+queue, and the tests check that both agree.
+
+:class:`EdgeSim` holds the SimPy clock, in integer nanoseconds, and the nodes.
+The co-simulation advances it to each instant where ns-3 pauses
+(ADR-0002, decision 1) and reads each node's state there.
+"""
+
+from __future__ import annotations
+
+import heapq
+from collections.abc import Generator
+from dataclasses import dataclass
+from typing import Any
+
+import simpy
+
+from deltasim.edge.battery import Battery
+from deltasim.edge.compute import NS_PER_S, TaskCost, task_cost
+from deltasim.edge.profiles import DeviceProfile
+from deltasim.edge.tasks import Task, TaskClass
+
+
+@dataclass(frozen=True)
+class Admission:
+    """The answer to a submitted task: refused, or when it will start and end."""
+
+    task_id: int
+    node: str
+    accepted: bool
+    arrival_ns: int
+    start_ns: int | None = None
+    end_ns: int | None = None
+    cost: TaskCost | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class TaskRecord:
+    """A task that ran on a node, as SimPy ran it."""
+
+    task_id: int
+    node: str
+    arrival_ns: int
+    start_ns: int
+    end_ns: int
+    incremental_energy_j: float
+    total_energy_j: float
+
+    @property
+    def queue_ns(self) -> int:
+        return self.start_ns - self.arrival_ns
+
+
+@dataclass(frozen=True)
+class NodeState:
+    """A node at one instant. Integrals run from time 0."""
+
+    node: str
+    t_ns: int
+    slots: int
+    busy_slots: int
+    queued: int
+    busy_slot_ns: int  # ∫ busy slots dt
+    in_system_ns: int  # ∫ (busy + queued) dt
+    energy_j: float  # P_idle·t + incremental energy of every task so far
+    soc: float | None  # None without a battery
+    available: bool
+
+    @property
+    def utilization(self) -> float:
+        """Busy slots over slots, at this instant."""
+        return self.busy_slots / self.slots
+
+    def mean_utilization(self, since: NodeState) -> float:
+        """u = busy time / (c·Δt) between ``since`` and this state."""
+        span = self.t_ns - since.t_ns
+        if span <= 0:
+            return self.utilization
+        return (self.busy_slot_ns - since.busy_slot_ns) / (self.slots * span)
+
+
+class EdgeNode:
+    """One device, MEC server or cloud host."""
+
+    def __init__(self, env: simpy.Environment, name: str, profile: DeviceProfile) -> None:
+        self.env = env
+        self.name = name
+        self.profile = profile
+        self.battery = Battery.from_spec(profile.battery) if profile.battery else None
+        self.completed: list[TaskRecord] = []
+        self._slots = simpy.Resource(env, capacity=profile.slots)
+        self._free_at = [0] * profile.slots  # predicted instant each slot frees, a heap
+        self._costs: dict[str, TaskCost] = {}
+        self._busy = 0
+        self._queued = 0
+        self._task_power = 0.0
+        self._last_ns = int(env.now)
+        self._energy_j = 0.0
+        self._busy_slot_ns = 0
+        self._in_system_ns = 0
+
+    def cost(self, task_class: TaskClass) -> TaskCost:
+        """Time and power of one task of the class on this node."""
+        cost = self._costs.get(task_class.name)
+        if cost is None:
+            cost = self._costs[task_class.name] = task_cost(self.profile, task_class)
+        return cost
+
+    def submit(self, task: Task) -> Admission:
+        """Queue a task arriving now; say when it will start and end."""
+        now = int(self.env.now)
+        self._account(now)
+        if self.battery is not None and not self.battery.available(self._energy_j):
+            return Admission(task.task_id, self.name, False, now, reason="battery")
+        cost = self.cost(task.task_class)
+        start = max(now, heapq.heappop(self._free_at))
+        end = start + cost.exec_ns
+        heapq.heappush(self._free_at, end)
+        self._queued += 1
+        self.env.process(self._run(task, cost, now))
+        return Admission(task.task_id, self.name, True, now, start, end, cost)
+
+    def state(self) -> NodeState:
+        now = int(self.env.now)
+        self._account(now)
+        soc = available = None
+        if self.battery is not None:
+            soc = self.battery.soc(self._energy_j)
+            available = self.battery.available(self._energy_j)
+        return NodeState(
+            node=self.name,
+            t_ns=now,
+            slots=self.profile.slots,
+            busy_slots=self._busy,
+            queued=self._queued,
+            busy_slot_ns=self._busy_slot_ns,
+            in_system_ns=self._in_system_ns,
+            energy_j=self._energy_j,
+            soc=soc,
+            available=True if available is None else available,
+        )
+
+    def _run(self, task: Task, cost: TaskCost, arrival: int) -> Generator[Any, Any, None]:
+        with self._slots.request() as slot:
+            yield slot
+            start = int(self.env.now)
+            self._account(start)
+            self._queued -= 1
+            self._busy += 1
+            self._task_power += cost.task_power_w
+            yield self.env.timeout(cost.exec_ns)
+            end = int(self.env.now)
+            self._account(end)
+            self._busy -= 1
+            self._task_power -= cost.task_power_w
+            if not self._busy:
+                self._task_power = 0.0  # no rounding left over between busy periods
+            self.completed.append(
+                TaskRecord(
+                    task.task_id,
+                    self.name,
+                    arrival,
+                    start,
+                    end,
+                    cost.incremental_energy_j,
+                    cost.total_energy_j,
+                )
+            )
+
+    def _account(self, now: int) -> None:
+        span = now - self._last_ns
+        if span:
+            power = self.profile.idle_power_w.value + self._task_power
+            self._energy_j += power * span / NS_PER_S
+            self._busy_slot_ns += self._busy * span
+            self._in_system_ns += (self._busy + self._queued) * span
+            self._last_ns = now
+
+
+class EdgeSim:
+    """The SimPy clock (integer ns) and the nodes on it."""
+
+    def __init__(self) -> None:
+        self.env = simpy.Environment(initial_time=0)
+        self.nodes: dict[str, EdgeNode] = {}
+
+    @property
+    def now_ns(self) -> int:
+        return int(self.env.now)
+
+    def add_node(self, name: str, profile: DeviceProfile) -> EdgeNode:
+        if name in self.nodes:
+            raise ValueError(f"node '{name}' already exists")
+        node = self.nodes[name] = EdgeNode(self.env, name, profile)
+        return node
+
+    def advance(self, t_ns: int) -> None:
+        """Run every event up to and including ``t_ns``; the clock ends at ``t_ns``."""
+        if t_ns < self.now_ns:
+            raise ValueError(f"cannot go back from {self.now_ns} ns to {t_ns} ns")
+        if t_ns > self.now_ns:
+            self.env.run(until=t_ns)
+        while self.env.peek() <= t_ns:
+            self.env.step()
+
+    def submit(self, node: str, task: Task) -> Admission:
+        """Queue a task on a node at the current instant."""
+        return self.nodes[node].submit(task)
+
+    def next_event_ns(self) -> int | None:
+        """Instant of the next SimPy event, or None when nothing is scheduled."""
+        t = self.env.peek()
+        return None if t == float("inf") else int(t)
+
+    def state(self) -> dict[str, NodeState]:
+        return {name: node.state() for name, node in self.nodes.items()}
+
+    def pop_completed(self) -> list[TaskRecord]:
+        """Tasks finished since the last call, ordered by end, then id."""
+        done = [r for node in self.nodes.values() for r in node.completed]
+        for node in self.nodes.values():
+            node.completed = []
+        return sorted(done, key=lambda r: (r.end_ns, r.task_id))

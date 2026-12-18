@@ -1,0 +1,26 @@
+schema_version: 1
+name: tinker-edge-r
+type: device
+mode: measured
+description: >-
+  Asus Tinker Edge R running MobileNetV2 quantized to int8 with RKNN-Lite on
+  its NPU, as measured in DeepEdgeBench. No power ceiling: no source gives
+  one.
+slots: 1   # one inference at a time, as the benchmark ran them
+idle_power_w:
+  value: 4.932
+  source: {doi: 10.1109/IC2E52221.2021.00016, where: "Table III, idle power with LAN"}
+task_classes:
+  mobilenetv2-224:
+    exec_time_ms:
+      value: 19.3
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 4, RKNN-Lite on the NPU, int8 model"
+        note: "96.7 s for 5000 inferences in the authors' data (results/results.py), / 5000"
+    energy_j:
+      value: 0.115
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 5, RKNN-Lite on the NPU, int8 model"
+        note: "9.619 Wmin for 5000 inferences in the power run, x 60 / 5000"

@@ -68,13 +68,13 @@ def load_experiment(
     """Return the fully resolved experiment or raise :class:`ConfigError`."""
     path = Path(path)
     configs_dir = configs_dir or path.resolve().parent.parent
-    raw = _read_yaml(path)
+    raw = read_yaml(path)
     for item in overrides:
         _apply_override(raw, item, path)
     exp = _validate(Experiment, raw, path)
 
     scenario_path = configs_dir / "scenarios" / f"{exp.scenario.ref}.yaml"
-    scenario = _validate(ScenarioSpec, _read_yaml(scenario_path), scenario_path)
+    scenario = _validate(ScenarioSpec, read_yaml(scenario_path), scenario_path)
     ns3_args = _resolve_scenario_args(scenario, exp.scenario.params, path)
     ns3_args[scenario.period_arg] = exp.episode.control_period_ms / 1000
 
@@ -125,7 +125,7 @@ def load_experiment(
 # ---------------------------------------------------------------- helpers
 
 
-def _read_yaml(path: Path) -> dict[str, Any]:
+def read_yaml(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise ConfigError(path, ["file not found"])
     try:
@@ -141,10 +141,10 @@ def _validate(model: type[M], data: Mapping[str, Any], path: Path) -> M:
     try:
         return model.model_validate(data)
     except ValidationError as exc:
-        raise ConfigError(path, _explain(exc, model)) from None
+        raise ConfigError(path, explain_errors(exc, model)) from None
 
 
-def _explain(exc: ValidationError, model: type[BaseModel]) -> list[str]:
+def explain_errors(exc: ValidationError, model: type[BaseModel]) -> list[str]:
     problems = []
     for err in exc.errors():
         loc = ".".join(str(part) for part in err["loc"]) or "(top level)"
@@ -285,7 +285,7 @@ def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> 
     from deltasim.agents import registry  # registers the built-in agents
 
     agent_path = configs_dir / "agents" / f"{ref.ref}.yaml"
-    spec = _validate(AgentSpec, _read_yaml(agent_path), agent_path)
+    spec = _validate(AgentSpec, read_yaml(agent_path), agent_path)
     try:
         cls = registry.get(spec.kind)
     except PluginError as exc:
@@ -334,7 +334,7 @@ def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegr
     from deltasim.degradations.base import OBSERVATION_STAGES
 
     spec_path = configs_dir / "degradations" / f"{ref.ref}.yaml"
-    spec = _validate(DegradationSpec, _read_yaml(spec_path), spec_path)
+    spec = _validate(DegradationSpec, read_yaml(spec_path), spec_path)
     try:
         cls = registry.get(spec.kind)
     except PluginError as exc:

@@ -2,6 +2,7 @@
 """The ``deltasim`` command.
 
 deltasim validate configs/experiments/f0-noop.yaml
+deltasim validate configs/profiles/jetson-nano-tensorrt.yaml
 deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
 deltasim plugins
 deltasim config-schema > experiment.schema.json
@@ -79,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command in ("validate", "run"):
+        from deltasim.edge.loader import edge_file_kind
+
+        if edge_file_kind(args.config):
+            return _validate_edge_file(args)
         try:
             resolved = load_experiment(args.config, args.overrides, args.configs_dir)
         except ConfigError as exc:
@@ -152,6 +157,34 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+def _validate_edge_file(args: argparse.Namespace) -> int:
+    """``deltasim validate`` on a profile or a task class."""
+    from deltasim.edge.loader import check_edge_file
+    from deltasim.outputs.manifest import find_repo_root
+
+    if args.command == "run":
+        print(f"{args.config} is not an experiment; deltasim run takes one", file=sys.stderr)
+        return 2
+    if args.overrides:
+        print("--set works on experiment files only", file=sys.stderr)
+        return 2
+    repo = find_repo_root(args.config.resolve().parent)
+    bib = repo / "docs" / "references.bib" if repo else None
+    if bib is not None and not bib.is_file():
+        bib = None
+    try:
+        check = check_edge_file(args.config, args.configs_dir, bib)
+    except ConfigError as exc:
+        print(f"configuration error in {exc}", file=sys.stderr)
+        return 2
+    print(f"{args.config}: ok ({check.summary})")
+    if bib is None:
+        print("  DOIs not checked: there is no docs/references.bib above this file")
+    for warning in check.warnings:
+        print(f"warning in {args.config}: {warning}", file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":

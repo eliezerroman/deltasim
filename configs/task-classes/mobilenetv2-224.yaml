@@ -1,0 +1,19 @@
+schema_version: 1
+name: mobilenetv2-224
+description: >-
+  One MobileNetV2 (width 1.0) inference on a 224 x 224 RGB image, the task of
+  the measured profiles taken from DeepEdgeBench.
+d_in_bytes:
+  value: 150528
+  source: {derived: "224 x 224 pixels x 3 channels, 1 byte each (8-bit RGB)"}
+d_out_bytes:
+  value: 4000
+  source: {derived: "1000 class scores, 4 bytes each (float32)"}
+work:
+  value: 3.0e+8
+  unit: mac
+  source: {doi: 10.1109/CVPR.2018.00474, where: "Table 4, 300 M multiply-adds"}
+memory_bytes:
+  value: 1.36e+7
+  source: {derived: "3.4 M parameters (Table 4 of sandler2018mobilenetv2) x 4 bytes (float32)"}
+# deadline_ms (t_max) is optional; this class has none.

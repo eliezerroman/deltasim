@@ -319,6 +319,7 @@ source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "simpy" },
 ]
 
 [package.optional-dependencies]
@@ -340,6 +341,7 @@ requires-dist = [
     { name = "nsoran", marker = "extra == 'ns3'", specifier = "==0.0.2" },
     { name = "pydantic", specifier = ">=2.7,<3" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "simpy", specifier = ">=4.1,<5" },
 ]
 provides-extras = ["ns3"]
 
@@ -1883,6 +1885,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/97/b7/a4ba794666afee693c5fdb318ad9bdb78382dbfbd2efcfaeb3cd8a937aff/sem-0.3.9.1.tar.gz", hash = "sha256:ccb08c786e922c8dd0b5e897965fed59e5c9d5b7d53cacc3c332da1f6446a9dd", size = 41776, upload-time = "2024-07-10T12:19:55.907Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f7/79/b42e9b44ffadc78044fca5a6ed1eab5a79da978dc92f1434410a00dc9688/sem-0.3.9.1-py3-none-any.whl", hash = "sha256:06e7d17c9b30d59d06f7227dc5df80c81af2f4486c5e78f98b4389be4f57cb4b", size = 44660, upload-time = "2024-07-10T12:19:51.424Z" },
+]
+
+[[package]]
+name = "simpy"
+version = "4.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4a/38/fb393d1a5c2f35b65609e8d3c39d1508ada6a767c7e624ffa16ed3e84ffd/simpy-4.1.2.tar.gz", hash = "sha256:76ef36b71e0436ba94e55febc001c78879e493a323f045bbcfbb0b216e9b1fbc", size = 410129, upload-time = "2026-05-24T04:37:12.834Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ee/ed/07a1e054922c16b2c18ca3598771936c344d52337b8aaf0f1e3ed8b223dc/simpy-4.1.2-py3-none-any.whl", hash = "sha256:43071f84b6512c9b4fcb33ef057f240ccb1d1f3b263f9b4f9229d072e310b372", size = 27375, upload-time = "2026-05-24T04:37:11.74Z" },
 ]
 
 [[package]]

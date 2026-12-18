@@ -1,0 +1,31 @@
+schema_version: 1
+name: jetson-nano-cpu
+type: device
+mode: measured
+description: >-
+  NVIDIA Jetson Nano running MobileNetV2 (float32) with TensorFlow Lite on
+  its CPU, as measured in DeepEdgeBench.
+slots: 1   # one inference at a time, as the benchmark ran them
+idle_power_w:
+  value: 1.391
+  source: {doi: 10.1109/IC2E52221.2021.00016, where: "Table III, idle power with LAN"}
+power_ceiling_w:
+  value: 10
+  source:
+    doi: 10.1109/HORA49412.2020.9152915
+    where: "Table I, power under load of the Jetson Nano (5-10 W)"
+    note: "the board's specified power, not a measurement; used only as a ceiling"
+task_classes:
+  mobilenetv2-224:
+    exec_time_ms:
+      value: 181
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 4, TensorFlow Lite on the CPU"
+        note: "905.1 s for 5000 inferences in the authors' data (results/results.py), / 5000"
+    energy_j:
+      value: 0.628
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 5, TensorFlow Lite on the CPU"
+        note: "52.3 Wmin for 5000 inferences in the power run, x 60 / 5000"

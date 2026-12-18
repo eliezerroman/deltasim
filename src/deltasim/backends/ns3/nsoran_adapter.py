@@ -16,6 +16,12 @@ not fit DeltaSim. Everything here was read in nsoran 0.0.2
   ``v[0]`` and drops falsy lists), and each becomes ``--name=value``.
 * ``reset(seed=...)`` does not reach ns-3; the seed goes as ``RngRun``.
 * The datalake reads the ``ues`` parameter, so scenarios must accept it.
+* ``reset()`` and ``step()`` call ``_wait_data_availability`` right after
+  ns-3 is started or released, and read the KPMs right after it returns.
+  With the edge on (F2), ns-3 also pauses between two grid instants; the
+  override below answers those pauses itself and returns only at a grid
+  pause, so ``step()`` still covers one period T. Nothing of nsoran's
+  ``step()`` is copied or replaced.
 """
 
 from __future__ import annotations
@@ -26,6 +32,13 @@ from typing import Any, ClassVar
 
 from nsoran.ns_env import NsOranEnv
 
+from deltasim.backends.ns3.edge_protocol import (
+    EdgeLink,
+    EdgeProtocolError,
+    EdgeSetup,
+    Pause,
+    PauseHandler,
+)
 from deltasim.kpm import KpmReader
 from deltasim.types import Action, KpmRow, SetLteSplit
 
@@ -55,7 +68,14 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
         program: str,
         ns3_args: Mapping[str, object],
         output_folder: Path,
+        edge: EdgeSetup | None = None,
+        pause_handler: PauseHandler | None = None,
     ) -> None:
+        self._edge = edge
+        self._pause_handler = pause_handler
+        self.edge_link: EdgeLink | None = None
+        self.last_pause: Pause | None = None
+        """The last grid pause of the episode (edge on only)."""
         self._reader: KpmReader | None = None
         self._last_rows: dict[str, list[KpmRow]] = {}
         self._next_action_id = 1
@@ -76,10 +96,38 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
     def configure_and_build_ns3(self) -> None:
         """ns-3 is built once by ns3/scripts/build-ns3.sh, never at run time."""
 
+    def start_sim(self) -> None:
+        """A new episode: a new run folder, so a new edge link."""
+        self.edge_link = EdgeLink(self._edge) if self._edge is not None else None
+        self.last_pause = None
+        super().start_sim()
+
     def _wait_data_availability(self, timeout: float = 0.5) -> None:
-        """nsoran waits 10 s per poll, so the end of every episode cost 10 s of
-        wall time (measured in F0). Polling every 0.5 s keeps the same logic."""
-        super()._wait_data_availability(timeout=timeout)
+        """Wait until ns-3 pauses on the grid, or ends.
+
+        nsoran waits 10 s per poll, so the end of every episode cost 10 s of
+        wall time (measured in F0); polling every 0.5 s keeps the same logic.
+
+        With the edge on, every pause (grid, event or wake) is handed to the
+        pause handler, whose requests are written while ns-3 waits. A pause
+        off the grid is then released here, without returning to nsoran, so
+        the agent only sees the grid.
+        """
+        while True:
+            super()._wait_data_availability(timeout=timeout)
+            link = self.edge_link
+            if link is None or self.sim_process.poll() is not None:
+                return  # the edge is off, or ns-3 has ended
+            sim_path = Path(self.sim_path)
+            pause = link.read_pause(sim_path)
+            if pause is None:
+                raise EdgeProtocolError("ns-3 paused without writing a new edge pause file")
+            requests = self._pause_handler(pause) if self._pause_handler is not None else ()
+            link.write(sim_path, requests)
+            if pause.reason == "grid":
+                self.last_pause = pause
+                return
+            self.controlSemaphore.release()
 
     def read_streams(self) -> None:
         """nsoran reopens stdout/stderr with mode 'w+' on every poll, keeping

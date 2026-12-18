@@ -17,6 +17,11 @@
  * and applies each action at its own simulated instant. DeltaSim's
  * OutcomeRecorder measures what each UE receives (outcome.csv).
  *
+ * The edge (F2, ADR-0002) is off by default. --edgeHosts turns it on: the
+ * hosts it lists are created behind the PGW, every UE gets a TaskOffloadApp
+ * and every host a TaskServer, and the ControlBridge also pauses at the
+ * edge's events. Tasks leave only when the Python side asks for them.
+ *
  * Examples (offline, no Python side):
  *   ./ns3 run "deltasim-scenario-a --simTime=2 --RngRun=1"
  *   ./ns3 run "deltasim-scenario-a --simTime=2 --actionsFileName=deltasim_actions.csv"
@@ -25,6 +30,7 @@
 #include "ns3/applications-module.h"
 #include "ns3/control-bridge.h"
 #include "ns3/core-module.h"
+#include "ns3/edge-offload.h"
 #include "ns3/internet-module.h"
 #include "ns3/lte-enb-net-device.h"
 #include "ns3/mc-ue-net-device.h"
@@ -78,6 +84,9 @@ main(int argc, char* argv[])
     uint32_t udpIntervalUs = 1000;       // 1280 B every 1 ms ~ 10 Mb/s per UE
     bool fixedStartTime = true;          // KPM timestamps in simulated ms
     std::string e2TermIp = "10.0.2.10";  // only used when enableE2FileLogging=false
+    std::string edgeHosts = "";          // name:rate:delay,...; empty = edge off
+    uint32_t edgeConnectAtMs = 500;      // the UEs open their TCP connections then
+    uint32_t edgeTcpMinRtoMs = 200;      // Linux's TCP_RTO_MIN; ns-3's default is 1 s
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("ues", "Number of UEs attached to the gNB", ues);
@@ -98,6 +107,16 @@ main(int argc, char* argv[])
     cmd.AddValue("fixedStartTime", "KPM timestamps start at 0 instead of wall-clock time",
                  fixedStartTime);
     cmd.AddValue("e2TermIp", "IP of the RIC E2 termination (online mode only)", e2TermIp);
+    cmd.AddValue("edgeHosts",
+                 "Edge hosts behind the PGW, name:rate:delay separated by commas "
+                 "(empty: no edge)",
+                 edgeHosts);
+    cmd.AddValue("edgeConnectAtMs",
+                 "When the UEs open their TCP connections to the edge hosts (ms)",
+                 edgeConnectAtMs);
+    cmd.AddValue("edgeTcpMinRtoMs",
+                 "Minimum retransmission timeout of the edge's TCP sockets (ms)",
+                 edgeTcpMinRtoMs);
     cmd.Parse(argc, argv);
 
     NS_ABORT_MSG_IF(ues == 0, "ues must be >= 1");
@@ -105,6 +124,8 @@ main(int argc, char* argv[])
     NS_ABORT_MSG_IF(minSpeed > maxSpeed, "minSpeed must be <= maxSpeed");
     NS_ABORT_MSG_IF(useSemaphores && actionsFileName.empty(),
                     "useSemaphores needs actionsFileName: the ControlBridge runs the lockstep");
+    NS_ABORT_MSG_IF(!edgeHosts.empty() && actionsFileName.empty(),
+                    "edgeHosts needs actionsFileName: the ControlBridge runs the edge's pauses");
 
     // ---- E2 / KPM reporting
     Config::SetDefault("ns3::MmWaveHelper::E2ModeLte", BooleanValue(true));
@@ -134,6 +155,13 @@ main(int argc, char* argv[])
     Config::SetDefault("ns3::MmWavePhyMacCommon::Bandwidth", DoubleValue(20e6));
     Config::SetDefault("ns3::MmWavePhyMacCommon::CenterFreq", DoubleValue(3.5e9));
     Config::SetDefault("ns3::LteEnbRrc::SecondaryCellHandoverMode", StringValue("DynamicTtt"));
+    // 40 HARQ processes instead of the default 20. With 20, uplink traffic
+    // (the edge's task uploads) runs ns-O-RAN's NR scheduler out of uplink
+    // HARQ processes and stops it at an assertion (F2 spike, ADR-0002). Set
+    // always, edge on or off, so that scenario A has one configuration; with
+    // no uplink traffic the KPMs are byte for byte those of 20 (checked when
+    // this line was added).
+    Config::SetDefault("ns3::MmWavePhyMacCommon::NumHarqProcess", UintegerValue(40));
 
     Ptr<MmWaveHelper> mmwaveHelper = CreateObject<MmWaveHelper>();
     mmwaveHelper->SetPathlossModelType("ns3::ThreeGppUmiStreetCanyonPropagationLossModel");
@@ -251,6 +279,7 @@ main(int argc, char* argv[])
 
     // ---- Control: lockstep handshake and actions at their own instant
     Ptr<deltasim::ControlBridge> bridge;
+    Ptr<deltasim::EdgeOffload> edge;
     if (!actionsFileName.empty())
     {
         bridge = CreateObjectWithAttributes<deltasim::ControlBridge>(
@@ -258,6 +287,19 @@ main(int argc, char* argv[])
             StringValue(actionsFileName),
             "UseSemaphores",
             BooleanValue(useSemaphores));
+        // ---- Edge (F2): created last, so that everything above is built as
+        // without it (see EdgeHostHelper on random streams).
+        if (!edgeHosts.empty())
+        {
+            edge = CreateObjectWithAttributes<deltasim::EdgeOffload>(
+                "Hosts",
+                StringValue(edgeHosts),
+                "ConnectAt",
+                TimeValue(MilliSeconds(edgeConnectAtMs)),
+                "TcpMinRto",
+                TimeValue(MilliSeconds(edgeTcpMinRtoMs)));
+            edge->Install(epcHelper->GetPgwNode(), ueDevs, bridge);
+        }
         bridge->Install(DynamicCast<LteEnbNetDevice>(lteEnbDevs.Get(0)),
                         Seconds(indicationPeriodicity));
     }
@@ -265,7 +307,8 @@ main(int argc, char* argv[])
     NS_LOG_UNCOND("deltasim-scenario-a: ues=" << ues << " simTime=" << simTime
                                               << " T=" << indicationPeriodicity
                                               << " useSemaphores=" << useSemaphores
-                                              << " actionsFileName=" << actionsFileName);
+                                              << " actionsFileName=" << actionsFileName
+                                              << " edgeHosts=" << edgeHosts);
 
     Simulator::Stop(Seconds(simTime));
     Simulator::Run();

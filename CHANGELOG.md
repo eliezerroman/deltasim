@@ -51,7 +51,35 @@ break compatibility; configs and outputs carry their own `schema_version`.
   designed but not implemented. The file formats are in the configuration
   reference.
 
+- The ns-3 side of the edge model (step 4 of F2). With `--edgeHosts`,
+  scenario A builds hosts behind the PGW (rate and one-way delay each), a
+  task server on each, and one TCP connection per (UE, host), opened at
+  `--edgeConnectAtMs` (500 ms) and kept for the episode. A task's bytes go up
+  over EN-DC; its result comes back at the instant Python asks. The
+  `ControlBridge` also pauses ns-3 at every upload end and result end and at
+  every instant Python asks for (`wake`), with a pause file before each
+  pause and a requests file read after it; agents still step on the grid
+  only. ns-3 writes `pauses.csv` and `edge_transfers.csv` (bytes, start, end
+  and the transport-block bytes each radio carried for the UE). TCP uses
+  ns-3's defaults with 1400-byte segments and a minimum retransmission
+  timeout of 200 ms, Linux's (`--edgeTcpMinRtoMs`; ns-3's default is RFC
+  6298's 1 s). The protocol is in `docs/reference/edge-protocol.md`.
+- Python side of the protocol: `deltasim.backends.ns3.edge_protocol`
+  (`EdgeSetup`, `EdgeLink`, the pause and request types), checked before
+  every write; `Ns3Backend(edge=..., pause_handler=...)` calls the handler at
+  every pause and returns to the agents at the grid. The coupling to the
+  SimPy edge model and the YAML for hosts come in step 5.
+- Integration tests of the edge in ns-3 (`tests/integration/test_edge_ns3.py`).
+
 ### Changed
+- Scenario A sets 40 NR HARQ processes instead of 20, edge on or off: with
+  20, task uploads stop ns-O-RAN's NR scheduler at an assertion (F2 spike).
+  Without the edge the KPM files and `outcome.csv` are byte for byte those
+  of 20 (seeds 1 and 2). With the edge on, the TCP handshakes at
+  `ConnectAt` are traffic on each UE's radio, so the KPMs differ slightly
+  from a run without the edge from then on; hosts alone change nothing.
+- The ns-3 module needs `libapplications`, `libpoint-to-point` and
+  `libinternet` too; rebuild the Docker image after updating.
 - ADR-0001 confirmed with the advisor, amended by ADR-0002: no DNN replay
   tables among the large data (decision 3); result quality joins the
   extensions in code, designed only (decision 5).

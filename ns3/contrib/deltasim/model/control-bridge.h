@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace ns3
 {
@@ -38,6 +40,28 @@ namespace deltasim
  * Without lockstep (UseSemaphores=false) steps 2-4 still run, so a test can
  * pre-write the actions file and run ns-3 alone.
  *
+ * With the edge on (EnableEdge, F2), ns-3 also pauses at the instant of
+ * every edge event (a task reached its host, a result reached its UE) and
+ * at every instant Python asked for (ADR-0002, decision 1). Every pause,
+ * on the grid or not, runs the same handshake and is preceded by the pause
+ * file:
+ *       pause,<seq>,<t_ns>,<grid|event|wake>
+ *       upload_end,<task_id>,<host>,<t_ns>      (one line per event)
+ *       result_end,<task_id>,<t_ns>
+ * After it is released, the bridge reads the requests file and empties it:
+ *       send,<task_id>,<imsi>,<host>,<d_in>,<d_out>,<t_ns>
+ *       return,<task_id>,<t_ns>
+ *       wake,<t_ns>
+ * Actions are still read on the grid only. The events ns-3 handles at one
+ * instant before its pause runs share that pause, and events or wakes at a
+ * grid instant handled before the decision point go in the grid pause. ns-3
+ * runs the events of one instant in the order they were scheduled, so an
+ * event handled at an instant after its pause (rare) gets another pause at
+ * the same instant; a wake adds no pause at an instant that has one. Every pause
+ * gets a line in the pauses file, with the wall time ns-3 spent blocked in
+ * it. With the edge off, nothing of this exists and the bridge does exactly
+ * what it did before F2.
+ *
  * The eNB's own control path must be off (ControlFileName empty and
  * UseSemaphores false on LteEnbNetDevice), or two readers would wait on the
  * same semaphores.
@@ -55,6 +79,24 @@ class ControlBridge : public Object
      * \param period the control period T, equal to the E2 KPM period
      */
     void Install(Ptr<LteEnbNetDevice> enb, Time period);
+
+    /// Python's "send" request: task, UE, host, D_in, D_out, instant.
+    using SendFn = std::function<void(uint64_t, uint64_t, const std::string&, uint32_t, uint32_t, Time)>;
+    /// Python's "return" request: task, instant.
+    using ReturnFn = std::function<void(uint64_t, Time)>;
+
+    /**
+     * Turn on the edge's pauses and requests. Call before Install.
+     * \param send carries out a "send" request (EdgeOffload::Send)
+     * \param ret carries out a "return" request (EdgeOffload::Return)
+     */
+    void EnableEdge(SendFn send, ReturnFn ret);
+
+    /**
+     * An edge event happened now, given as its line of the pause file. ns-3
+     * pauses at this instant, once for all the events of the instant.
+     */
+    void Notify(const std::string& event);
 
   protected:
     void DoDispose() override;
@@ -74,6 +116,10 @@ class ControlBridge : public Object
     void DecisionPoint();
     void Handshake();
     void ReadActions();
+    void Pause(const std::string& reason);
+    void EventPause();
+    void WakePause();
+    size_t ReadRequests();
     void Apply(uint64_t id);
     void Record(const PendingAction& a, const std::string& tApplied, const std::string& status);
     void Finish();
@@ -89,6 +135,20 @@ class ControlBridge : public Object
     std::map<uint64_t, PendingAction> m_pending;
     std::ofstream m_applied;
     bool m_finished;
+
+    // Edge (F2); unused while m_edge is false.
+    bool m_edge;
+    SendFn m_send;
+    ReturnFn m_return;
+    std::string m_pauseFile;
+    std::string m_requestsFile;
+    std::string m_pausesFile;
+    std::ofstream m_pauses;
+    std::vector<std::string> m_events; // waiting for the pause of their instant
+    bool m_eventPauseScheduled;
+    uint64_t m_seq;
+    Time m_nextGrid;  // instant of the next grid pause
+    Time m_lastPause; // instant of the last pause, -1 ns before the first
 };
 
 } // namespace deltasim

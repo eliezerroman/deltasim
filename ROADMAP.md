@@ -52,8 +52,9 @@ the work allows. When time runs short, scope is cut in the order of the
   3. the Python core of the edge (tasks, profiles, SimPy nodes, radio energy),
      in parallel with the spike (done: `src/deltasim/edge`, with the models in
      [docs/reference/edge-models.md](docs/reference/edge-models.md));
-  4. the ns-3 side (TaskOffloadApp, task server, pauses in the
-     `ControlBridge`);
+  4. the ns-3 side: TaskOffloadApp, task server, pauses in the
+     `ControlBridge` (done, with the protocol in
+     [docs/reference/edge-protocol.md](docs/reference/edge-protocol.md));
   5. the coupling of both and the policy mode;
   6. the per-task mode;
   7. gate G2 and v0.3.0.

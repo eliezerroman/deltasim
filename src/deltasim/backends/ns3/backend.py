@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deltasim.backends.base import BackendInfo
+from deltasim.backends.ns3.edge_protocol import EdgeSetup, PauseHandler
 from deltasim.types import Action, Observation, StepResult
 
 if TYPE_CHECKING:
@@ -36,6 +37,11 @@ class Ns3Backend:
         program: scenario program, e.g. ``deltasim-scenario-a``.
         ns3_args: resolved scenario arguments (ns-3 names).
         control_period_ms: T, the period between two synchronisation points.
+        edge: the edge hosts (F2); ``None`` leaves the edge off.
+        pause_handler: called at every pause of ns-3 with the edge on, grid
+            pauses included; what it returns is sent to ns-3 before it goes
+            on (see ``edge_protocol.py``). ``start`` and ``step`` still
+            return at grid pauses only.
     """
 
     def __init__(
@@ -44,11 +50,18 @@ class Ns3Backend:
         program: str,
         ns3_args: Mapping[str, object],
         control_period_ms: int,
+        *,
+        edge: EdgeSetup | None = None,
+        pause_handler: PauseHandler | None = None,
     ) -> None:
+        if pause_handler is not None and edge is None:
+            raise ValueError("a pause handler needs the edge (edge=EdgeSetup(...))")
         self.ns3_path = ns3_path
         self.program = program
-        self.ns3_args = dict(ns3_args)
+        self.ns3_args = {**ns3_args, **(edge.ns3_args() if edge is not None else {})}
         self.period_ms = control_period_ms
+        self.edge = edge
+        self.pause_handler = pause_handler
         self._env: LockstepEnv | None = None
         self._k = 0
 
@@ -62,6 +75,8 @@ class Ns3Backend:
             program=self.program,
             ns3_args={**self.ns3_args, "RngRun": seed},
             output_folder=workdir,
+            edge=self.edge,
+            pause_handler=self.pause_handler,
         )
         kpm, _ = self._env.reset(seed=seed)
         self._check_process()

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Ns3Backend turns a crashed ns-3 process into an error (no ns-3 needed)."""
+"""Ns3Backend turns a crashed ns-3 process into an error and passes the edge on
+to ns-3 (no ns-3 needed)."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from deltasim.backends.ns3.backend import Ns3Backend, Ns3ProcessError, stderr_tail
+from deltasim.backends.ns3.edge_protocol import EdgeHost, EdgeSetup
 
 
 def backend_with_process(tmp_path: Path, returncode: int | None) -> Ns3Backend:
@@ -37,3 +39,22 @@ def test_stderr_tail_without_output(tmp_path: Path) -> None:
     assert stderr_tail(tmp_path) == "(no stderr file)"
     (tmp_path / "stderr").write_text("")
     assert stderr_tail(tmp_path) == "(stderr is empty)"
+
+
+def test_edge_adds_its_program_arguments(tmp_path: Path) -> None:
+    edge = EdgeSetup((EdgeHost("mec", 10**9, 2_000_000),), connect_at_ms=700)
+    backend = Ns3Backend(tmp_path, "deltasim-scenario-a", {"simTime": 2}, 100, edge=edge)
+    assert backend.ns3_args == {
+        "simTime": 2,
+        "edgeHosts": "mec:1000000000bps:2000000ns",
+        "edgeConnectAtMs": 700,
+        "edgeTcpMinRtoMs": 200,
+    }
+    assert Ns3Backend(tmp_path, "deltasim-scenario-a", {"simTime": 2}, 100).ns3_args == {
+        "simTime": 2
+    }
+
+
+def test_pause_handler_needs_the_edge(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="edge"):
+        Ns3Backend(tmp_path, "deltasim-scenario-a", {}, 100, pause_handler=lambda pause: ())

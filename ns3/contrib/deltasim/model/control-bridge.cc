@@ -8,6 +8,7 @@
 #include "ns3/string.h"
 
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <semaphore.h>
@@ -28,6 +29,7 @@ namespace
 
 const char* const APPLIED_HEADER =
     "action_id,imsi,lte_fraction,t_obs_ms,t_dec_ns,t_apply_ns,t_applied_ns,status\n";
+const char* const PAUSES_HEADER = "seq,t_ns,reason,events,requests,blocked_us\n";
 
 /* Folder name used in the semaphore names. nsoran names them after the last
  * component of the run folder, and ns-O-RAN reads that folder from path.txt
@@ -96,13 +98,32 @@ ControlBridge::GetTypeId()
                           "period to reach their files.",
                           TimeValue(MilliSeconds(5)),
                           MakeTimeAccessor(&ControlBridge::m_decisionOffset),
-                          MakeTimeChecker(Time(0)));
+                          MakeTimeChecker(Time(0)))
+            .AddAttribute("EdgePauseFile",
+                          "Edge only: file written at every pause, before the handshake",
+                          StringValue("edge_pause.csv"),
+                          MakeStringAccessor(&ControlBridge::m_pauseFile),
+                          MakeStringChecker())
+            .AddAttribute("EdgeRequestsFile",
+                          "Edge only: file the Python side writes requests to during a pause",
+                          StringValue("edge_requests.csv"),
+                          MakeStringAccessor(&ControlBridge::m_requestsFile),
+                          MakeStringChecker())
+            .AddAttribute("PausesFile",
+                          "Edge only: one line per pause, with the wall time spent in it",
+                          StringValue("pauses.csv"),
+                          MakeStringAccessor(&ControlBridge::m_pausesFile),
+                          MakeStringChecker());
     return tid;
 }
 
 ControlBridge::ControlBridge()
     : m_useSemaphores(false),
-      m_finished(false)
+      m_finished(false),
+      m_edge(false),
+      m_eventPauseScheduled(false),
+      m_seq(0),
+      m_lastPause(NanoSeconds(-1))
 {
 }
 
@@ -146,22 +167,195 @@ ControlBridge::Install(Ptr<LteEnbNetDevice> enb, Time period)
         }
     }
 
+    if (m_edge)
+    {
+        m_pauses.open(m_pausesFile, std::ios::out | std::ios::trunc);
+        NS_ABORT_MSG_IF(!m_pauses, "ControlBridge: cannot write " << m_pausesFile);
+        m_pauses << PAUSES_HEADER << std::flush;
+        std::ofstream requests(m_requestsFile, std::ios::out | std::ios::trunc);
+        NS_ABORT_MSG_IF(!requests, "ControlBridge: cannot write " << m_requestsFile);
+        m_nextGrid = m_period + m_decisionOffset;
+    }
+
     Simulator::Schedule(m_period + m_decisionOffset, &ControlBridge::DecisionPoint, this);
     Simulator::ScheduleDestroy(&ControlBridge::Finish, this);
     NS_LOG_INFO("ControlBridge installed: T=" << m_period.As(Time::MS) << ", decisions at k*T+"
                                               << m_decisionOffset.As(Time::MS)
-                                              << ", lockstep=" << m_useSemaphores);
+                                              << ", lockstep=" << m_useSemaphores
+                                              << ", edge=" << m_edge);
+}
+
+void
+ControlBridge::EnableEdge(SendFn send, ReturnFn ret)
+{
+    NS_ABORT_MSG_IF(m_enb != nullptr, "ControlBridge: call EnableEdge before Install");
+    NS_ABORT_MSG_IF(!send || !ret, "ControlBridge: EnableEdge needs both functions");
+    m_edge = true;
+    m_send = std::move(send);
+    m_return = std::move(ret);
 }
 
 void
 ControlBridge::DecisionPoint()
 {
+    if (m_edge)
+    {
+        m_nextGrid = Simulator::Now() + m_period;
+        Pause("grid");
+    }
+    else
+    {
+        // Exactly what the bridge did before F2.
+        if (m_useSemaphores)
+        {
+            Handshake();
+        }
+        ReadActions();
+    }
+    Simulator::Schedule(m_period, &ControlBridge::DecisionPoint, this);
+}
+
+void
+ControlBridge::Notify(const std::string& event)
+{
+    NS_ABORT_MSG_IF(!m_edge, "ControlBridge: edge event with the edge off: " << event);
+    m_events.push_back(event);
+    if (!m_eventPauseScheduled)
+    {
+        // After the other events of this instant: they share the pause.
+        m_eventPauseScheduled = true;
+        Simulator::ScheduleNow(&ControlBridge::EventPause, this);
+    }
+}
+
+void
+ControlBridge::EventPause()
+{
+    m_eventPauseScheduled = false;
+    if (m_events.empty())
+    {
+        return; // another pause at this instant took them
+    }
+    if (Simulator::Now() == m_nextGrid)
+    {
+        return; // the grid pause of this instant, still to come, takes them
+    }
+    Pause("event");
+}
+
+void
+ControlBridge::WakePause()
+{
+    const Time now = Simulator::Now();
+    if (now == m_nextGrid || now == m_lastPause)
+    {
+        return; // a pause at this instant, before or after, already gives Python control
+    }
+    Pause("wake");
+}
+
+void
+ControlBridge::Pause(const std::string& reason)
+{
+    const Time now = Simulator::Now();
+    ++m_seq;
+    {
+        std::ofstream pause(m_pauseFile, std::ios::out | std::ios::trunc);
+        NS_ABORT_MSG_IF(!pause, "ControlBridge: cannot write " << m_pauseFile);
+        pause << "pause," << m_seq << ',' << now.GetNanoSeconds() << ',' << reason << '\n';
+        for (const std::string& e : m_events)
+        {
+            pause << e << '\n';
+        }
+    }
+    const size_t nEvents = m_events.size();
+    m_events.clear();
+    m_lastPause = now;
+
+    const auto t0 = std::chrono::steady_clock::now();
     if (m_useSemaphores)
     {
         Handshake();
     }
-    ReadActions();
-    Simulator::Schedule(m_period, &ControlBridge::DecisionPoint, this);
+    const auto blockedUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now() - t0)
+                               .count();
+    if (reason == "grid")
+    {
+        ReadActions();
+    }
+    const size_t nRequests = ReadRequests();
+    m_pauses << m_seq << ',' << now.GetNanoSeconds() << ',' << reason << ',' << nEvents << ','
+             << nRequests << ',' << blockedUs << '\n'
+             << std::flush;
+}
+
+size_t
+ControlBridge::ReadRequests()
+{
+    std::ifstream in(m_requestsFile);
+    if (!in)
+    {
+        return 0;
+    }
+    const Time now = Simulator::Now();
+    size_t n = 0;
+    std::string line;
+    while (std::getline(in, line))
+    {
+        if (line.empty())
+        {
+            continue;
+        }
+        const std::vector<std::string> f = SplitCsv(line);
+        ++n;
+        try
+        {
+            if (f.size() == 7 && f[0] == "send")
+            {
+                const int64_t t = std::stoll(f[6]);
+                const unsigned long long dIn = std::stoull(f[4]);
+                const unsigned long long dOut = std::stoull(f[5]);
+                NS_ABORT_MSG_IF(t < now.GetNanoSeconds(),
+                                "ControlBridge: send in the past: '" << line << "'");
+                NS_ABORT_MSG_IF(dIn > UINT32_MAX || dOut > UINT32_MAX,
+                                "ControlBridge: d_in and d_out must fit 32 bits: '" << line
+                                                                                    << "'");
+                m_send(std::stoull(f[1]),
+                       std::stoull(f[2]),
+                       f[3],
+                       static_cast<uint32_t>(dIn),
+                       static_cast<uint32_t>(dOut),
+                       NanoSeconds(t));
+            }
+            else if (f.size() == 3 && f[0] == "return")
+            {
+                const int64_t t = std::stoll(f[2]);
+                NS_ABORT_MSG_IF(t < now.GetNanoSeconds(),
+                                "ControlBridge: return in the past: '" << line << "'");
+                m_return(std::stoull(f[1]), NanoSeconds(t));
+            }
+            else if (f.size() == 2 && f[0] == "wake")
+            {
+                const int64_t t = std::stoll(f[1]);
+                NS_ABORT_MSG_IF(t <= now.GetNanoSeconds(),
+                                "ControlBridge: wake not in the future: '" << line << "'");
+                Simulator::Schedule(NanoSeconds(t) - now, &ControlBridge::WakePause, this);
+            }
+            else
+            {
+                NS_FATAL_ERROR("ControlBridge: bad request '" << line << "' in "
+                                                              << m_requestsFile);
+            }
+        }
+        catch (const std::logic_error&)
+        {
+            NS_FATAL_ERROR("ControlBridge: cannot parse '" << line << "' in " << m_requestsFile);
+        }
+    }
+    in.close();
+    std::ofstream truncate(m_requestsFile, std::ios::out | std::ios::trunc);
+    return n;
 }
 
 void
@@ -294,6 +488,10 @@ ControlBridge::Finish()
     {
         m_applied.close();
     }
+    if (m_pauses.is_open())
+    {
+        m_pauses.close();
+    }
 }
 
 void
@@ -301,6 +499,8 @@ ControlBridge::DoDispose()
 {
     Finish();
     m_enb = nullptr;
+    m_send = nullptr;
+    m_return = nullptr;
     Object::DoDispose();
 }
 

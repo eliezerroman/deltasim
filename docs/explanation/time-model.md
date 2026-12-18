@@ -14,7 +14,10 @@ t_k = k·T and pauses at the decision instant t_dec = t_k + 5 ms (ns-O-RAN's
 margin for the reports to be written; see
 [architecture](architecture.md#one-control-step)).
 While ns-3 is paused, the agents decide, so in simulated time no time passes
-between the observation and the decision. The time a real system would need
+between the observation and the decision. (With the edge of F2 on, ns-3 also
+pauses between decision instants, at edge events; the agents do not step
+there. See the [edge protocol](../reference/edge-protocol.md#pauses).)
+The time a real system would need
 is added to the moment the action takes effect instead. ns-3's
 `ControlBridge` applies each action at
 

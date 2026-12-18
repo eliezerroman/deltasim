@@ -16,7 +16,7 @@ flowchart LR
         direction TB
         SCN["scenario program<br/>deltasim-scenario-a"]
         ENB["LteEnbNetDevice<br/>KPM reports, LTE/NR split"]
-        MOD["contrib/deltasim module<br/>ControlBridge, OutcomeRecorder (F1),<br/>TaskOffloadApp (F2)"]
+        MOD["contrib/deltasim module<br/>ControlBridge, OutcomeRecorder (F1),<br/>TaskOffloadApp, TaskServer,<br/>EdgeRecorder (F2)"]
     end
     subgraph RUN["run directory: runs/&lt;exp&gt;/&lt;run&gt;/seed-NNNN/ns3/"]
         direction TB

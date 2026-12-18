@@ -50,7 +50,8 @@ the work allows. When time runs short, scope is cut in the order of the
      [studies/f2-spike](studies/f2-spike/README.md); its result and what the
      ns-3 side must do because of it are in ADR-0002);
   3. the Python core of the edge (tasks, profiles, SimPy nodes, radio energy),
-     in parallel with the spike;
+     in parallel with the spike (done: `src/deltasim/edge`, with the models in
+     [docs/reference/edge-models.md](docs/reference/edge-models.md));
   4. the ns-3 side (TaskOffloadApp, task server, pauses in the
      `ControlBridge`);
   5. the coupling of both and the policy mode;

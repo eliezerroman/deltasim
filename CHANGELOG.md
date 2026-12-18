@@ -26,6 +26,31 @@ break compatibility; configs and outputs carry their own `schema_version`.
   to ns-O-RAN: 40 uplink HARQ processes, because ns-O-RAN's NR scheduler runs
   out of them with 20, and explicit RNG streams for the edge's nodes.
 
+- The Python core of the edge model (`deltasim.edge`, step 3 of F2), on
+  SimPy 4.1 (a new dependency). It runs on its own; coupling it to ns-3 comes
+  next. It has task classes, arrivals (periodic and Poisson, drawn before the
+  run from streams keyed by seed, UE and task class), device profiles in a
+  measured and a theoretical mode (CMOS or linear power), FIFO nodes with c
+  slots whose end is known when a task arrives, a shared SimPy clock in
+  integer nanoseconds, node energy, a linear battery, and the UE's radio
+  energy with promotion and tail, one timer per (UE, radio).
+- Every number in a profile or task class has a source (a DOI with the place
+  in the paper, a specification, a hypothesis or a computation); a value
+  without one is refused, and inside the repository so is a DOI missing from
+  `docs/references.bib`.
+- Library: task class `mobilenetv2-224`; six measured device profiles from
+  DeepEdgeBench (Jetson Nano with TensorRT, the default UE in tests, and on
+  its CPU; Raspberry Pi 4 float32 and int8; Coral Dev Board; Tinker Edge R);
+  three Xeon servers from epcAware in the theoretical mode (E5645, the
+  default MEC in tests); `example-theoretical`; and radio profiles for LTE
+  (Huang et al. 2012) and 5G NR mmWave (Narayanan et al. 2021).
+- `deltasim validate` checks profiles and task classes, with clear errors, a
+  warning above a profile's power ceiling and a fingerprint of the content.
+- `docs/reference/edge-models.md`: every formula, unit and reference of the
+  edge model, the profile library, its limits and choices, and the extensions
+  designed but not implemented. The file formats are in the configuration
+  reference.
+
 ### Changed
 - ADR-0001 confirmed with the advisor, amended by ADR-0002: no DNN replay
   tables among the large data (decision 3); result quality joins the

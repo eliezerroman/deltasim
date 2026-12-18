@@ -1,0 +1,30 @@
+schema_version: 1
+name: lte-huang2012
+type: radio
+description: >-
+  LTE radio of the phone measured by Huang et al. (2012). The paper has one
+  beta for both directions, so beta_up_mw and beta_down_mw are the same.
+alpha_up_mw_per_mbps:
+  value: 438.39
+  source: {doi: 10.1145/2307636.2307658, where: "Table 4, p. 232"}
+alpha_down_mw_per_mbps:
+  value: 51.97
+  source: {doi: 10.1145/2307636.2307658, where: "Table 4, p. 232"}
+beta_up_mw:
+  value: 1288.04
+  source: {doi: 10.1145/2307636.2307658, where: "Table 4, p. 232", note: "one beta for both directions"}
+beta_down_mw:
+  value: 1288.04
+  source: {doi: 10.1145/2307636.2307658, where: "Table 4, p. 232", note: "one beta for both directions"}
+promotion_power_mw:
+  value: 1210.7
+  source: {doi: 10.1145/2307636.2307658, where: "Table 3, p. 232, promotion"}
+promotion_ms:
+  value: 260.1
+  source: {doi: 10.1145/2307636.2307658, where: "Table 3, p. 232, promotion"}
+tail_power_mw:
+  value: 1060
+  source: {doi: 10.1145/2307636.2307658, where: "Table 3, p. 232, tail"}
+tail_ms:
+  value: 11576
+  source: {doi: 10.1145/2307636.2307658, where: "Table 3, p. 232, tail"}

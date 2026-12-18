@@ -2,7 +2,8 @@
 
 `deltasim config-schema` prints the JSON Schema of experiment files; point your
 editor's YAML extension at it for completion. Every model rejects unknown
-fields. Source of truth: `src/deltasim/config/schema.py`.
+fields. Source of truth: `src/deltasim/config/schema.py`, and `src/deltasim/edge/` for
+the [edge files](#edge-files).
 
 ## Experiment · `configs/experiments/<name>.yaml`
 
@@ -120,3 +121,83 @@ Every scenario must declare `sim_time_s` and `ues` (nsoran reads `ues`).
 | `kind` | Registered plugin name (`deltasim plugins`) or `module.path:ClassName`. |
 | `params` | Passed to the degradation, after the experiment's `params` and `--set` overrides; checked when the configuration is loaded (`check_params`). |
 | `labels` | Free-form tags (text or numbers), merged with the experiment's and copied to `manifest.json`, to group results in the analysis, e.g. `{cause: sensor-error, level: 2}`. DeltaSim does not interpret them. |
+
+## Edge files
+
+Profiles and task classes of the edge model (F2). `deltasim validate <file>`
+checks one, by its folder: `configs/profiles/` or `configs/task-classes/`. It
+also checks, inside the repository, that every DOI is in
+`docs/references.bib`, and that every task class a measured profile names has
+its file. It prints a fingerprint of the file's content: the same for any key
+order or number spelling. A power above the ceiling is a warning, not an
+error. The models behind each field, and the library of profiles, are in the
+[edge models reference](edge-models.md). Experiments use them from the next
+step of F2 (the `edge:` section, with `--set` on profiles).
+
+Every number is written `{value, source}`, with the unit in the key name:
+
+```yaml
+idle_power_w:
+  value: 1.391
+  source: {doi: 10.1109/IC2E52221.2021.00016, where: "Table III, idle power with LAN"}
+```
+
+| Source | Fields |
+| --- | --- |
+| Paper | `doi` (as `10.xxxx/...`, without `https://doi.org/`), `where`, optional `note` |
+| Specification | `datasheet` (URL or title), `where`, optional `note` |
+| Hypothesis | `hypothesis`: why this value |
+| Derived | `derived`: the computation |
+
+Every file has `schema_version: 1`, `name` (a slug, equal to the file name)
+and an optional `description`.
+
+### Task class · `configs/task-classes/<name>.yaml`
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `d_in_bytes` | int > 0 | D_in, bytes sent from the UE to the node. |
+| `d_out_bytes` | int > 0 | D_out, bytes of the result. |
+| `work` | number > 0, with `unit`: `cycles`, `flop` or `mac` | W, the work of one task. |
+| `memory_bytes` | number ≥ 0 | M, memory the task needs. |
+| `deadline_ms` | number > 0, optional | t_max, from the task's arrival. |
+
+### Device profile · `configs/profiles/<name>.yaml`
+
+Fields of both modes:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `type` | `device` | |
+| `mode` | `measured` \| `theoretical` | |
+| `slots` | int ≥ 1, default 1 | c, tasks that run at once; the rest wait in FIFO order. A modelling choice, so a plain number. |
+| `idle_power_w` | number ≥ 0 | P_idle, the whole device idle. |
+| `power_ceiling_w` | number > 0, optional | Above it, with every slot busy, `deltasim validate` warns. |
+| `battery` | optional: `capacity_wh` (> 0), `initial_soc` and `min_soc` (0 to 1, `min_soc` below `initial_soc`) | A linear battery; the device takes no new task once SoC ≤ `min_soc`. |
+
+Measured mode:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `task_classes.<name>.exec_time_ms` | number > 0 | t_exec of one task of that class. |
+| `task_classes.<name>.energy_j` or `.power_w` | number > 0, one of the two | Energy of the whole device during one task, or its average power then. It must be at least the idle power times t_exec. |
+
+Theoretical mode:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `cores` | int > 0 | n. `slots` must divide it: each task gets n / c cores. |
+| `freq_hz` | number > 0 | f. |
+| `ops_per_cycle.flop`, `.mac` | number > 0, optional | k per core, for task classes whose work is in FLOP or MAC. |
+| `kappa` or `max_power_w` | number > 0, one of the two | CMOS model: one busy core draws κ·f³ (κ in J·s²/cycle). Linear model: the device draws `max_power_w` with every slot busy (at least `idle_power_w`). |
+
+### Radio profile · `configs/profiles/<name>.yaml`
+
+`type: radio`, and every field a number ≥ 0:
+
+| Field | Meaning |
+| --- | --- |
+| `alpha_up_mw_per_mbps`, `alpha_down_mw_per_mbps` | α_u, α_d: power per Mbit/s of upload and download. |
+| `beta_up_mw`, `beta_down_mw` | β while only uploads, or only downloads, are active; with both, the larger. |
+| `promotion_power_mw`, `promotion_ms` | Promotion before a burst that starts from idle. |
+| `tail_power_mw`, `tail_ms` | Tail after each burst, cut short by the next transfer. |

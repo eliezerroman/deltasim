@@ -1,0 +1,31 @@
+schema_version: 1
+name: jetson-nano-tensorrt
+type: device
+mode: measured
+description: >-
+  NVIDIA Jetson Nano running MobileNetV2 (float32) with TensorRT on its GPU,
+  as measured in DeepEdgeBench. The default UE device in tests.
+slots: 1   # one inference at a time, as the benchmark ran them
+idle_power_w:
+  value: 1.391
+  source: {doi: 10.1109/IC2E52221.2021.00016, where: "Table III, idle power with LAN"}
+power_ceiling_w:
+  value: 10
+  source:
+    doi: 10.1109/HORA49412.2020.9152915
+    where: "Table I, power under load of the Jetson Nano (5-10 W)"
+    note: "the board's specified power, not a measurement; used only as a ceiling"
+task_classes:
+  mobilenetv2-224:
+    exec_time_ms:
+      value: 23.7
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 4, TensorRT (ONNX model) on the GPU"
+        note: "118.737 s for 5000 inferences in the authors' data (results/results.py), / 5000"
+    energy_j:
+      value: 0.164
+      source:
+        doi: 10.1109/IC2E52221.2021.00016
+        where: "Fig. 5, TensorRT (ONNX model) on the GPU"
+        note: "13.63 Wmin for 5000 inferences in the power run, x 60 / 5000"

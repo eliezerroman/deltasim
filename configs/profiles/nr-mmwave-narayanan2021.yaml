@@ -1,0 +1,40 @@
+schema_version: 1
+name: nr-mmwave-narayanan2021
+type: radio
+description: >-
+  5G NR mmWave radio (NSA, Verizon) of the Samsung Galaxy S20 Ultra measured
+  by Narayanan et al. (2021). Beta is read from a figure and includes the rest
+  of the phone; the promotion power is DeltaSim's choice (see each note).
+alpha_up_mw_per_mbps:
+  value: 9.42
+  source: {doi: 10.1145/3452296.3472923, where: "Table 8, p. 625, S20U mmWave, uplink"}
+alpha_down_mw_per_mbps:
+  value: 1.81
+  source: {doi: 10.1145/3452296.3472923, where: "Table 8, p. 625, S20U mmWave, downlink"}
+beta_up_mw:
+  value: 5400
+  source:
+    doi: 10.1145/3452296.3472923
+    where: "Fig. 11, p. 616, uplink"
+    note: "read from the figure, approximate; the power of the whole phone without the screen"
+beta_down_mw:
+  value: 5000
+  source:
+    doi: 10.1145/3452296.3472923
+    where: "Fig. 11, p. 616, downlink"
+    note: "read from the figure, approximate; the power of the whole phone without the screen"
+promotion_power_mw:
+  value: 1494
+  source:
+    doi: 10.1145/3452296.3472923
+    where: "Table 2, p. 615, 4G to 5G switch"
+    note: "DeltaSim's choice: the paper gives no power for the promotion, so the power of the switch to 5G stands for it"
+promotion_ms:
+  value: 1907
+  source: {doi: 10.1145/3452296.3472923, where: "Table 7, p. 624, Verizon NSA mmWave, 5G promotion"}
+tail_power_mw:
+  value: 1092
+  source: {doi: 10.1145/3452296.3472923, where: "Table 2, p. 615, Verizon NSA mmWave, tail"}
+tail_ms:
+  value: 10500
+  source: {doi: 10.1145/3452296.3472923, where: "Table 7, p. 624, Verizon NSA mmWave, inactivity timer"}

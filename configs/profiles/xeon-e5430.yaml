@@ -1,0 +1,34 @@
+schema_version: 1
+name: xeon-e5430
+type: device
+mode: theoretical
+description: >-
+  Server with two Intel Xeon E5430 of 4 cores each, one of the edge servers of
+  epcAware (power from SPECpower_ssj2008).
+slots: 2   # hypothesis: one task per CPU, spread over its 4 cores
+cores:
+  value: 8
+  source:
+    doi: 10.1109/TSC.2020.3005347
+    where: "Table 4, p. 1643"
+    note: "two CPUs of 4 cores each (the CPU's specification)"
+freq_hz:
+  value: 2.667e+9
+  source:
+    datasheet: "https://www.techpowerup.com/cpu-specs/xeon-e5430.c4147"
+    where: "Frequency, 2.667 GHz"
+    note: "secondary source (TechPowerUp), accessed on 2026-12-18. epcAware's Table 4 lists 2830 MIPS, which does not match this clock (2667 MHz); DeltaSim uses the clock"
+ops_per_cycle:
+  mac:
+    value: 1
+    source:
+      hypothesis: >-
+        one multiply-add per cycle per core. The SIMD units can do more at
+        their peak, and real inference kernels reach less than the peak; no
+        measurement of this server is at hand (ADR-0002)
+idle_power_w:
+  value: 166
+  source: {doi: 10.1109/TSC.2020.3005347, where: "Table 4, p. 1643", note: "from SPECpower_ssj2008"}
+max_power_w:
+  value: 265
+  source: {doi: 10.1109/TSC.2020.3005347, where: "Table 4, p. 1643", note: "from SPECpower_ssj2008"}

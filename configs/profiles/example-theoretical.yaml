@@ -1,0 +1,41 @@
+schema_version: 1
+name: example-theoretical
+type: device
+mode: theoretical
+description: >-
+  A made-up quad-core device with a battery, to show the theoretical mode with
+  the CMOS power model. Every value is a hypothesis: copy this file to start a
+  profile, and replace each value and its source.
+slots: 1
+cores:
+  value: 4
+  source: {hypothesis: "a quad-core mobile CPU"}
+freq_hz:
+  value: 1.5e+9
+  source: {hypothesis: "a mobile CPU clock"}
+ops_per_cycle:
+  mac:
+    value: 2
+    source: {hypothesis: "two multiply-adds per cycle per core, with SIMD"}
+  flop:
+    value: 4
+    source: {derived: "2 multiply-adds per cycle x 2 FLOP each"}
+idle_power_w:
+  value: 1.0
+  source: {hypothesis: "the device idle, screen off"}
+kappa:
+  value: 1.0e-28
+  source: {hypothesis: "0.34 W per busy core at 1.5 GHz (kappa x f^3)"}
+power_ceiling_w:
+  value: 5
+  source: {hypothesis: "what the device's power supply delivers"}
+battery:
+  capacity_wh:
+    value: 15
+    source: {hypothesis: "a phone-sized battery, about 4000 mAh at 3.85 V"}
+  initial_soc:
+    value: 1.0
+    source: {hypothesis: "fully charged at the start"}
+  min_soc:
+    value: 0.05
+    source: {hypothesis: "the device stops taking tasks at 5 %"}

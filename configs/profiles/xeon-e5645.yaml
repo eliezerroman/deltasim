@@ -1,0 +1,34 @@
+schema_version: 1
+name: xeon-e5645
+type: device
+mode: theoretical
+description: >-
+  Server with two Intel Xeon E5645 of 6 cores each, one of the edge servers of
+  epcAware (power from SPECpower_ssj2008). The default MEC host in tests.
+slots: 2   # hypothesis: one task per CPU, spread over its 6 cores
+cores:
+  value: 12
+  source:
+    doi: 10.1109/TSC.2020.3005347
+    where: "Table 4, p. 1643"
+    note: "two CPUs of 6 cores each (the CPU's specification)"
+freq_hz:
+  value: 2.40e+9
+  source:
+    datasheet: "https://www.intel.com/content/www/us/en/products/sku/48768/intel-xeon-processor-e5645-12m-cache-2-40-ghz-5-86-gts-intel-qpi/specifications.html"
+    where: "Processor Base Frequency, 2.40 GHz"
+    note: "turbo (2.67 GHz) not used; accessed on 2026-12-18. epcAware's Table 4 lists 2400 MIPS, which matches this clock (2400 MHz)"
+ops_per_cycle:
+  mac:
+    value: 1
+    source:
+      hypothesis: >-
+        one multiply-add per cycle per core. The SIMD units can do more at
+        their peak, and real inference kernels reach less than the peak; no
+        measurement of this server is at hand (ADR-0002)
+idle_power_w:
+  value: 63.1
+  source: {doi: 10.1109/TSC.2020.3005347, where: "Table 4, p. 1643", note: "from SPECpower_ssj2008"}
+max_power_w:
+  value: 200
+  source: {doi: 10.1109/TSC.2020.3005347, where: "Table 4, p. 1643", note: "from SPECpower_ssj2008"}

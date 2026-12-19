@@ -17,7 +17,7 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     ├── steps.csv              one row per control step
     ├── observations.csv       what the agents received, next to the truth
     ├── outcome.csv            what each UE received, per period
-    ├── actions.csv            every action sent and what ns-3 did with it
+    ├── actions.csv            every action sent and what became of it
     └── ns3/<nsoran run id>/   raw ns-O-RAN and ns-3 files, unchanged
 ```
 
@@ -122,8 +122,9 @@ has a row in every period. Agents never see it; it is what they are judged by.
 ## actions.csv · one row per action
 
 Every action an agent sent, joined with what the `ControlBridge` did with it
-(`applied.csv`). If an action never reached ns-3, its status is `missing` and
-the episode fails; so it does if ns-3 scheduled an action at another time than
+(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.
+If an action never reached ns-3 or the edge model, its status is `missing` and
+the episode fails; so it does if an action was scheduled at another time than
 `t_dec_ms + delay_ms`. The delay columns are explained in the
 [time model](../explanation/time-model.md).
 
@@ -132,19 +133,21 @@ the episode fails; so it does if ns-3 scheduled an action at another time than
 | action_id | int | | 1, 2, ... in the order actions were sent. |
 | k | int | | Control step at which the agent decided it. |
 | agent | str | | Name of the agent. |
-| type | str | | Action type, e.g. `SetLteSplit`. |
+| type | str | | Action type: `SetLteSplit` or `SetPlacement`. |
 | imsi | int | | UE the action applies to. |
-| lte_fraction | float | | Share of the UE's downlink packets sent over LTE. |
+| lte_fraction | float | | `SetLteSplit`: share of the UE's downlink packets sent over LTE. |
 | delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
 | agent_delay_ms | float | ms | Delay the agent put on the action itself. |
 | obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
 | decision_ms | float | ms | Δ: the agent's decision time. |
 | action_delay_ms | float | ms | d_action: time added by the action degradations on the way to the network. |
-| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen. |
+| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen; empty for `SetPlacement`. |
 | t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
 | t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
-| t_applied_ms | float | ms | Instant ns-3 applied it; empty if it was not. |
+| t_applied_ms | float | ms | Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not. |
 | status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns stay empty). |
+| target | str | | `SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`. |
+| task_class | str | | `SetPlacement`: the task class it applies to; empty for all of the UE's tasks. |
 
 ## manifest.json
 

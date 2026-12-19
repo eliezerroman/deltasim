@@ -84,15 +84,57 @@ class SentAction:
         action: the action sent to the backend; its ``delay_ms`` is
             ``delays.total_ms``.
         delays: the parts of that delay.
+        action_id: 1, 2, ... in the order the environment sent the actions of
+            the episode. The ns-3 ``ControlBridge`` (``applied.csv``) and the
+            edge model record each action under it, so ``actions.csv`` can
+            join them.
     """
 
     k: int
     agent: str
     action: Action
     delays: Delays
+    action_id: int
 
     def __post_init__(self) -> None:
+        if (
+            isinstance(self.action_id, bool)
+            or not isinstance(self.action_id, int)
+            or self.action_id < 1
+        ):
+            raise ValueError(f"action_id must be an integer >= 1, not {self.action_id!r}")
         if abs(self.action.delay_ms - self.delays.total_ms) > 1e-6:  # 1 ns
             raise ValueError(
                 f"{self.action!r}: delay_ms is not the sum of its parts ({self.delays})"
             )
+
+
+NS_PER_MS = 1_000_000
+
+
+def delay_ns(delay_ms: float) -> int:
+    """An action's delay in whole nanoseconds, rounded as the ns-3 backend sends it."""
+    return round(delay_ms * NS_PER_MS)
+
+
+@dataclass(frozen=True)
+class AppliedAction:
+    """What became of an action that does not go to ns-3 (a ``SetPlacement``).
+
+    The same facts the ns-3 ``ControlBridge`` writes to ``applied.csv`` for
+    the actions it applies, so that ``actions.csv`` joins both alike.
+
+    Attributes:
+        action_id: the action's ``SentAction.action_id``.
+        t_dec_ns: decision instant (the grid pause at which it was sent).
+        t_apply_ns: instant it was due, ``t_dec_ns`` + its delay.
+        t_applied_ns: instant it took effect; ``None`` if it did not.
+        status: ``applied``, or ``episode_ended`` if it was due at or after
+            the end of the episode.
+    """
+
+    action_id: int
+    t_dec_ns: int
+    t_apply_ns: int
+    t_applied_ns: int | None
+    status: str

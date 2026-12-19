@@ -139,8 +139,8 @@ cat runs/late-switch/*/seed-0001/actions.csv
 ```
 
 ```text
-action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status
-1,10,late-switch,SetLteSplit,3,1.0,250,250,0,0,0,1000,1005.000000,1255.000000,1255.000000,applied
+action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status,target,task_class
+1,10,late-switch,SetLteSplit,3,1.0,250,250,0,0,0,1000,1005.000000,1255.000000,1255.000000,applied,,
 ```
 
 The agent saw the KPMs up to 1000 ms, decided at step 10

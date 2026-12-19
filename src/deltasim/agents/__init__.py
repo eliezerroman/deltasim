@@ -2,8 +2,9 @@
 """Agents: plugins that turn observations into actions."""
 
 from deltasim.agents.base import Agent, registry
+from deltasim.agents.fixed_placement import FixedPlacement
 from deltasim.agents.fixed_split import FixedSplit
 from deltasim.agents.noop import NoOpAgent
 from deltasim.agents.sinr_threshold import SinrThreshold
 
-__all__ = ["Agent", "FixedSplit", "NoOpAgent", "SinrThreshold", "registry"]
+__all__ = ["Agent", "FixedPlacement", "FixedSplit", "NoOpAgent", "SinrThreshold", "registry"]

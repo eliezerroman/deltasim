@@ -20,7 +20,7 @@ from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
 from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
 from deltasim.degradations import registry as degradation_registry
-from deltasim.env import EdgeAgenticEnv
+from deltasim.env import EdgeAgenticEnv, EdgeModel
 from deltasim.kpm import kpm_digest
 from deltasim.outcome import has_outcome, write_outcome
 from deltasim.outputs.actions import write_actions
@@ -35,7 +35,7 @@ from deltasim.outputs.manifest import (
 from deltasim.outputs.observations import ObservationLog
 from deltasim.outputs.schema import ACTIONS, OBSERVATIONS, OUTCOME, STEPS, SUMMARY
 from deltasim.timing import ScheduledAgent, SentAction
-from deltasim.types import Action, ActionError, Observation, SetLteSplit
+from deltasim.types import Action, ActionError, Observation, SetLteSplit, SetPlacement
 
 
 def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path:
@@ -114,10 +114,30 @@ def make_degradations(resolved: ResolvedExperiment) -> list[Degradation]:
     return made
 
 
-def decide(agent: Agent, obs: Observation, n_ues: int | None) -> list[Action]:
+def _placement_problem(action: SetPlacement, edge: EdgeModel | None) -> str | None:
+    if edge is None:
+        return f"{action!r} needs the edge, and this experiment has no edge section"
+    if action.target not in edge.targets:
+        return (
+            f"{action!r}: target '{action.target}' is neither 'device' nor a host of "
+            f"edge.hosts ({', '.join(sorted(edge.targets - {'device'}))})"
+        )
+    if action.task_class is not None and action.task_class not in edge.task_classes:
+        return (
+            f"{action!r}: task class '{action.task_class}' is not in edge.tasks "
+            f"({', '.join(sorted(edge.task_classes))})"
+        )
+    return None
+
+
+def decide(
+    agent: Agent, obs: Observation, n_ues: int | None, edge: EdgeModel | None = None
+) -> list[Action]:
     """Ask one agent; check what it returns.
 
     Errors name the agent and the step, so that a broken agent is easy to find.
+    ``edge`` is the episode's edge model, against which ``SetPlacement``
+    actions are checked; ``None`` when the edge is off.
     """
     try:
         actions = list(agent.decide(obs))
@@ -129,19 +149,27 @@ def decide(agent: Agent, obs: Observation, n_ues: int | None) -> list[Action]:
                 f"agent '{agent.name}' returned {action!r}, which is not an Action; "
                 "use the types in deltasim.types, e.g. SetLteSplit(imsi, lte_fraction)"
             )
-        if isinstance(action, SetLteSplit) and n_ues is not None and action.imsi > n_ues:
+        if (
+            isinstance(action, SetLteSplit | SetPlacement)
+            and n_ues is not None
+            and action.imsi > n_ues
+        ):
             raise ActionError(
                 f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
                 f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
             )
+        if isinstance(action, SetPlacement):
+            problem = _placement_problem(action, edge)
+            if problem:
+                raise ActionError(f"agent '{agent.name}' at t={obs.t_ms} ms: {problem}")
     return actions
 
 
 def decide_all(
-    agents: list[Agent], obs: Observation, n_ues: int | None
+    agents: list[Agent], obs: Observation, n_ues: int | None, edge: EdgeModel | None = None
 ) -> list[tuple[str, Action]]:
     """Ask every agent, in order; return (agent name, action) pairs."""
-    return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues)]
+    return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues, edge)]
 
 
 def run_episode(
@@ -182,13 +210,12 @@ def run_episode(
                     if not s.due(k):
                         continue
                     t0 = time.perf_counter()
-                    decided = decide(s.agent, delivered, n_ues)
+                    decided = decide(s.agent, delivered, n_ues, env.edge)
                     wall_agents += time.perf_counter() - t0
                     # Action degradations and the time model: when each takes effect.
                     batch += env.dispatch(k, delivered, s.agent.name, s.decision_ms, decided)
                 sent.extend(batch)
-                actions = [b.action for b in batch]
-                result = env.step(actions)
+                result = env.step(batch)
                 rows = sum(len(r) for r in obs.kpm.values())
                 kpm_t_ms = max(
                     [kpm_t_ms] + [int(r["timestamp"]) for rs in obs.kpm.values() for r in rs]
@@ -199,7 +226,7 @@ def run_episode(
                         obs.t_ms,
                         kpm_t_ms,
                         rows,
-                        len(actions),
+                        len(batch),
                         f"{env.last_timing.wall_backend_s:.6f}",
                         f"{wall_agents:.6f}",
                     ]

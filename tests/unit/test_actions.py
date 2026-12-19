@@ -73,16 +73,16 @@ def test_decide_all_names_the_agent_on_errors() -> None:
         decide_all([Returns("z", {"actions": [SetLteSplit(7, 0.5)]})], OBS, n_ues=6)
 
 
-def own_delay(k: int, agent: str, action: Action) -> SentAction:
+def own_delay(k: int, agent: str, action: Action, action_id: int) -> SentAction:
     """An action whose only delay is the one the agent put on it."""
-    return SentAction(k, agent, action, Delays(agent_ms=action.delay_ms))
+    return SentAction(k, agent, action, Delays(agent_ms=action.delay_ms), action_id)
 
 
 SENT = [
     # 500 ms: the agent's 200, d_obs 150, Δ 20, d_action 130.
-    SentAction(3, "xapp", SetLteSplit(1, 1.0, delay_ms=500), Delays(200, 150, 20, 130)),
-    own_delay(3, "xapp", SetLteSplit(2, 1 / 3)),
-    own_delay(3, "xapp", SetLteSplit(3, 0.2, delay_ms=5000)),
+    SentAction(3, "xapp", SetLteSplit(1, 1.0, delay_ms=500), Delays(200, 150, 20, 130), 1),
+    own_delay(3, "xapp", SetLteSplit(2, 1 / 3), 2),
+    own_delay(3, "xapp", SetLteSplit(3, 0.2, delay_ms=5000), 3),
 ]
 APPLIED = """action_id,imsi,lte_fraction,t_obs_ms,t_dec_ns,t_apply_ns,t_applied_ns,status
 2,2,0.333333333333333,300,305000000,305000000,305000000,applied
@@ -117,8 +117,8 @@ def test_actions_csv_joins_what_ns3_did(tmp_path: Path) -> None:
 
 def test_sent_action_delay_is_the_sum_of_its_parts() -> None:
     with pytest.raises(ValueError, match="not the sum of its parts"):
-        SentAction(1, "a", SetLteSplit(1, 0.5, delay_ms=100), Delays(agent_ms=50))
-    tiny = SentAction(1, "a", SetLteSplit(1, 0.5, delay_ms=0.3), Delays(0.1, 0.2))
+        SentAction(1, "a", SetLteSplit(1, 0.5, delay_ms=100), Delays(agent_ms=50), 1)
+    tiny = SentAction(1, "a", SetLteSplit(1, 0.5, delay_ms=0.3), Delays(0.1, 0.2), 1)
     assert tiny.delays.total_ms == pytest.approx(0.3)
 
 
@@ -137,7 +137,7 @@ def test_actions_csv_reports_lost_wrong_and_unknown_actions(tmp_path: Path) -> N
     assert len(problems) == 3
     assert "action 1: ns-3 recorded" in problems[0]
     assert "action 2 (SetLteSplit(" in problems[1] and "never reached ns-3" in problems[1]
-    assert "nobody sent: [4]" in problems[2]
+    assert "not sent to ns-3: [4]" in problems[2]
     assert read(tmp_path / ACTIONS.file)[1]["status"] == "missing"
 
 

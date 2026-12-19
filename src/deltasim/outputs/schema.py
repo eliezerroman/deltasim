@@ -221,14 +221,19 @@ ACTIONS = TableSchema(
     file="actions.csv",
     level="episode",
     title="one row per action",
-    layout="every action sent and what ns-3 did with it",
+    layout="every action sent and what became of it",
     columns=(
         Column("action_id", "int", "", "1, 2, ... in the order actions were sent."),
         Column("k", "int", "", "Control step at which the agent decided it."),
         Column("agent", "str", "", "Name of the agent."),
-        Column("type", "str", "", "Action type, e.g. `SetLteSplit`."),
+        Column("type", "str", "", "Action type: `SetLteSplit` or `SetPlacement`."),
         Column("imsi", "int", "", "UE the action applies to."),
-        Column("lte_fraction", "float", "", "Share of the UE's downlink packets sent over LTE."),
+        Column(
+            "lte_fraction",
+            "float",
+            "",
+            "`SetLteSplit`: share of the UE's downlink packets sent over LTE.",
+        ),
         Column(
             "delay_ms",
             "float",
@@ -249,10 +254,20 @@ ACTIONS = TableSchema(
             "ms",
             "d_action: time added by the action degradations on the way to the network.",
         ),
-        Column("t_obs_ms", "int", "ms", "Newest KPM timestamp the agent had seen."),
+        Column(
+            "t_obs_ms",
+            "int",
+            "ms",
+            "Newest KPM timestamp the agent had seen; empty for `SetPlacement`.",
+        ),
         Column("t_dec_ms", "float", "ms", "Decision instant, k × T + 5 ms."),
         Column("t_apply_ms", "float", "ms", "Instant the action was due, `t_dec_ms + delay_ms`."),
-        Column("t_applied_ms", "float", "ms", "Instant ns-3 applied it; empty if it was not."),
+        Column(
+            "t_applied_ms",
+            "float",
+            "ms",
+            "Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not.",
+        ),
         Column(
             "status",
             "str",
@@ -261,11 +276,24 @@ ACTIONS = TableSchema(
             "end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns "
             "stay empty).",
         ),
+        Column(
+            "target",
+            "str",
+            "",
+            "`SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`.",
+        ),
+        Column(
+            "task_class",
+            "str",
+            "",
+            "`SetPlacement`: the task class it applies to; empty for all of the UE's tasks.",
+        ),
     ),
     intro=(
         "Every action an agent sent, joined with what the `ControlBridge` did with it\n"
-        "(`applied.csv`). If an action never reached ns-3, its status is `missing` and\n"
-        "the episode fails; so it does if ns-3 scheduled an action at another time than\n"
+        "(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.\n"
+        "If an action never reached ns-3 or the edge model, its status is `missing` and\n"
+        "the episode fails; so it does if an action was scheduled at another time than\n"
         "`t_dec_ms + delay_ms`. The delay columns are explained in the\n"
         "[time model](../explanation/time-model.md)."
     ),

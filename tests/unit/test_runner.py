@@ -32,7 +32,9 @@ class ScriptedBackend:
         self.workdir, self.k = workdir, 1
         return self._obs()
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         self.k += 1
         return StepResult(self._obs(), done=self.k >= self.steps)
 
@@ -115,7 +117,9 @@ def test_same_kpms_give_same_episode_hash(run_dir: Path) -> None:
 class CrashingBackend(ScriptedBackend):
     """Fails on the second step with a multi-line message, as a crashed ns-3 does."""
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         raise RuntimeError("ns-3 exited with code 1\nlast stderr line")
 
 

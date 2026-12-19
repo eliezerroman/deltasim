@@ -260,7 +260,9 @@ class FixtureBackend:
         self.k = 1
         return self._obs()
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         self.k += 1
         return StepResult(self._obs(), done=self.k == 3)
 

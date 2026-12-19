@@ -80,7 +80,9 @@ class ReplayBackend:
         self._k, self._actions = 1, 0
         return self._observation()
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         self._actions += len(actions)  # logged by the runner; they change nothing here
         self._k += 1
         done = self._k > self.last_k

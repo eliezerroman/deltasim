@@ -106,6 +106,7 @@ def test_a_list_of_ues(tmp_path: Path) -> None:
         (["edge.start_ms=2000"], "is not before the end of the episode (2000 ms)"),
         (["edge.hosts={edge: xeon-e5645}"], "not a host of scenario 'scenario-a'"),
         (["edge.hosts={device: xeon-e5645}"], "'device' is reserved"),
+        (["edge.hosts={ue-1: xeon-e5645}"], "reserved for the UEs' own nodes"),
         (["edge.ue_profile=missing"], "edge.ue_profile: there is no file"),
         (["edge.tasks.0.task_class=missing"], "edge.tasks.0.task_class: there is no file"),
         (["edge.tasks.0.ues=[1, 9]"], "IMSI 9 is not in the scenario, which has 6 UEs"),

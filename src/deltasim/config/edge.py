@@ -38,6 +38,8 @@ from deltasim.config.base import Slug, StrictModel
 
 DEVICE = "device"
 """The target of a task that runs on its own UE; no host may take this name."""
+UE_NODE_PREFIX = "ue-"
+"""The edge model's node of UE 3 is ``ue-3`` (edge_state.csv); no host name starts so."""
 
 HostName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 """What ns-3 accepts as a host name (deltasim.backends.ns3.edge_protocol.EdgeHost)."""
@@ -48,6 +50,12 @@ Imsi = Annotated[int, Field(ge=1)]
 def _not_device(hosts: dict[str, Any]) -> dict[str, Any]:
     if DEVICE in hosts:
         raise ValueError(f"'{DEVICE}' is reserved for tasks that run on their own UE")
+    for name in hosts:
+        if name.startswith(UE_NODE_PREFIX):
+            raise ValueError(
+                f"host '{name}': names starting with '{UE_NODE_PREFIX}' are reserved for the "
+                "UEs' own nodes"
+            )
     return hosts
 
 

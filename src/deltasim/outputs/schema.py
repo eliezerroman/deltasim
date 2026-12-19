@@ -299,5 +299,164 @@ ACTIONS = TableSchema(
     ),
 )
 
-TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS)
+
+def _ms_col(name: str, description: str) -> Column:
+    return Column(name, "float", "ms", description)
+
+
+def _j_col(name: str, description: str) -> Column:
+    return Column(name, "float", "J", description)
+
+
+TASKS = TableSchema(
+    file="tasks.csv",
+    level="episode",
+    title="one row per task",
+    layout="every task, its latency and energy (edge on)",
+    columns=(
+        Column("task_id", "int", "", "0, 1, ... in the order tasks arrived."),
+        Column("imsi", "int", "", "UE where the task arrived."),
+        Column("task_class", "str", "", "Its class (`edge.tasks`)."),
+        Column(
+            "target",
+            "str",
+            "",
+            "Where it ran: `device` (the UE itself) or a host of `edge.hosts`.",
+        ),
+        Column(
+            "action_id",
+            "int",
+            "",
+            "The `SetPlacement` (in `actions.csv`) that chose the target; empty if no "
+            "action applied yet, so it ran on the device.",
+        ),
+        Column(
+            "status",
+            "str",
+            "",
+            "`ok`, `unfinished` (no result before the end of the episode) or `refused` "
+            "(the UE's battery was at its minimum).",
+        ),
+        _ms_col("arrival_ms", "When the task arrived at the UE; a remote task is sent then."),
+        _ms_col("upload_end_ms", "Remote: when its last byte reached the host."),
+        _ms_col("start_ms", "When it started running on its node."),
+        _ms_col("end_ms", "When it finished running; the result leaves then."),
+        _ms_col("result_ms", "Remote: when the last byte of the result reached the UE."),
+        _ms_col("upload_ms", "Remote: `upload_end_ms − arrival_ms`."),
+        _ms_col(
+            "queue_ms",
+            "Time waiting for a free slot of the node: `start_ms −` the arrival at the node.",
+        ),
+        _ms_col("exec_ms", "`end_ms − start_ms`."),
+        _ms_col("download_ms", "Remote: `result_ms − end_ms`."),
+        _ms_col(
+            "latency_ms",
+            "From arrival to result (`ok` only): the sum of the four parts before it.",
+        ),
+        _ms_col("deadline_ms", "The class's deadline, from arrival; empty without one."),
+        Column(
+            "deadline_met",
+            "bool",
+            "",
+            "`true` if the result came by the deadline. `false` also for a refused task and "
+            "for an unfinished one whose deadline passed before the end; empty otherwise.",
+        ),
+        Column("d_in_bytes", "int", "B", "Bytes of the task (without its 16-byte header)."),
+        Column("d_out_bytes", "int", "B", "Bytes of the result (without its 12-byte header)."),
+        Column(
+            "up_nr_tb_bytes",
+            "int",
+            "B",
+            "Transport-block bytes the UE sent on NR during the upload "
+            "(`edge_transfers.csv`; they include the UE's other traffic).",
+        ),
+        Column("up_lte_tb_bytes", "int", "B", "The same on LTE."),
+        Column(
+            "down_nr_tb_bytes",
+            "int",
+            "B",
+            "Transport-block bytes the UE received on NR during the download.",
+        ),
+        Column("down_lte_tb_bytes", "int", "B", "The same on LTE."),
+        _j_col(
+            "ue_compute_j",
+            "Device: energy of running the task on the UE, its power plus its share of the "
+            "idle power, times its execution time.",
+        ),
+        _j_col(
+            "ue_radio_transfer_j",
+            "Remote: energy of the UE's radios while transferring the task and its result.",
+        ),
+        _j_col(
+            "ue_radio_promotion_j",
+            "Remote: promotion energy charged to the task (it opened a burst from idle).",
+        ),
+        _j_col(
+            "ue_radio_tail_j",
+            "Remote: tail energy charged to the task (it was the last of its burst).",
+        ),
+        _j_col(
+            "ue_wait_j",
+            "Remote: the UE's idle power while it waits for the result, between the upload "
+            "and the download.",
+        ),
+        _j_col("ue_total_j", "Sum of the five UE columns before it."),
+        _j_col(
+            "host_incremental_j",
+            "Remote: energy the task added to its host above the host's idle power.",
+        ),
+    ),
+    intro=(
+        "Written with the edge on (an `edge:` section in the experiment). Every task\n"
+        "drawn for the episode that arrived, where it ran, when each phase ended and\n"
+        "what it cost. Instants after the end of the episode are left empty, and an\n"
+        "unfinished task's energy covers what happened before the end. The models are\n"
+        "in [edge models](../explanation/edge-models.md)."
+    ),
+)
+
+EDGE_STATE = TableSchema(
+    file="edge_state.csv",
+    level="episode",
+    title="one row per node per control step",
+    layout="every node of the edge model at every decision instant (edge on)",
+    columns=(
+        Column("k", "int", "", "Control step (the k of `steps.csv`)."),
+        _ms_col("t_ms", "Decision instant, k × T + 5 ms."),
+        Column("node_kind", "str", "", "`ue` (a UE's own node) or `host`."),
+        Column("node", "str", "", "`ue-<imsi>` or the host's name."),
+        Column("slots", "int", "", "Tasks the node runs at once (c)."),
+        Column("busy_slots", "int", "", "Slots running a task at this instant."),
+        Column("queued", "int", "", "Tasks waiting for a slot at this instant."),
+        Column(
+            "utilization",
+            "float",
+            "",
+            "Mean share of busy slots since the previous row (busy time / (c·Δt)).",
+        ),
+        Column(
+            "in_system_mean",
+            "float",
+            "",
+            "Mean number of tasks on the node, running or waiting, since the previous row.",
+        ),
+        _j_col("energy_j", "Energy of the node since time 0: idle power plus every task's."),
+        Column(
+            "soc",
+            "float",
+            "",
+            "State of charge of a UE's battery (idle and compute energy, not the radio's); "
+            "empty without a battery.",
+        ),
+        Column("available", "bool", "", "`false` once the battery is at its minimum."),
+    ),
+    intro=(
+        "Written with the edge on. The state of every node of the edge model (the UEs\n"
+        "that generate tasks, and the hosts) sampled at every decision instant. The\n"
+        "two means cover the period since the previous row, so over an episode\n"
+        "`in_system_mean` and `tasks.csv` agree by Little's law."
+    ),
+)
+
+TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, TASKS, EDGE_STATE)
 """Every table, in the order of the reference page."""

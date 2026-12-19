@@ -17,12 +17,16 @@ uv run pre-commit install   # checks run before each commit
 uv run pytest               # unit tests, seconds
 ```
 
-Anything that runs ns-3 happens in the container:
+Anything that runs ns-3 happens in the container. The `test` service is the
+image plus pytest and a copy of `src/`, `tests/`, `data/` and `docs/`, so
+build it again after changing them (only the changed layers rebuild):
 
 ```bash
 docker compose -f docker/compose.yaml build
-docker compose -f docker/compose.yaml run --rm deltasim pytest -m ns3
+docker compose -f docker/compose.yaml run --rm test pytest -m ns3   # 4-5 minutes
 ```
+
+`run --rm test pytest` runs the unit tests in the container too.
 
 ## Change code
 1. Open an issue first for anything larger than a fix, so we agree on the

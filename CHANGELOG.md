@@ -129,6 +129,15 @@ break compatibility; configs and outputs carry their own `schema_version`.
   of F2, and a list of models noted for after 1.0 (device temperature, KiBaM
   battery).
 
+### Fixed
+- The container command for the tests that need ns-3, given in
+  `CONTRIBUTING.md`, failed: the image has neither pytest nor `tests/`. The
+  Dockerfile now has a `test` target (the image plus the development
+  dependencies, `tests/`, `data/` and `docs/`) and `docker/compose.yaml` a
+  `test` service, so `docker compose -f docker/compose.yaml run --rm test
+  pytest -m ns3` works as your user. The default target is still the image
+  that runs experiments, without the test files.
+
 ## [0.2.0] - 2026-12-15
 
 DOI: [10.5281/zenodo.25255652](https://doi.org/10.5281/zenodo.25255652).

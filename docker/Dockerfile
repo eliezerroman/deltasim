@@ -6,8 +6,11 @@
 #
 #   docker build -f docker/Dockerfile -t deltasim:local --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
 #   docker build -f docker/Dockerfile --build-arg NS3_IMAGE=deltasim-ns3:local .
+#
+# Two targets: "runtime" (the default, last in this file) is the image that
+# runs experiments; "test" adds what the test suite needs (see its stage).
 ARG NS3_IMAGE=ghcr.io/eliezerroman/deltasim-ns3:latest
-FROM ${NS3_IMAGE}
+FROM ${NS3_IMAGE} AS base
 LABEL org.opencontainers.image.source="https://github.com/eliezerroman/deltasim" \
       org.opencontainers.image.description="DeltaSim: agents on a simulated O-RAN edge, with ns-O-RAN built in" \
       org.opencontainers.image.licenses="GPL-2.0-or-later"
@@ -42,3 +45,20 @@ ENV DELTASIM_IMAGE=${IMAGE_REF} \
     DELTASIM_GIT_COMMIT=${GIT_COMMIT}
 WORKDIR /work
 CMD ["deltasim", "--help"]
+
+# Test image: the image above plus the development dependencies (pytest) and
+# what the tests read: tests/, data/ (the reference recording) and docs/.
+#   docker compose -f docker/compose.yaml run --rm test pytest -m ns3
+FROM base AS test
+WORKDIR /opt/deltasim
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --all-extras
+COPY tests/ ./tests/
+COPY data/ ./data/
+COPY docs/ ./docs/
+# The tests run as your user, who cannot write here, so pytest keeps no cache.
+ENV PYTEST_ADDOPTS="-p no:cacheprovider"
+CMD ["pytest", "-m", "ns3"]
+
+# The default target is the last stage: a plain `docker build` gives the image
+# that runs experiments, without the test files.
+FROM base AS runtime

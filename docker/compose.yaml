@@ -5,6 +5,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      target: runtime
     working_dir: /work
     # Run as your user, so that files in runs/ are yours. 1000 is the first user
     # on Ubuntu; if `id -u` prints something else, export DELTASIM_UID and DELTASIM_GID.
@@ -18,3 +19,20 @@ services:
       DELTASIM_NS3_PATH: /opt/ns-3
       HOME: /tmp                        # the container user has no home directory
     shm_size: "256m"                    # POSIX semaphores live in /dev/shm
+
+  # The test suite in the container, for the tests that need ns-3:
+  #   docker compose -f docker/compose.yaml run --rm test pytest -m ns3
+  # The image holds a copy of src/, tests/, data/ and docs/: rebuild it after
+  # changing them (docker compose -f docker/compose.yaml build test).
+  test:
+    image: deltasim-test:local
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: test
+    working_dir: /opt/deltasim
+    user: "${DELTASIM_UID:-1000}:${DELTASIM_GID:-1000}"
+    environment:
+      DELTASIM_NS3_PATH: /opt/ns-3
+      HOME: /tmp
+    shm_size: "256m"

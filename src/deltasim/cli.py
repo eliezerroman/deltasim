@@ -163,10 +163,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _print_edge(edge: ResolvedEdge) -> None:
-    from deltasim.edge.profiles import fingerprint
-    from deltasim.edge.resolved import edge_models
+    from deltasim.edge.resolved import edge_fingerprints
 
-    models = edge_models(edge)
     print(f"edge: tasks from {edge.start_ms} ms; every UE is {edge.ue_profile}")
     for host in edge.hosts:
         print(
@@ -178,8 +176,8 @@ def _print_edge(edge: ResolvedEdge) -> None:
         rate = ", ".join(f"{k} {v:g}" for k, v in arrival.items())
         print(f"  tasks {t.task_class}: {t.arrival.kind} ({rate}) at UEs {_ranges(t.ues)}")
     print("  files used (fingerprints):")
-    for name, model in sorted({**models.profiles, **models.task_classes}.items()):
-        print(f"    {name}: {fingerprint(model)[:12]}")
+    for name, digest in edge_fingerprints(edge).items():
+        print(f"    {name}: {digest[:12]}")
 
 
 def _ranges(ues: list[int]) -> str:

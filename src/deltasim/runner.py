@@ -12,10 +12,11 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deltasim.agents import Agent, registry
 from deltasim.backends.base import Backend
+from deltasim.backends.ns3.edge_protocol import PauseHandler
 from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
 from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
@@ -33,9 +34,19 @@ from deltasim.outputs.manifest import (
     write_json,
 )
 from deltasim.outputs.observations import ObservationLog
-from deltasim.outputs.schema import ACTIONS, OBSERVATIONS, OUTCOME, STEPS, SUMMARY
+from deltasim.outputs.schema import (
+    ACTIONS,
+    EDGE_SUMMARY_COLUMNS,
+    OBSERVATIONS,
+    OUTCOME,
+    STEPS,
+    SUMMARY,
+)
 from deltasim.timing import ScheduledAgent, SentAction
 from deltasim.types import Action, ActionError, Observation, SetLteSplit, SetPlacement
+
+if TYPE_CHECKING:
+    from deltasim.edge.cosim import EdgeCoSim
 
 
 def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path:
@@ -72,7 +83,13 @@ def missing_ns3(resolved: ResolvedExperiment, ns3_path: Path | None) -> str | No
     )
 
 
-def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend:
+def make_backend(
+    resolved: ResolvedExperiment,
+    ns3_path: Path | None,
+    pause_handler: PauseHandler | None = None,
+) -> Backend:
+    """The experiment's backend; with the edge on, ns-3 builds its hosts and pauses
+    for ``pause_handler`` (the episode's EdgeCoSim)."""
     if resolved.backend == "ns3":
         from deltasim.backends.ns3 import Ns3Backend
 
@@ -81,11 +98,33 @@ def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend
             raise FileNotFoundError(problem)
         path = ns3_tree_path(ns3_path)
         assert path is not None
-        return Ns3Backend(path, resolved.program, resolved.ns3_args, resolved.control_period_ms)
+        edge = None
+        if resolved.edge is not None:
+            from deltasim.edge.resolved import edge_setup
+
+            edge = edge_setup(resolved.edge)
+        return Ns3Backend(
+            path,
+            resolved.program,
+            resolved.ns3_args,
+            resolved.control_period_ms,
+            edge=edge,
+            pause_handler=pause_handler,
+        )
     from deltasim.backends.replay import ReplayBackend
 
     assert resolved.replay is not None, "load_experiment resolves replay for backend: replay"
     return ReplayBackend(resolved.replay.run, resolved.control_period_ms, resolved.sim_time_ms)
+
+
+def make_edge(resolved: ResolvedExperiment) -> EdgeCoSim | None:
+    """The edge model of one episode, or None with the edge off."""
+    if resolved.edge is None:
+        return None
+    from deltasim.edge.cosim import EdgeCoSim
+    from deltasim.edge.resolved import edge_models
+
+    return EdgeCoSim(resolved.edge, edge_models(resolved.edge), resolved.sim_time_ms)
 
 
 def scenario_ues(resolved: ResolvedExperiment) -> int | None:
@@ -241,16 +280,30 @@ def run_episode(
     wall = time.perf_counter() - t_start
     # Open loop (replay): the actions changed nothing, and the recording's
     # applied.csv and outcome belong to the recorded run, not to these agents.
+    edge = env.edge
     problems = write_actions(
         sent,
         info.workdir if info.closed_loop else None,
         episode_dir / ACTIONS.file,
         open_loop=not info.closed_loop,
+        edge_applied=edge.applied_actions() if edge is not None else None,
     )
     if problems and status == "ok":
         error = "ActionLogError: " + "; ".join(problems)
         status = f"error: {error.splitlines()[0]}"
         print(f"seed {seed}: {error}", file=sys.stderr)
+    edge_summary: dict[str, object] = dict.fromkeys(EDGE_SUMMARY_COLUMNS)
+    if edge is not None:
+        try:
+            edge_outcome = edge.finish(info.workdir, episode_dir)
+            edge_summary.update(edge_outcome.summary)
+            edge_problems = edge_outcome.problems
+        except Exception as exc:  # a bug in the edge outputs must not lose the episode
+            edge_problems = [f"{type(exc).__name__}: {exc}"]
+        if edge_problems and status == "ok":
+            error = "EdgeLogError: " + "; ".join(edge_problems)
+            status = f"error: {error.splitlines()[0]}"
+            print(f"seed {seed}: {error}", file=sys.stderr)
     digests = kpm_digest(info.workdir) if info.workdir else {}
     sim_time_s = kpm_t_ms / 1000
     row = {
@@ -264,6 +317,7 @@ def run_episode(
         "dl_throughput_mbps": None,
         "dl_delay_ms": None,
         "dl_delivery": None,
+        **edge_summary,
     }
     if info.closed_loop and info.workdir and has_outcome(info.workdir):
         outcome = write_outcome(info.workdir, period_ms, episode_dir / OUTCOME.file)
@@ -297,7 +351,10 @@ def run_experiment(
     for seed in resolved.seeds:
         episode_dir = run_dir / f"seed-{seed:04d}"
         episode_dir.mkdir()
-        env = EdgeAgenticEnv(make_backend(resolved, ns3_path), make_degradations(resolved))
+        edge = make_edge(resolved)  # a new one each episode, like the backend
+        env = EdgeAgenticEnv(
+            make_backend(resolved, ns3_path, edge), make_degradations(resolved), edge
+        )
         rows.append(
             run_episode(
                 env,

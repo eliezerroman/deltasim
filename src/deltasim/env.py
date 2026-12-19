@@ -25,7 +25,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from deltasim.backends.base import Backend, BackendInfo
 from deltasim.degradations import (
@@ -38,8 +38,11 @@ from deltasim.degradations import (
     ObservationDegradation,
 )
 from deltasim.observation import ObservationBuilder
-from deltasim.timing import Delays, SentAction
+from deltasim.timing import AppliedAction, Delays, SentAction
 from deltasim.types import Action, ActionError, Observation, SetPlacement, StepResult
+
+if TYPE_CHECKING:
+    from deltasim.edge.cosim import EdgeOutcome
 
 
 @dataclass
@@ -66,6 +69,14 @@ class EdgeModel(Protocol):
 
     def place(self, sent: Sequence[SentAction]) -> None:
         """Take the ``SetPlacement`` actions sent at the current grid pause."""
+        ...
+
+    def applied_actions(self) -> Mapping[int, AppliedAction]:
+        """What became of each ``SetPlacement``, by action id (for actions.csv)."""
+        ...
+
+    def finish(self, workdir: Path | None, episode_dir: Path) -> EdgeOutcome:
+        """After the episode: write the edge's outputs into ``episode_dir``."""
         ...
 
 

@@ -92,14 +92,33 @@ SUMMARY = TableSchema(
             "One-way application delay, server to UE, averaged over every packet received.",
         ),
         Column("dl_delivery", "float", "", "Downlink packets received / sent, all UEs (0–1)."),
+        Column("tasks", "int", "", "Tasks that arrived during the episode (`tasks.csv`)."),
+        Column("tasks_ok", "int", "", "Of those, tasks whose result came before the end."),
+        Column("latency_mean_ms", "float", "ms", "Mean latency of the `ok` tasks."),
+        Column(
+            "deadline_met_share",
+            "float",
+            "",
+            "Share of the tasks with a known `deadline_met` that met it (0–1).",
+        ),
+        Column(
+            "ue_energy_j",
+            "float",
+            "J",
+            "Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`.",
+        ),
     ),
     notes=(
         "The three `dl_` columns are the outcome of the episode, measured at the UEs\n"
         "(see `outcome.csv`); they are what agents are compared by. They are empty when\n"
         "the scenario has no `OutcomeRecorder`, and for a replay, where they would\n"
-        "describe the recorded network, not the agents."
+        "describe the recorded network, not the agents. The last five columns summarise\n"
+        "`tasks.csv` and are empty with the edge off."
     ),
 )
+
+EDGE_SUMMARY_COLUMNS = ("tasks", "tasks_ok", "latency_mean_ms", "deadline_met_share", "ue_energy_j")
+"""The columns of summary.csv that EdgeCoSim.finish fills."""
 
 STEPS = TableSchema(
     file="steps.csv",

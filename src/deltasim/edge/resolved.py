@@ -15,7 +15,13 @@ from typing import Any
 
 from deltasim.backends.ns3.edge_protocol import EdgeHost, EdgeSetup
 from deltasim.config.edge import ResolvedEdge
-from deltasim.edge.profiles import DeviceProfile, MeasuredProfile, RadioProfile, TheoreticalProfile
+from deltasim.edge.profiles import (
+    DeviceProfile,
+    MeasuredProfile,
+    RadioProfile,
+    TheoreticalProfile,
+    fingerprint,
+)
 from deltasim.edge.tasks import TaskClass
 
 
@@ -77,3 +83,28 @@ def edge_setup(edge: ResolvedEdge) -> EdgeSetup:
         connect_at_ms=edge.connect_at_ms,
         tcp_min_rto_ms=edge.tcp_min_rto_ms,
     )
+
+
+def edge_fingerprints(edge: ResolvedEdge) -> dict[str, str]:
+    """SHA-256 fingerprint of every profile and task class the edge uses, by name."""
+    models = edge_models(edge)
+    return {
+        name: fingerprint(model)
+        for name, model in sorted({**models.profiles, **models.task_classes}.items())
+    }
+
+
+def edge_manifest(edge: ResolvedEdge) -> dict[str, Any]:
+    """The edge block of manifest.json: what ran where, and the files it used.
+
+    The full content of every file is in config.resolved.yaml (``edge.profiles``,
+    ``edge.task_classes``); the fingerprints identify them across runs.
+    """
+    return {
+        "start_ms": edge.start_ms,
+        "ue_profile": edge.ue_profile,
+        "radio": dict(edge.radio),
+        "hosts": {h.name: h.profile for h in edge.hosts},
+        "task_classes": sorted(edge.task_classes),
+        "fingerprints": edge_fingerprints(edge),
+    }

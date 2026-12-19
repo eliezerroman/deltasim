@@ -40,11 +40,17 @@ reads the recording's, and its outputs say so (`closed_loop: false`).
 | dl_throughput_mbps | float | Mb/s | Downlink bits received by all UEs, divided by the episode length (periods × T). |
 | dl_delay_ms | float | ms | One-way application delay, server to UE, averaged over every packet received. |
 | dl_delivery | float | | Downlink packets received / sent, all UEs (0–1). |
+| tasks | int | | Tasks that arrived during the episode (`tasks.csv`). |
+| tasks_ok | int | | Of those, tasks whose result came before the end. |
+| latency_mean_ms | float | ms | Mean latency of the `ok` tasks. |
+| deadline_met_share | float | | Share of the tasks with a known `deadline_met` that met it (0–1). |
+| ue_energy_j | float | J | Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`. |
 
 The three `dl_` columns are the outcome of the episode, measured at the UEs
 (see `outcome.csv`); they are what agents are compared by. They are empty when
 the scenario has no `OutcomeRecorder`, and for a replay, where they would
-describe the recorded network, not the agents.
+describe the recorded network, not the agents. The last five columns summarise
+`tasks.csv` and are empty with the edge off.
 
 ## steps.csv · one row per control step
 

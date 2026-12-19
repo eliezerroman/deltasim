@@ -10,13 +10,15 @@ returns is checked by the real ``EdgeLink``, as in a run.
 from __future__ import annotations
 
 import csv
+import json
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from deltasim import runner
 from deltasim.backends.ns3.edge_protocol import (
     PAUSE_FILE,
     RESULT_HEADER_BYTES,
@@ -39,11 +41,12 @@ from deltasim.edge.profiles import BatterySpec
 from deltasim.edge.radio import Transfer, radio_energy
 from deltasim.edge.resolved import edge_models, edge_setup
 from deltasim.edge.sources import Sourced
-from deltasim.outputs.schema import EDGE_STATE, TASKS
+from deltasim.outputs.schema import ACTIONS, EDGE_STATE, EDGE_SUMMARY_COLUMNS, SUMMARY, TASKS
 from deltasim.timing import Delays, SentAction
-from deltasim.types import SetPlacement
+from deltasim.types import Action, Observation, SetPlacement, StepResult
 from tests.conftest import CONFIGS
 from tests.unit.test_edge_config import EDGE, experiment
+from tests.unit.test_runner import ScriptedBackend
 
 MS = 1_000_000
 T_NS = 100 * MS
@@ -97,13 +100,25 @@ class FakeNs3:
     rows: list[_Row] = field(default_factory=list)
 
     def run(self, decide: Decide | None = None, seed: int = 1) -> None:
+        """One episode; ``decide`` gives the SetPlacement actions of each grid pause."""
         self.cosim.reset(seed)
+        action_id = 0
+        for k, now in self.drive():
+            batch = []
+            for a in decide(k, now) if decide else []:
+                action_id += 1
+                batch.append(SentAction(k, "fp", a, Delays(agent_ms=a.delay_ms), action_id))
+            if batch:
+                self.cosim.place(batch)
+
+    def drive(self) -> Iterator[tuple[int, int]]:
+        """Run the episode; yield (k, t_ns) at each grid pause, once the handler answered."""
         link = EdgeLink(edge_setup(self.cosim.edge))
         grid = set(range(T_NS + 5 * MS, END_NS, T_NS))
         wakes: set[int] = set()
         events: dict[int, list[Event]] = defaultdict(list)
         sent: dict[int, Send] = {}
-        now, k, action_id = -1, 0, 0
+        now, k = -1, 0
         while True:
             future = [t for t in grid | wakes | set(events) if now < t < END_NS]
             if not future:
@@ -132,13 +147,7 @@ class FakeNs3:
                         events[end].append(ResultEnd(r.task_id, end))
             if reason == "grid":
                 k += 1
-                actions = list(decide(k, now)) if decide else []
-                batch = []
-                for a in actions:
-                    action_id += 1
-                    batch.append(SentAction(k, "fp", a, Delays(agent_ms=a.delay_ms), action_id))
-                if batch:
-                    self.cosim.place(batch)
+                yield k, now
         self._write_transfers()
 
     def _write_pause(self, pause: Pause) -> None:
@@ -479,3 +488,91 @@ def test_targets_and_task_classes(tmp_path: Path) -> None:
     cosim = make_cosim(tmp_path)
     assert cosim.targets == {"device", "mec", "cloud"}
     assert cosim.task_classes == {"mobilenetv2-224"}
+
+
+# -- through the runner ------------------------------------------------------------------
+
+
+class EdgeScriptedBackend(ScriptedBackend):
+    """The runner tests' scripted backend, with FakeNs3 playing ns-3's edge side."""
+
+    def __init__(self, cosim: EdgeCoSim) -> None:
+        super().__init__(steps=10_000)  # the episode ends with FakeNs3's last pause
+        self.cosim = cosim
+
+    def start(self, seed: int, workdir: Path) -> Observation:
+        obs = super().start(seed, workdir)
+        self.grid = FakeNs3(self.cosim, workdir).drive()
+        next(self.grid)  # the first grid pause
+        return obs
+
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
+        self.k += 1
+        try:
+            next(self.grid)
+        except StopIteration:
+            return StepResult(self._obs(), done=True)
+        return StepResult(self._obs(), done=False)
+
+
+def test_the_runner_runs_an_experiment_with_the_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner,
+        "make_backend",
+        lambda resolved, ns3_path, pause_handler=None: EdgeScriptedBackend(pause_handler),
+    )
+    section = {
+        **EDGE,
+        "tasks": [
+            {
+                "task_class": "mobilenetv2-224",
+                "arrival": {"kind": "periodic", "rate_hz": 10},
+                "ues": [1, 2],
+            }
+        ],
+    }
+    path = experiment(tmp_path, section, agents=[{"ref": "fixed-placement"}])
+    resolved = load_experiment(path, ["agents.0.params.target=mec"], configs_dir=CONFIGS)
+    run_dir = runner.run_experiment(resolved, output_root=tmp_path / "runs")
+    with (run_dir / SUMMARY.file).open() as fh:
+        (row,) = csv.DictReader(fh)
+    assert row["status"] == "ok"
+    assert (row["tasks"], row["tasks_ok"]) == ("20", "20")
+    assert float(row["latency_mean_ms"]) > 40  # 30 ms up and 10 ms down, plus the host
+    assert row["deadline_met_share"] == ""  # MobileNetV2 has no deadline
+    assert float(row["ue_energy_j"]) > 0
+    episode = run_dir / "seed-0001"
+    with (episode / ACTIONS.file).open() as fh:
+        actions = list(csv.DictReader(fh))
+    # fixed-placement sets the 6 UEs of the KPM fixture at the first step (105 ms).
+    assert [(a["type"], a["target"], a["status"]) for a in actions] == [
+        ("SetPlacement", "mec", "applied")
+    ] * 6
+    assert {a["t_dec_ms"] for a in actions} == {"105.000000"}
+    with (episode / TASKS.file).open() as fh:
+        assert {t["target"] for t in csv.DictReader(fh)} == {"mec"}
+    assert (episode / EDGE_STATE.file).is_file()
+    manifest = json.loads((run_dir / "manifest.json").read_text())
+    assert manifest["edge"]["hosts"] == {"mec": "xeon-e5645", "cloud": "xeon-e5645"}
+    assert len(manifest["edge"]["fingerprints"]["mobilenetv2-224"]) == 64
+
+
+def test_with_the_edge_off_there_are_no_edge_files(
+    tmp_path: Path, f0_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolved = load_experiment(f0_config, ["seeds=[1]"])
+    assert runner.make_edge(resolved) is None
+    monkeypatch.setattr(
+        runner, "make_backend", lambda resolved, ns3_path, pause_handler=None: ScriptedBackend()
+    )
+    run_dir = runner.run_experiment(resolved, output_root=tmp_path)
+    assert not (run_dir / "seed-0001" / TASKS.file).exists()
+    assert not (run_dir / "seed-0001" / EDGE_STATE.file).exists()
+    with (run_dir / SUMMARY.file).open() as fh:
+        (row,) = csv.DictReader(fh)
+    assert [row[c] for c in EDGE_SUMMARY_COLUMNS] == [""] * 5
+    assert json.loads((run_dir / "manifest.json").read_text())["edge"] is None

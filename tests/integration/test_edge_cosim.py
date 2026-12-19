@@ -109,5 +109,7 @@ def test_tasks_on_the_device_send_nothing(tmp_path: Path, tree: Path) -> None:
     tasks = read(run_dir / "seed-0001" / TASKS.file)
     assert tasks and {t["target"] for t in tasks} == {"device"}
     assert all(t["upload_ms"] == "" and float(t["ue_compute_j"]) > 0 for t in tasks)
+    radio = [c for c in TASKS.header if c.startswith(("ue_radio_", "up_", "down_"))]
+    assert radio and all(t[c] == "" for t in tasks for c in radio)  # never on the air
     transfers = read(ns3_folder(run_dir) / TRANSFERS_FILE)
     assert transfers == []

@@ -183,9 +183,11 @@ docker compose -f docker/compose.yaml run --rm \
   is in `ue.raw`, as a number but in ns-O-RAN's own units
   ([KPM columns](../reference/kpm-columns.md)), and the raw rows stay in
   `obs.kpm`.
-- Return a list of actions; today that is `SetLteSplit(imsi, lte_fraction,
-  delay_ms=0)` from `deltasim.types`. A bad value raises an error naming the
-  agent and the simulated time.
+- Return a list of actions from `deltasim.types`: `SetLteSplit(imsi,
+  lte_fraction, delay_ms=0)` for the LTE/NR split, and, with the edge on,
+  `SetPlacement(imsi, target, task_class=None, delay_ms=0)` for where a UE's
+  tasks run ([agents reference](../reference/agents.md#actions)). A bad value
+  raises an error naming the agent and the simulated time.
 - `self.params` holds the YAML `params`, after the experiment's overrides and
   `--set`.
 - Several agents can run together (`agents:` is a list); they are asked in

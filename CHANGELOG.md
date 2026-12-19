@@ -71,7 +71,45 @@ break compatibility; configs and outputs carry their own `schema_version`.
   SimPy edge model and the YAML for hosts come in step 5.
 - Integration tests of the edge in ns-3 (`tests/integration/test_edge_ns3.py`).
 
+- The edge in experiments (step 5 of F2, policy mode). An `edge:` section
+  names the UEs' device and radio profiles, the hosts to build with their
+  profiles, when tasks start and the task streams (task class, periodic or
+  Poisson arrivals, UEs); scenarios declare their hosts and links in an
+  `edge` block (scenario A: `mec` and `cloud`, test values without a
+  source). `deltasim validate` checks it all and prints the hosts, streams and
+  the fingerprint of every file; `config.resolved.yaml` keeps a copy of every
+  profile and task class used.
+- Action `SetPlacement(imsi, target, task_class=None)`: where a UE's tasks run,
+  on the device or on a host, for the tasks that arrive strictly after the
+  action takes effect. Agent `fixed-placement` (target for every UE, or per
+  UE): the baselines all on the device, all on the MEC host, all in the cloud.
+- `EdgeCoSim` (`deltasim.edge.cosim`) couples the SimPy edge model to ns-3 at
+  every pause: it sends each task at its arrival, runs it on the host when
+  its upload ends, sends the result when it is done, and asks ns-3 to wake it
+  for the next arrival. After the episode it checks every transfer against
+  `edge_transfers.csv` and fails the seed on a mismatch.
+- Outputs: `tasks.csv` (one row per task: target, status ok, unfinished or
+  refused, the instant of each phase, upload, queue, execution and download
+  times that add up to the latency, deadline, bytes per radio, and the UE's
+  energy by part after Kumar and Lu, with the host's apart) and
+  `edge_state.csv` (per step and node: slots, queue, utilisation, mean tasks
+  in the system, energy, state of charge). `summary.csv` gains `tasks`,
+  `tasks_ok`, `latency_mean_ms`, `deadline_met_share` and `ue_energy_j`;
+  `manifest.json` an `edge` block with the profiles, hosts and fingerprints.
+- Example `configs/experiments/f2-fixed-placement.yaml` (a functional check:
+  MobileNetV2 tasks at every UE, sent to the MEC host; the device and cloud
+  baselines by `--set`), tutorial 03 (tasks at the edge), the how-to
+  "Configure the edge", and ns-3 tests (`tests/integration/test_edge_cosim.py`).
+
 ### Changed
+- `actions.csv` gains `target` and `task_class`, at the end; for a
+  `SetPlacement`, `t_obs_ms` is empty and the edge model fills when it took
+  effect.
+- The environment numbers every action of an episode, whatever it goes to,
+  and `Backend.step(actions, action_ids=None)` receives the numbers; the ns-3
+  backend still numbers actions itself when it gets none.
+- Host names cannot start with `ue-`: `edge_state.csv` names the UEs' nodes
+  `ue-<imsi>`.
 - Scenario A sets 40 NR HARQ processes instead of 20, edge on or off: with
   20, task uploads stop ns-O-RAN's NR scheduler at an assertion (F2 spike).
   Without the edge the KPM files and `outcome.csv` are byte for byte those

@@ -24,18 +24,20 @@ flowchart LR
         CTL[("actions file<br/>deltasim_actions.csv")]
         APL[("applied.csv")]
         OCM[("outcome.csv,<br/>outcome_totals.csv")]
+        EDG[("edge files (F2)<br/>edge_pause.csv, edge_requests.csv,<br/>edge_transfers.csv")]
         SEM{{"semaphores<br/>/sem_metrics_&lt;dir&gt;<br/>/sem_control_&lt;dir&gt;"}}
     end
     subgraph PY["Python process (package deltasim)"]
         direction TB
         CFG["config<br/>YAML + pydantic"]
         RNR["runner<br/>seeds, timing, manifest"]
-        ENV["EdgeAgenticEnv<br/>typed observation, degradations (F1),<br/>edge model (F2)"]
+        ENV["EdgeAgenticEnv<br/>typed observation, degradations (F1),<br/>action routing (F2)"]
         BCK["backends<br/>Ns3Backend via nsoran (F0)<br/>ReplayBackend (F1)"]
-        AGT["agents (plugins)<br/>noop (F0), fixed-split and<br/>sinr-threshold xApp (F1), LLM (F3)"]
+        COS["EdgeCoSim (F2)<br/>SimPy nodes, tasks,<br/>placement table, energy"]
+        AGT["agents (plugins)<br/>noop (F0), fixed-split and<br/>sinr-threshold xApp (F1),<br/>fixed-placement (F2), LLM (F3)"]
     end
     LLM["LLM server<br/>OpenAI-compatible API (F3)"]
-    OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>observations.csv, outcome.csv,<br/>actions.csv, episode.json")]
+    OUT[("outputs<br/>manifest.json, summary.csv, steps.csv,<br/>observations.csv, outcome.csv,<br/>actions.csv, episode.json,<br/>tasks.csv, edge_state.csv (F2)")]
 
     SCN --- ENB
     SCN --- MOD
@@ -45,6 +47,10 @@ flowchart LR
     MOD -- writes --> APL
     MOD -- writes --> OCM
     MOD -- SetUeQoS --> ENB
+    MOD <-- pauses, requests, transfers --> EDG
+    BCK <-- every pause --> COS
+    COS <--> EDG
+    ENV -- SetPlacement --> COS
     BCK -- reads --> KPM
     BCK <-- post / wait --> SEM
     BCK -- writes --> CTL
@@ -64,6 +70,7 @@ flowchart LR
 | Runner, manifest | `src/deltasim/runner.py`, `outputs/` | stable |
 | EdgeAgenticEnv, typed observation | `src/deltasim/env.py`, `observation.py` | stable core |
 | Backends | `src/deltasim/backends/` | stable protocol, two implementations |
+| Edge co-simulation | `src/deltasim/edge/` | stable core; devices, radios and tasks are files in `configs/` |
 | Agents, degradations | `src/deltasim/agents/`, `degradations/` | swappable plugins |
 
 ## One control step
@@ -184,24 +191,67 @@ false`. Before the run, the configuration loader checks that the recording
 describes the same network as the experiment (scenario, program, control
 period, ns-3 arguments, a seed it has and enough simulated time).
 
+## The edge (F2)
+
+With an `edge:` section, every UE generates tasks and an agent decides where
+they run: on the UE itself or on a host reached over the network. The network
+part runs in ns-3: the hosts hang off the core network, and each task and its
+result travel over TCP through the UE's radios. Everything else runs in Python,
+in `EdgeCoSim`: when tasks arrive, the queue and execution on each node
+(SimPy), the placement table the agents set, and the energy
+([edge models](../reference/edge-models.md)).
+
+The two meet at pauses ([edge protocol](../reference/edge-protocol.md)). Besides
+the grid, ns-3 pauses when a transfer ends and at every instant Python asks
+for; the nsoran adapter hands each pause to `EdgeCoSim` and returns to the
+agents only at the grid, so agents see the same steps as without the edge.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant NS as ns-3 (ControlBridge, TaskOffloadApp, TaskServer)
+    participant CS as EdgeCoSim (SimPy)
+    participant AG as agents
+    Note over NS,AG: grid pause at t_dec: EdgeCoSim first, then the agents
+    AG->>CS: SetPlacement(imsi, mec), through the environment
+    CS-->>NS: wake at the next arrival
+    Note over NS: wake pause at the arrival
+    CS->>CS: placement table: mec
+    CS-->>NS: send the task (d_in bytes, TCP)
+    Note over NS: event pause: upload_end
+    CS->>CS: queue on mec, end of execution known at once
+    CS-->>NS: return the result at that instant
+    Note over NS: event pause: result_end
+    CS->>CS: latency of the task
+```
+
+A task that runs on the device never touches the network: its node computes
+its end when it arrives. The environment numbers every action of an episode,
+sends `SetLteSplit` to ns-3 and `SetPlacement` to `EdgeCoSim`, and each
+records what it did under that number, so `actions.csv` joins both. After the
+episode, `EdgeCoSim` reads `edge_transfers.csv`, splits each transfer between
+NR and LTE, and writes `tasks.csv` and `edge_state.csv`
+([outputs](../reference/outputs.md)).
+
 ## Repository layout
 
 ```mermaid
 flowchart TD
     R["deltasim/"] --> SRC["src/deltasim/<br/>Python package"]
     R --> NS["ns3/<br/>C++ for ns-3"]
-    R --> CF["configs/<br/>YAML: experiments, scenarios,<br/>agents, degradations"]
+    R --> CF["configs/<br/>YAML: experiments, scenarios,<br/>agents, degradations,<br/>profiles, task classes"]
     R --> TS["tests/<br/>unit, integration, regression"]
     R --> DC["docs/<br/>tutorials, how-to, reference, explanation, adr"]
     R --> DK["docker/<br/>ns-3 base image, DeltaSim image"]
     R --> DT["data/<br/>recordings for replay,<br/>registry of large files"]
     R --> ST["studies/<br/>calibration, gate checks,<br/>figures of the dissertation"]
     NS --> NS1["scenarios/*.cc"]
-    NS --> NS2["contrib/deltasim/<br/>ControlBridge, OutcomeRecorder"]
+    NS --> NS2["contrib/deltasim/<br/>ControlBridge, OutcomeRecorder,<br/>edge hosts and transfers"]
     NS --> NS3["scripts/ fetch, link, build"]
     NS --> NS4["upstream.lock"]
     SRC --> S1["config/ agents/ degradations/"]
     SRC --> S2["backends/ env.py runner.py<br/>observation.py timing.py"]
+    SRC --> S4["edge/<br/>tasks, profiles, nodes, radio,<br/>placement, cosim"]
     SRC --> S3["outputs/ kpm.py cli.py"]
 ```
 

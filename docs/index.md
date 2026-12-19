@@ -4,8 +4,8 @@ Organised by what you need ([Diátaxis](https://diataxis.fr/)).
 
 | Section | For | Pages |
 | --- | --- | --- |
-| Tutorials | learning by doing, start to finish | [01 · First experiment](tutorials/01-first-experiment.md) · [02 · An agent without ns-3](tutorials/02-agent-without-ns3.md) |
-| How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [Add an agent](how-to/add-an-agent.md) · [Add a degradation](how-to/add-a-degradation.md) · [planned guides](how-to/README.md) |
+| Tutorials | learning by doing, start to finish | [01 · First experiment](tutorials/01-first-experiment.md) · [02 · An agent without ns-3](tutorials/02-agent-without-ns3.md) · [03 · Tasks at the edge](tutorials/03-edge-offloading.md) |
+| How-to guides | one task, assuming you know the basics | [Build ns-3 from source](how-to/build-from-source.md) · [Add an agent](how-to/add-an-agent.md) · [Add a degradation](how-to/add-a-degradation.md) · [Configure the edge](how-to/configure-the-edge.md) · [planned guides](how-to/README.md) |
 | Reference | looking something up | [Configuration](reference/configuration.md) · [Agents](reference/agents.md) · [Observation](reference/observation.md) · [Degradations](reference/degradations.md) · [KPM columns](reference/kpm-columns.md) · [Output files](reference/outputs.md) · [Edge models](reference/edge-models.md) · [Edge protocol](reference/edge-protocol.md) · [Bibliography (BibTeX)](references.bib) |
 | Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Time model](explanation/time-model.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
 

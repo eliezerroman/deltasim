@@ -31,14 +31,18 @@ no seu próprio instante simulado.
 - **Registros**: cada execução guarda o que os agentes viram ao lado da
   verdade, cada ação com o instante em que valeu, e o que os UEs receberam.
 
-Ainda não existem o modelo de borda, o offloading de tarefas e os agentes
-LLM: chegam nas fases F2 a F4 ([ROADMAP](../../ROADMAP.md)).
+Em andamento no `main`, ainda sem versão (F2): o modelo de borda, com
+tarefas dos UEs executadas no próprio UE ou num host (MEC, nuvem) por uma
+política de posicionamento, e o tempo e a energia de cada tarefa
+([tutorial 03](../tutorials/03-edge-offloading.md)). O modo por tarefa e os
+agentes LLM vêm depois ([ROADMAP](../../ROADMAP.md)).
 
 ## Por onde começar
 
 - Começo rápido: [README](../../README.md) (em inglês).
 - Primeiro experimento: [tutorial 01](../tutorials/01-first-experiment.md).
 - Um agente sem ns-3, em poucos minutos: [tutorial 02](../tutorials/02-agent-without-ns3.md).
+- Tarefas na borda (offloading): [tutorial 03](../tutorials/03-edge-offloading.md).
 - Como as peças se encaixam: [arquitetura](../explanation/architecture.md) e
   [modelo de tempo](../explanation/time-model.md).
 - Por que é assim: [ADR-0001](../adr/0001-structural-decisions.md).

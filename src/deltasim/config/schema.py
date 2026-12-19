@@ -10,23 +10,35 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, field_validator, model_validator
+
+from deltasim.config.base import ParamValue, Slug, StrictModel
+from deltasim.config.edge import EdgeSpec, ResolvedEdge, ScenarioEdge
 
 SCHEMA_VERSION = 1
 
-Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=64)]
-ParamValue = bool | int | float | str
-
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+__all__ = [
+    "SCHEMA_VERSION",
+    "AgentRef",
+    "AgentSpec",
+    "DegradationRef",
+    "DegradationSpec",
+    "EpisodeSpec",
+    "Experiment",
+    "OutputSpec",
+    "ParamSpec",
+    "ParamValue",
+    "PluginRef",
+    "ReplaySpec",
+    "ResolvedAgent",
+    "ResolvedDegradation",
+    "ResolvedExperiment",
+    "ResolvedReplay",
+    "ScenarioRef",
+    "ScenarioSpec",
+    "Slug",
+    "StrictModel",
+]
 
 
 # ---------------------------------------------------------------- scenarios
@@ -59,6 +71,11 @@ class ScenarioSpec(StrictModel):
     fixed: dict[str, ParamValue] = Field(
         default_factory=dict,
         description="ns-3 arguments DeltaSim always sets (not user-editable).",
+    )
+    edge: ScenarioEdge | None = Field(
+        default=None,
+        description="Hosts the program can build for the edge (F2); used only by "
+        "experiments with an edge section.",
     )
 
 
@@ -160,6 +177,7 @@ class Experiment(StrictModel):
     episode: EpisodeSpec = EpisodeSpec()
     agents: Annotated[list[AgentRef], Field(min_length=1)]
     degradations: list[DegradationRef] = Field(default_factory=list)
+    edge: EdgeSpec | None = None
     seeds: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1)]
     output: OutputSpec = OutputSpec()
 
@@ -212,6 +230,7 @@ class ResolvedExperiment(StrictModel):
     sim_time_ms: int
     agents: list[ResolvedAgent]
     degradations: list[ResolvedDegradation] = Field(default_factory=list)
+    edge: ResolvedEdge | None = None
     seeds: list[int]
     output_root: Path
 

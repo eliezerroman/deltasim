@@ -26,7 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from deltasim.config.schema import Slug, StrictModel
+from deltasim.config.base import Slug, StrictModel
 from deltasim.edge.sources import Fraction, NonNegative, Positive, PositiveInt, Sourced
 
 

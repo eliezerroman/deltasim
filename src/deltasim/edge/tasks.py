@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from deltasim.config.schema import Slug, StrictModel
+from deltasim.config.base import Slug, StrictModel
 from deltasim.edge.sources import NonNegative, Positive, PositiveInt, Sourced
 
 WorkUnit = Literal["cycles", "flop", "mac"]

@@ -12,15 +12,16 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deltasim.agents import Agent, registry
 from deltasim.backends.base import Backend
+from deltasim.backends.ns3.edge_protocol import PauseHandler
 from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.schema import ResolvedExperiment
 from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
 from deltasim.degradations import registry as degradation_registry
-from deltasim.env import EdgeAgenticEnv
+from deltasim.env import EdgeAgenticEnv, EdgeModel
 from deltasim.kpm import kpm_digest
 from deltasim.outcome import has_outcome, write_outcome
 from deltasim.outputs.actions import write_actions
@@ -33,9 +34,19 @@ from deltasim.outputs.manifest import (
     write_json,
 )
 from deltasim.outputs.observations import ObservationLog
-from deltasim.outputs.schema import ACTIONS, OBSERVATIONS, OUTCOME, STEPS, SUMMARY
+from deltasim.outputs.schema import (
+    ACTIONS,
+    EDGE_SUMMARY_COLUMNS,
+    OBSERVATIONS,
+    OUTCOME,
+    STEPS,
+    SUMMARY,
+)
 from deltasim.timing import ScheduledAgent, SentAction
-from deltasim.types import Action, ActionError, Observation, SetLteSplit
+from deltasim.types import Action, ActionError, Observation, SetLteSplit, SetPlacement
+
+if TYPE_CHECKING:
+    from deltasim.edge.cosim import EdgeCoSim
 
 
 def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path:
@@ -72,7 +83,13 @@ def missing_ns3(resolved: ResolvedExperiment, ns3_path: Path | None) -> str | No
     )
 
 
-def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend:
+def make_backend(
+    resolved: ResolvedExperiment,
+    ns3_path: Path | None,
+    pause_handler: PauseHandler | None = None,
+) -> Backend:
+    """The experiment's backend; with the edge on, ns-3 builds its hosts and pauses
+    for ``pause_handler`` (the episode's EdgeCoSim)."""
     if resolved.backend == "ns3":
         from deltasim.backends.ns3 import Ns3Backend
 
@@ -81,11 +98,33 @@ def make_backend(resolved: ResolvedExperiment, ns3_path: Path | None) -> Backend
             raise FileNotFoundError(problem)
         path = ns3_tree_path(ns3_path)
         assert path is not None
-        return Ns3Backend(path, resolved.program, resolved.ns3_args, resolved.control_period_ms)
+        edge = None
+        if resolved.edge is not None:
+            from deltasim.edge.resolved import edge_setup
+
+            edge = edge_setup(resolved.edge)
+        return Ns3Backend(
+            path,
+            resolved.program,
+            resolved.ns3_args,
+            resolved.control_period_ms,
+            edge=edge,
+            pause_handler=pause_handler,
+        )
     from deltasim.backends.replay import ReplayBackend
 
     assert resolved.replay is not None, "load_experiment resolves replay for backend: replay"
     return ReplayBackend(resolved.replay.run, resolved.control_period_ms, resolved.sim_time_ms)
+
+
+def make_edge(resolved: ResolvedExperiment) -> EdgeCoSim | None:
+    """The edge model of one episode, or None with the edge off."""
+    if resolved.edge is None:
+        return None
+    from deltasim.edge.cosim import EdgeCoSim
+    from deltasim.edge.resolved import edge_models
+
+    return EdgeCoSim(resolved.edge, edge_models(resolved.edge), resolved.sim_time_ms)
 
 
 def scenario_ues(resolved: ResolvedExperiment) -> int | None:
@@ -114,10 +153,30 @@ def make_degradations(resolved: ResolvedExperiment) -> list[Degradation]:
     return made
 
 
-def decide(agent: Agent, obs: Observation, n_ues: int | None) -> list[Action]:
+def _placement_problem(action: SetPlacement, edge: EdgeModel | None) -> str | None:
+    if edge is None:
+        return f"{action!r} needs the edge, and this experiment has no edge section"
+    if action.target not in edge.targets:
+        return (
+            f"{action!r}: target '{action.target}' is neither 'device' nor a host of "
+            f"edge.hosts ({', '.join(sorted(edge.targets - {'device'}))})"
+        )
+    if action.task_class is not None and action.task_class not in edge.task_classes:
+        return (
+            f"{action!r}: task class '{action.task_class}' is not in edge.tasks "
+            f"({', '.join(sorted(edge.task_classes))})"
+        )
+    return None
+
+
+def decide(
+    agent: Agent, obs: Observation, n_ues: int | None, edge: EdgeModel | None = None
+) -> list[Action]:
     """Ask one agent; check what it returns.
 
     Errors name the agent and the step, so that a broken agent is easy to find.
+    ``edge`` is the episode's edge model, against which ``SetPlacement``
+    actions are checked; ``None`` when the edge is off.
     """
     try:
         actions = list(agent.decide(obs))
@@ -129,19 +188,27 @@ def decide(agent: Agent, obs: Observation, n_ues: int | None) -> list[Action]:
                 f"agent '{agent.name}' returned {action!r}, which is not an Action; "
                 "use the types in deltasim.types, e.g. SetLteSplit(imsi, lte_fraction)"
             )
-        if isinstance(action, SetLteSplit) and n_ues is not None and action.imsi > n_ues:
+        if (
+            isinstance(action, SetLteSplit | SetPlacement)
+            and n_ues is not None
+            and action.imsi > n_ues
+        ):
             raise ActionError(
                 f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
                 f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
             )
+        if isinstance(action, SetPlacement):
+            problem = _placement_problem(action, edge)
+            if problem:
+                raise ActionError(f"agent '{agent.name}' at t={obs.t_ms} ms: {problem}")
     return actions
 
 
 def decide_all(
-    agents: list[Agent], obs: Observation, n_ues: int | None
+    agents: list[Agent], obs: Observation, n_ues: int | None, edge: EdgeModel | None = None
 ) -> list[tuple[str, Action]]:
     """Ask every agent, in order; return (agent name, action) pairs."""
-    return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues)]
+    return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues, edge)]
 
 
 def run_episode(
@@ -182,13 +249,12 @@ def run_episode(
                     if not s.due(k):
                         continue
                     t0 = time.perf_counter()
-                    decided = decide(s.agent, delivered, n_ues)
+                    decided = decide(s.agent, delivered, n_ues, env.edge)
                     wall_agents += time.perf_counter() - t0
                     # Action degradations and the time model: when each takes effect.
                     batch += env.dispatch(k, delivered, s.agent.name, s.decision_ms, decided)
                 sent.extend(batch)
-                actions = [b.action for b in batch]
-                result = env.step(actions)
+                result = env.step(batch)
                 rows = sum(len(r) for r in obs.kpm.values())
                 kpm_t_ms = max(
                     [kpm_t_ms] + [int(r["timestamp"]) for rs in obs.kpm.values() for r in rs]
@@ -199,7 +265,7 @@ def run_episode(
                         obs.t_ms,
                         kpm_t_ms,
                         rows,
-                        len(actions),
+                        len(batch),
                         f"{env.last_timing.wall_backend_s:.6f}",
                         f"{wall_agents:.6f}",
                     ]
@@ -214,16 +280,30 @@ def run_episode(
     wall = time.perf_counter() - t_start
     # Open loop (replay): the actions changed nothing, and the recording's
     # applied.csv and outcome belong to the recorded run, not to these agents.
+    edge = env.edge
     problems = write_actions(
         sent,
         info.workdir if info.closed_loop else None,
         episode_dir / ACTIONS.file,
         open_loop=not info.closed_loop,
+        edge_applied=edge.applied_actions() if edge is not None else None,
     )
     if problems and status == "ok":
         error = "ActionLogError: " + "; ".join(problems)
         status = f"error: {error.splitlines()[0]}"
         print(f"seed {seed}: {error}", file=sys.stderr)
+    edge_summary: dict[str, object] = dict.fromkeys(EDGE_SUMMARY_COLUMNS)
+    if edge is not None:
+        try:
+            edge_outcome = edge.finish(info.workdir, episode_dir)
+            edge_summary.update(edge_outcome.summary)
+            edge_problems = edge_outcome.problems
+        except Exception as exc:  # a bug in the edge outputs must not lose the episode
+            edge_problems = [f"{type(exc).__name__}: {exc}"]
+        if edge_problems and status == "ok":
+            error = "EdgeLogError: " + "; ".join(edge_problems)
+            status = f"error: {error.splitlines()[0]}"
+            print(f"seed {seed}: {error}", file=sys.stderr)
     digests = kpm_digest(info.workdir) if info.workdir else {}
     sim_time_s = kpm_t_ms / 1000
     row = {
@@ -237,6 +317,7 @@ def run_episode(
         "dl_throughput_mbps": None,
         "dl_delay_ms": None,
         "dl_delivery": None,
+        **edge_summary,
     }
     if info.closed_loop and info.workdir and has_outcome(info.workdir):
         outcome = write_outcome(info.workdir, period_ms, episode_dir / OUTCOME.file)
@@ -270,7 +351,10 @@ def run_experiment(
     for seed in resolved.seeds:
         episode_dir = run_dir / f"seed-{seed:04d}"
         episode_dir.mkdir()
-        env = EdgeAgenticEnv(make_backend(resolved, ns3_path), make_degradations(resolved))
+        edge = make_edge(resolved)  # a new one each episode, like the backend
+        env = EdgeAgenticEnv(
+            make_backend(resolved, ns3_path, edge), make_degradations(resolved), edge
+        )
         rows.append(
             run_episode(
                 env,

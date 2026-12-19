@@ -19,6 +19,7 @@ the [edge files](#edge-files).
 | `episode.control_period_ms` | int, 1–10000 | `100` | T. Passed to ns-3 as the E2 period. |
 | `agents` | list of `{ref, params, period_ms, decision_ms}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. `period_ms` and `decision_ms` say when the agent decides; see [Agent timing](#agent-timing). |
 | `degradations` | list of `{ref, params, name, labels}` | `[]` | Files `configs/degradations/<ref>.yaml`; `params` override theirs, `labels` are merged over theirs, `name` replaces the file's name. See [Degradations](#degradations). |
+| `edge` | mapping | none | Tasks at the UEs and the hosts they can run on (F2); see [Edge](#edge). Without it the edge is off. Only with `backend: ns3`. |
 | `seeds` | list of unique ints ≥ 1 | required | One episode per seed; ns-3 gets `--RngRun=<seed>`. |
 | `output.root` | path | `runs` | Where run folders are created. |
 
@@ -96,6 +97,53 @@ observation degradation, agents get typed reports only: `obs.kpm` and
 `ue.raw` are empty, so the true value of a degraded field cannot be read from
 the raw rows.
 
+### Edge
+
+The `edge:` section turns the edge on: every UE generates tasks, and an agent
+decides where they run, on the UE itself or on a host, with `SetPlacement`
+([tutorial 03](../tutorials/03-edge-offloading.md),
+[how-to](../how-to/configure-the-edge.md)). The hosts and their links belong to
+the scenario ([its `edge` block](#scenario--configsscenariosnameyaml)); the
+experiment picks which hosts to build and what device each one is.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `ue_profile` | slug | required | Device profile of every UE: `configs/profiles/<name>.yaml`. |
+| `radio.nr`, `radio.lte` | slug | required | Radio profile of each radio of the UE. |
+| `hosts` | mapping host → slug | required | Hosts of the scenario to build, each with its device profile. A host the scenario declares but the experiment leaves out is not built. |
+| `start_ms` | int ≥ 0 | required | Tasks arrive from here on: at least the scenario's `connect_at_ms`, and before the end of the episode. |
+| `tasks` | list of `{task_class, arrival, ues}` | required | One stream of tasks per entry and UE. |
+| `tasks.N.task_class` | slug | required | `configs/task-classes/<name>.yaml`. |
+| `tasks.N.arrival` | `{kind: periodic, rate_hz, offset_ms}` or `{kind: poisson, rate_hz}` | required | Arrival process ([edge models](edge-models.md#arrivals)); `offset_ms` defaults to 0. |
+| `tasks.N.ues` | `all` or a list of IMSIs | `all` | The UEs that generate these tasks. |
+
+```yaml
+edge:
+  ue_profile: jetson-nano-tensorrt
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}
+  start_ms: 1000
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 2}
+      ues: all
+```
+
+`deltasim validate` checks, with a message naming the field: that every
+profile and task class exists and validates, and is of the right kind (device
+or radio); that each host is one of the scenario's; that each profile can run
+each task class (a measured profile needs a time for it); that `start_ms` is
+between `connect_at_ms` and the end of the episode; that the IMSIs exist; that
+no UE has the same task class twice; and that the backend is `ns3` (a replay
+has no network to carry tasks). It then prints the hosts, the task streams and
+the fingerprint of every file used.
+
+The run keeps a copy of every profile and task class it uses in
+`config.resolved.yaml`, so the config hash changes when one of them does, and
+editing a file during a run changes nothing. Profiles change only by name:
+`--set edge.ue_profile=jetson-nano-cpu`, `--set edge.hosts.mec=xeon-e5430`.
+A different value needs a new profile file, with its source.
+
 ## Scenario · `configs/scenarios/<name>.yaml`
 
 | Field | Meaning |
@@ -104,8 +152,25 @@ the raw rows.
 | `period_arg` | ns-3 argument that receives `control_period_ms / 1000`. |
 | `params.<name>` | `{ns3, type, default, min, max, unit, description}`: what experiments may set. |
 | `fixed` | ns-3 arguments DeltaSim always sets (semaphores, control file, file logging). |
+| `edge` | Optional: the hosts experiments with an `edge:` section can use (below). |
 
 Every scenario must declare `sim_time_s` and `ues` (nsoran reads `ues`).
+
+The `edge` block describes the hosts as part of the network
+([edge protocol](edge-protocol.md)):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `connect_at_ms` | `500` | When every UE opens its TCP connection to every host; no task leaves before it. |
+| `tcp_min_rto_ms` | `200` | Minimum retransmission timeout of the edge's TCP sockets (Linux's value). |
+| `hosts.<name>.rate_mbps` | required | Rate of the link between the core network (PGW) and the host, Mb/s. |
+| `hosts.<name>.delay_ms` | required | One-way delay of that link, ms. |
+
+Host names are lowercase, start with a letter and have at most 32 characters
+(letters, digits, `_`, `-`). `device` is reserved for tasks that run on their
+own UE, and names starting with `ue-` for the UEs' own nodes in
+`edge_state.csv`. The hosts of `scenario-a.yaml` are test values without a
+source.
 
 ## Agent · `configs/agents/<name>.yaml`
 
@@ -131,8 +196,8 @@ also checks, inside the repository, that every DOI is in
 its file. It prints a fingerprint of the file's content: the same for any key
 order or number spelling. A power above the ceiling is a warning, not an
 error. The models behind each field, and the library of profiles, are in the
-[edge models reference](edge-models.md). Experiments use them from the next
-step of F2 (the `edge:` section, with `--set` on profiles).
+[edge models reference](edge-models.md). Experiments name them in their
+[`edge:` section](#edge).
 
 Every number is written `{value, source}`, with the unit in the key name:
 

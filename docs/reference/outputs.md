@@ -17,7 +17,9 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     ├── steps.csv              one row per control step
     ├── observations.csv       what the agents received, next to the truth
     ├── outcome.csv            what each UE received, per period
-    ├── actions.csv            every action sent and what ns-3 did with it
+    ├── actions.csv            every action sent and what became of it
+    ├── tasks.csv              every task, its latency and energy (edge on)
+    ├── edge_state.csv         every node of the edge model at every decision instant (edge on)
     └── ns3/<nsoran run id>/   raw ns-O-RAN and ns-3 files, unchanged
 ```
 
@@ -38,11 +40,17 @@ reads the recording's, and its outputs say so (`closed_loop: false`).
 | dl_throughput_mbps | float | Mb/s | Downlink bits received by all UEs, divided by the episode length (periods × T). |
 | dl_delay_ms | float | ms | One-way application delay, server to UE, averaged over every packet received. |
 | dl_delivery | float | | Downlink packets received / sent, all UEs (0–1). |
+| tasks | int | | Tasks that arrived during the episode (`tasks.csv`). |
+| tasks_ok | int | | Of those, tasks whose result came before the end. |
+| latency_mean_ms | float | ms | Mean latency of the `ok` tasks. |
+| deadline_met_share | float | | Share of the tasks with a known `deadline_met` that met it (0–1). |
+| ue_energy_j | float | J | Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`. |
 
 The three `dl_` columns are the outcome of the episode, measured at the UEs
 (see `outcome.csv`); they are what agents are compared by. They are empty when
 the scenario has no `OutcomeRecorder`, and for a replay, where they would
-describe the recorded network, not the agents.
+describe the recorded network, not the agents. The last five columns summarise
+`tasks.csv` and are empty with the edge off.
 
 ## steps.csv · one row per control step
 
@@ -122,8 +130,9 @@ has a row in every period. Agents never see it; it is what they are judged by.
 ## actions.csv · one row per action
 
 Every action an agent sent, joined with what the `ControlBridge` did with it
-(`applied.csv`). If an action never reached ns-3, its status is `missing` and
-the episode fails; so it does if ns-3 scheduled an action at another time than
+(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.
+If an action never reached ns-3 or the edge model, its status is `missing` and
+the episode fails; so it does if an action was scheduled at another time than
 `t_dec_ms + delay_ms`. The delay columns are explained in the
 [time model](../explanation/time-model.md).
 
@@ -132,19 +141,85 @@ the episode fails; so it does if ns-3 scheduled an action at another time than
 | action_id | int | | 1, 2, ... in the order actions were sent. |
 | k | int | | Control step at which the agent decided it. |
 | agent | str | | Name of the agent. |
-| type | str | | Action type, e.g. `SetLteSplit`. |
+| type | str | | Action type: `SetLteSplit` or `SetPlacement`. |
 | imsi | int | | UE the action applies to. |
-| lte_fraction | float | | Share of the UE's downlink packets sent over LTE. |
+| lte_fraction | float | | `SetLteSplit`: share of the UE's downlink packets sent over LTE. |
 | delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
 | agent_delay_ms | float | ms | Delay the agent put on the action itself. |
 | obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
 | decision_ms | float | ms | Δ: the agent's decision time. |
 | action_delay_ms | float | ms | d_action: time added by the action degradations on the way to the network. |
-| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen. |
+| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen; empty for `SetPlacement`. |
 | t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
 | t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
-| t_applied_ms | float | ms | Instant ns-3 applied it; empty if it was not. |
+| t_applied_ms | float | ms | Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not. |
 | status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns stay empty). |
+| target | str | | `SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`. |
+| task_class | str | | `SetPlacement`: the task class it applies to; empty for all of the UE's tasks. |
+
+## tasks.csv · one row per task
+
+Written with the edge on (an `edge:` section in the experiment). Every task
+drawn for the episode that arrived, where it ran, when each phase ended and
+what it cost. Instants after the end of the episode are left empty, and an
+unfinished task's energy covers what happened before the end. The models are
+in [edge models](../explanation/edge-models.md).
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| task_id | int | | 0, 1, ... in the order tasks arrived. |
+| imsi | int | | UE where the task arrived. |
+| task_class | str | | Its class (`edge.tasks`). |
+| target | str | | Where it ran: `device` (the UE itself) or a host of `edge.hosts`. |
+| action_id | int | | The `SetPlacement` (in `actions.csv`) that chose the target; empty if no action applied yet, so it ran on the device. |
+| status | str | | `ok`, `unfinished` (no result before the end of the episode) or `refused` (the UE's battery was at its minimum). |
+| arrival_ms | float | ms | When the task arrived at the UE; a remote task is sent then. |
+| upload_end_ms | float | ms | Remote: when its last byte reached the host. |
+| start_ms | float | ms | When it started running on its node. |
+| end_ms | float | ms | When it finished running; the result leaves then. |
+| result_ms | float | ms | Remote: when the last byte of the result reached the UE. |
+| upload_ms | float | ms | Remote: `upload_end_ms − arrival_ms`. |
+| queue_ms | float | ms | Time waiting for a free slot of the node: `start_ms −` the arrival at the node. |
+| exec_ms | float | ms | `end_ms − start_ms`. |
+| download_ms | float | ms | Remote: `result_ms − end_ms`. |
+| latency_ms | float | ms | From arrival to result (`ok` only): the sum of the four parts before it. |
+| deadline_ms | float | ms | The class's deadline, from arrival; empty without one. |
+| deadline_met | bool | | `true` if the result came by the deadline. `false` also for a refused task and for an unfinished one whose deadline passed before the end; empty otherwise. |
+| d_in_bytes | int | B | Bytes of the task (without its 16-byte header). |
+| d_out_bytes | int | B | Bytes of the result (without its 12-byte header). |
+| up_nr_tb_bytes | int | B | Transport-block bytes the UE sent on NR during the upload (`edge_transfers.csv`; they include the UE's other traffic). |
+| up_lte_tb_bytes | int | B | The same on LTE. |
+| down_nr_tb_bytes | int | B | Transport-block bytes the UE received on NR during the download. |
+| down_lte_tb_bytes | int | B | The same on LTE. |
+| ue_compute_j | float | J | Device: energy of running the task on the UE, its power plus its share of the idle power, times its execution time. |
+| ue_radio_transfer_j | float | J | Remote: energy of the UE's radios while transferring the task and its result. |
+| ue_radio_promotion_j | float | J | Remote: promotion energy charged to the task (it opened a burst from idle). |
+| ue_radio_tail_j | float | J | Remote: tail energy charged to the task (it was the last of its burst). |
+| ue_wait_j | float | J | Remote: the UE's idle power while it waits for the result, between the upload and the download. |
+| ue_total_j | float | J | Sum of the five UE columns before it. |
+| host_incremental_j | float | J | Remote: energy the task added to its host above the host's idle power. |
+
+## edge_state.csv · one row per node per control step
+
+Written with the edge on. The state of every node of the edge model (the UEs
+that generate tasks, and the hosts) sampled at every decision instant. The
+two means cover the period since the previous row, so over an episode
+`in_system_mean` and `tasks.csv` agree by Little's law.
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| k | int | | Control step (the k of `steps.csv`). |
+| t_ms | float | ms | Decision instant, k × T + 5 ms. |
+| node_kind | str | | `ue` (a UE's own node) or `host`. |
+| node | str | | `ue-<imsi>` or the host's name. |
+| slots | int | | Tasks the node runs at once (c). |
+| busy_slots | int | | Slots running a task at this instant. |
+| queued | int | | Tasks waiting for a slot at this instant. |
+| utilization | float | | Mean share of busy slots since the previous row (busy time / (c·Δt)). |
+| in_system_mean | float | | Mean number of tasks on the node, running or waiting, since the previous row. |
+| energy_j | float | J | Energy of the node since time 0: idle power plus every task's. |
+| soc | float | | State of charge of a UE's battery (idle and compute energy, not the radio's); empty without a battery. |
+| available | bool | | `false` once the battery is at its minimum. |
 
 ## manifest.json
 

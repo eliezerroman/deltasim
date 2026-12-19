@@ -179,6 +179,40 @@ class SetLteSplit(Action):
 
 
 @dataclass(frozen=True)
+class SetPlacement(Action):
+    """Where one UE's tasks run from ``t_apply`` on: on the UE itself or on a host.
+
+    Goes to the edge model, not to ns-3 (deltasim.edge). It holds for the
+    tasks that arrive strictly after t_apply = t_dec + ``delay_ms``; a task
+    already on its way keeps its target. Before any SetPlacement every task
+    runs on the device. When several apply to the same task, the one applied
+    last wins.
+
+    Attributes:
+        imsi: the UE, from 1.
+        target: ``"device"`` (run on the UE) or the name of a host of the
+            experiment's ``edge.hosts``, e.g. ``"mec"``.
+        task_class: only the UE's tasks of this class (``edge.tasks``);
+            ``None`` for all of them.
+    """
+
+    imsi: int
+    target: str
+    task_class: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if isinstance(self.imsi, bool) or not isinstance(self.imsi, int) or self.imsi < 1:
+            raise ValueError(f"{self!r}: imsi must be an integer >= 1")
+        if not isinstance(self.target, str) or not self.target:
+            raise ValueError(f"{self!r}: target must be 'device' or the name of a host")
+        if self.task_class is not None and (
+            not isinstance(self.task_class, str) or not self.task_class
+        ):
+            raise ValueError(f"{self!r}: task_class must be the name of a task class, or None")
+
+
+@dataclass(frozen=True)
 class StepResult:
     """What a backend returns after advancing one control period."""
 

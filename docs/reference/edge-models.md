@@ -7,10 +7,11 @@ in [`docs/references.bib`](../references.bib). Decisions:
 [ADR-0002](../adr/0002-edge-and-offloading.md). Source of truth:
 `src/deltasim/edge/`. File formats: [configuration](configuration.md#edge-files).
 
-This page covers the Python core: it runs on its own, with no ns-3. Coupling
-it to ns-3 (tasks sent over TCP, pauses at the end of each transfer), the
-`edge:` section of experiments, `tasks.csv` and `edge_state.csv` come next
-([roadmap](../../ROADMAP.md), F2).
+The models run in Python, on their own, with no ns-3. In an experiment with an
+[`edge:` section](configuration.md#edge) they run in lockstep with ns-3, which
+carries the tasks over TCP ([edge protocol](edge-protocol.md)); how a task goes
+through an episode, and how its latency and energy are counted, is in
+[Tasks in an episode](#tasks-in-an-episode).
 
 ## Time and units
 
@@ -136,8 +137,12 @@ Optional, in a device profile (`battery`), with a linear state of charge
 
 SoC(t) = SoC(0) − E_used(t) / E_cap,  E_cap = `capacity_wh` × 3600 J.
 
-E_used is the node's energy. The node accepts no new task once
-SoC ≤ SoC_min (`min_soc`); the tasks it already accepted run to the end. The
+E_used is the node's energy: its idle power over time plus the energy of the
+tasks it runs. For a UE that is idle and compute energy; the radio's energy
+and the wait for remote results are computed after the episode
+([below](#energy-of-a-task)) and do not drain the battery. The node accepts no
+new task once SoC ≤ SoC_min (`min_soc`); the tasks it already accepted run to
+the end. The
 model ignores rate and recovery effects; the kinetic battery model (KiBaM,
 `manwell1993lead`) is noted for after 1.0.
 
@@ -166,6 +171,78 @@ same time, the promotion if it opened a burst from idle, and the tail if it
 was the last to end in its burst; so the energy of the radio adds up to the
 energy of its transfers. Given an instant, a tail still running there is
 counted up to it.
+
+## Tasks in an episode
+
+`EdgeCoSim` (`src/deltasim/edge/cosim.py`) runs one episode of the edge. Each
+UE that generates tasks has its own node (`ue-<imsi>`, with the experiment's
+`ue_profile`), and each host of `edge.hosts` one node with its profile.
+
+**Arrivals.** Every task of the episode is drawn before it starts, from the
+episode seed ([Arrivals](#arrivals)), at `start_ms` plus the drawn instants, up
+to the end of the episode. ns-3 is asked to pause at each arrival.
+
+**Where it runs.** At its arrival a task goes where the placement table says.
+Agents set the table with `SetPlacement(imsi, target, task_class)`: an action
+decided at t_dec takes effect at t_apply = t_dec + its delay
+([time model](../explanation/time-model.md)) and holds for the tasks that
+arrive strictly after t_apply, so a task arriving at that very instant keeps
+the earlier target. Before any action every task runs on the device; when
+several actions match a task, the one applied last wins (the latest t_apply,
+then the latest action id). A task already on its way keeps its target.
+
+**Phases.** A task on the device joins its UE's queue; its start and end are
+known at once ([Queue of a node](#queue-of-a-node)), and it never touches the
+network. A remote task is sent over TCP at its arrival (a 16-byte header, then
+D_in bytes). When its last byte reaches the host, it joins the host's queue,
+and its result (a 12-byte header, then D_out bytes) leaves when its execution
+ends. Its latency ends when the last byte of the result reaches the UE:
+
+latency = upload + queue + execution + download
+
+for a remote task, and queue + execution for a local one; `tasks.csv` has
+each part, and a test checks that they add up.
+
+**Deadline.** With a `deadline_ms` in the task class, a task meets it if its
+result arrives by arrival + deadline. A refused task misses it, and so does an
+unfinished one whose deadline passed before the end of the episode.
+
+### Energy of a task
+
+The UE's energy for one task follows Kumar and Lu (`kumar2010cloud`): run
+locally, the UE pays the computation; offloaded, it pays the radio and idles
+while it waits for the result.
+
+| Part (`tasks.csv`) | Local task | Remote task |
+| --- | --- | --- |
+| `ue_compute_j` | total energy of the task on the UE's profile, (p_i + P_idle / c) · t_exec ([Power and energy](#power-and-energy-of-a-node)) | empty |
+| `ue_radio_transfer_j`, `ue_radio_promotion_j`, `ue_radio_tail_j` | empty | the radio energy of its upload and download ([Radio energy](#radio-energy-of-the-ue)) |
+| `ue_wait_j` | empty | P_idle of the UE × (latency − upload − download): the UE idles while the task waits and runs on the host |
+| `host_incremental_j` | empty | p_i · t_exec on the host's profile: what the task adds above the host's idle power |
+
+`ue_total_j` is the sum of the UE's parts; the host's energy stays apart.
+`summary.csv` adds up `ue_total_j` over the episode's tasks (`ue_energy_j`).
+
+**Split between NR and LTE.** With EN-DC a transfer can go over both radios.
+ns-3 records, per transfer, the transport-block (TB) bytes the UE's PHY sent or
+received on each radio between its start and end (`edge_transfers.csv`).
+DeltaSim splits the transfer's bytes (header and body) in the same proportion,
+NR = round(bytes × TB_NR / (TB_NR + TB_LTE)) and LTE the rest, and gives the
+radio model one transfer per radio with bytes, with the same start and end.
+The TB bytes also count the UE's other traffic in that interval, so they serve
+only as a proportion. A finished transfer with no TB bytes on either radio is
+an integrity problem, and the episode fails.
+
+**The end of the episode.** A task with no result by the end is `unfinished`:
+instants after the end are left empty, it has no latency, and its energy
+covers only what happened before the end (a transfer still running is cut
+there, and so is its tail). The SimPy clock runs to the end of the episode
+after ns-3's last pause, so a local task that ends in between is `ok`.
+
+**Checks.** `EdgeCoSim` checks that every transfer it asked for is in
+`edge_transfers.csv` with the right UE, host, size, start and end, and no
+other; the actions it applied go to `actions.csv` like ns-3's. A problem marks
+the episode as failed, with the reason in `episode.json`.
 
 ## Profile library
 
@@ -257,6 +334,34 @@ tail power from Table 2 (p. 615), timers from Table 7 (p. 624).
 - **The end of a task is known when it arrives.** That holds for FIFO with
   known times; processor sharing would need the pauses of ADR-0002,
   decision 1, at every change.
+- **Unfinished tasks (censoring).** Tasks without a result by the end of the
+  episode are `unfinished` and stay out of `latency_mean_ms`. Under a heavy
+  load this pulls the mean down; `tasks` and `tasks_ok` sit next to it so that
+  the censoring shows.
+- **TCP changes the KPMs.** The edge's handshakes and ACKs share the cells
+  with the rest of the traffic ([edge protocol](edge-protocol.md)), so the KPMs
+  of an experiment with the edge are not comparable one to one with those of
+  one without it.
+- **Synchronised periodic arrivals.** With `periodic` and the same
+  `offset_ms`, every UE sends at the same instant; the examples use `poisson`.
+- **The battery does not see the radio.** During the episode the SoC counts
+  the UE's idle and compute energy; the radio and the wait appear in
+  `tasks.csv` but do not drain the battery.
+- **TB bytes are approximate.** They include the UE's other traffic and HARQ
+  retransmissions, so a task's split between NR and LTE is an estimate.
+- **The radio is active for the whole transfer.** A transfer runs from the
+  instant its bytes are written to the socket to the instant its last byte
+  reaches the other end, which includes the host link's delay and TCP's
+  dynamics; the radio model counts β over all of it, an upper bound on the
+  time the radio is active.
+- **Only the tasks' transfers count in the radio model.** Promotion and tail
+  are computed from the tasks' transfers alone, as if the UE had no other
+  traffic: the energy is what the tasks add, in the spirit of Kumar and Lu.
+  In scenario A the UE also receives a constant downlink flow, which in a
+  real phone would keep the radio connected.
+- **The hosts' links in scenario A have no source.** They are test values,
+  the same as the ns-3 tests of the edge; experiments of the dissertation need
+  sourced values (F3).
 
 ## Extensions, designed and not implemented
 

@@ -20,8 +20,10 @@ package.
 > lockstep with agents that steer each UE's downlink between LTE and NR: typed
 > observations, a heuristic xApp, degradations of what agents see and of when
 > their actions take effect, a replay backend for writing agents without ns-3,
-> and logs of what the agents saw next to the truth. The edge model,
-> offloading and LLM agents come in phases F2–F4, see [ROADMAP.md](ROADMAP.md).
+> and logs of what the agents saw next to the truth. In progress on `main`
+> (F2): the edge model, with tasks offloaded from the UEs to hosts by policy
+> ([tutorial 03](docs/tutorials/03-edge-offloading.md)). The per-task mode
+> and LLM agents come next, see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need

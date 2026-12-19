@@ -32,7 +32,9 @@ class ScriptedBackend:
         self.workdir, self.k = workdir, 1
         return self._obs()
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         self.k += 1
         return StepResult(self._obs(), done=self.k >= self.steps)
 
@@ -52,7 +54,9 @@ class ScriptedBackend:
 
 @pytest.fixture
 def run_dir(tmp_path: Path, f0_config: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(runner, "make_backend", lambda resolved, ns3_path: ScriptedBackend())
+    monkeypatch.setattr(
+        runner, "make_backend", lambda resolved, ns3_path, pause_handler=None: ScriptedBackend()
+    )
     resolved = load_experiment(f0_config, ["seeds=[1,2]"])
     return runner.run_experiment(resolved, output_root=tmp_path)
 
@@ -115,14 +119,18 @@ def test_same_kpms_give_same_episode_hash(run_dir: Path) -> None:
 class CrashingBackend(ScriptedBackend):
     """Fails on the second step with a multi-line message, as a crashed ns-3 does."""
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
         raise RuntimeError("ns-3 exited with code 1\nlast stderr line")
 
 
 def test_a_crash_is_recorded_on_one_line_with_details_in_episode_json(
     tmp_path: Path, f0_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner, "make_backend", lambda resolved, ns3_path: CrashingBackend())
+    monkeypatch.setattr(
+        runner, "make_backend", lambda resolved, ns3_path, pause_handler=None: CrashingBackend()
+    )
     resolved = load_experiment(f0_config, ["seeds=[1]"])
     run_dir = runner.run_experiment(resolved, output_root=tmp_path)
     assert json.loads((run_dir / "manifest.json").read_text())["status"] == "failed"

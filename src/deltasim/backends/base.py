@@ -29,10 +29,17 @@ class Backend(Protocol):
     The simulated clock belongs to the backend. ``start`` returns the first
     observation (t = T); every ``step`` delivers the actions decided on the
     last observation and returns the next one.
+
+    ``action_ids`` numbers ``actions`` (unique within the episode); a backend
+    that records what it applied records it under that number. The
+    environment always passes them; without them the backend numbers the
+    actions itself, 1, 2, ... in the order received.
     """
 
     def start(self, seed: int, workdir: Path) -> Observation: ...
 
-    def step(self, actions: Sequence[Action]) -> StepResult: ...
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult: ...
 
     def close(self) -> BackendInfo: ...

@@ -64,6 +64,7 @@ class Ns3Backend:
         self.pause_handler = pause_handler
         self._env: LockstepEnv | None = None
         self._k = 0
+        self._next_action_id = 1
 
     def start(self, seed: int, workdir: Path) -> Observation:
         # Imported here so that `deltasim validate` works without nsoran.
@@ -78,14 +79,30 @@ class Ns3Backend:
             edge=self.edge,
             pause_handler=self.pause_handler,
         )
+        self._next_action_id = 1
         kpm, _ = self._env.reset(seed=seed)
         self._check_process()
         self._k = 1
         return Observation(t_ms=self._k * self.period_ms, kpm=kpm)
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(
+        self, actions: Sequence[Action], action_ids: Sequence[int] | None = None
+    ) -> StepResult:
+        """Send ``actions`` to ns-3 and run one period.
+
+        The ``ControlBridge`` records each action in ``applied.csv`` under its
+        id in ``action_ids`` (it only requires them to be unique). Without
+        ids, actions are numbered 1, 2, ... per episode; give ids at every
+        step or at none, or the two numberings may collide.
+        """
         assert self._env is not None, "call start() first"
-        kpm, _reward, terminated, truncated, _ = self._env.step(list(actions))
+        if action_ids is None:
+            action_ids = range(self._next_action_id, self._next_action_id + len(actions))
+            self._next_action_id += len(actions)
+        if len(action_ids) != len(actions):
+            raise ValueError(f"{len(actions)} actions but {len(action_ids)} action ids")
+        numbered = list(zip(action_ids, actions, strict=True))
+        kpm, _reward, terminated, truncated, _ = self._env.step(numbered)
         self._check_process()
         self._k += 1
         obs = Observation(t_ms=self._k * self.period_ms, kpm=kpm)

@@ -19,3 +19,12 @@ fixed:                               # set by DeltaSim, not editable from experi
   useSemaphores: true
   actionsFileName: deltasim_actions.csv   # read by the ControlBridge
   fixedStartTime: true
+edge:                                # hosts for experiments with an edge section (F2)
+  connect_at_ms: 500                 # every UE opens its TCP connection to every host
+  tcp_min_rto_ms: 200                # minimum TCP retransmission timeout of the edge
+  # Link from the core network (PGW) to each host. Test values with no source,
+  # the same as the ns-3 tests of the edge; experiments of the dissertation
+  # need sourced values (F3).
+  hosts:
+    mec:   {rate_mbps: 10000, delay_ms: 1}
+    cloud: {rate_mbps: 10000, delay_ms: 20}

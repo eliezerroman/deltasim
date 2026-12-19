@@ -25,7 +25,7 @@ from typing import Annotated, Any, Generic, TypeVar
 from pydantic import BaseModel, Discriminator, Field, StringConstraints, Tag, model_validator
 from pydantic_core import PydanticCustomError
 
-from deltasim.config.schema import StrictModel
+from deltasim.config.base import StrictModel
 
 T = TypeVar("T")
 

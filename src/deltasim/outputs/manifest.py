@@ -32,14 +32,15 @@ def sha256_file(path: Path) -> str:
 def canonical_config(resolved: ResolvedExperiment) -> str:
     """YAML text of the resolved config, stable across runs (sorted keys).
 
-    ``replay`` and ``degradations`` are left out when empty, and an agent's
-    ``period_ms`` and ``decision_ms`` when they are the defaults (every
+    ``replay``, ``degradations`` and ``edge`` are left out when empty, and an
+    agent's ``period_ms`` and ``decision_ms`` when they are the defaults (every
     control period, 0), so that experiments keep the hash they had before
     these existed.
     """
     data = resolved.model_dump(mode="json")
-    if data.get("replay") is None:
-        data.pop("replay", None)
+    for key in ("replay", "edge"):
+        if data.get(key) is None:
+            data.pop(key, None)
     if not data.get("degradations"):
         data.pop("degradations", None)
     for agent in data["agents"]:
@@ -129,6 +130,7 @@ def build_manifest(
         "backend": resolved.backend,
         "closed_loop": resolved.backend != "replay",
         "replay": resolved.replay.model_dump(mode="json") if resolved.replay else None,
+        "edge": _edge(resolved),
         "agents": [a.model_dump(mode="json") for a in resolved.agents],
         "degradations": [d.model_dump(mode="json") for d in resolved.degradations],
         "config_sha256": config_sha256(resolved),
@@ -140,6 +142,14 @@ def build_manifest(
         "episodes": episodes,
         "files": files,
     }
+
+
+def _edge(resolved: ResolvedExperiment) -> dict[str, Any] | None:
+    if resolved.edge is None:
+        return None
+    from deltasim.edge.resolved import edge_manifest  # the edge models need simpy
+
+    return edge_manifest(resolved.edge)
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:

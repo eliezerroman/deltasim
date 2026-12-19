@@ -1,0 +1,10 @@
+schema_version: 1
+name: fixed-placement
+kind: fixed-placement
+description: >-
+  Sets where every UE's tasks run once and never changes it: on the UE
+  (device) or on a host of the experiment's edge.hosts. The baselines of the
+  policy mode are device, mec and cloud.
+params:
+  target: device   # device, or a host of edge.hosts (e.g. mec, cloud)
+  per_ue: {}       # optional overrides, e.g. {3: cloud}

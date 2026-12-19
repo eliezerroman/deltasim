@@ -92,14 +92,33 @@ SUMMARY = TableSchema(
             "One-way application delay, server to UE, averaged over every packet received.",
         ),
         Column("dl_delivery", "float", "", "Downlink packets received / sent, all UEs (0–1)."),
+        Column("tasks", "int", "", "Tasks that arrived during the episode (`tasks.csv`)."),
+        Column("tasks_ok", "int", "", "Of those, tasks whose result came before the end."),
+        Column("latency_mean_ms", "float", "ms", "Mean latency of the `ok` tasks."),
+        Column(
+            "deadline_met_share",
+            "float",
+            "",
+            "Share of the tasks with a known `deadline_met` that met it (0–1).",
+        ),
+        Column(
+            "ue_energy_j",
+            "float",
+            "J",
+            "Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`.",
+        ),
     ),
     notes=(
         "The three `dl_` columns are the outcome of the episode, measured at the UEs\n"
         "(see `outcome.csv`); they are what agents are compared by. They are empty when\n"
         "the scenario has no `OutcomeRecorder`, and for a replay, where they would\n"
-        "describe the recorded network, not the agents."
+        "describe the recorded network, not the agents. The last five columns summarise\n"
+        "`tasks.csv` and are empty with the edge off."
     ),
 )
+
+EDGE_SUMMARY_COLUMNS = ("tasks", "tasks_ok", "latency_mean_ms", "deadline_met_share", "ue_energy_j")
+"""The columns of summary.csv that EdgeCoSim.finish fills."""
 
 STEPS = TableSchema(
     file="steps.csv",
@@ -221,14 +240,19 @@ ACTIONS = TableSchema(
     file="actions.csv",
     level="episode",
     title="one row per action",
-    layout="every action sent and what ns-3 did with it",
+    layout="every action sent and what became of it",
     columns=(
         Column("action_id", "int", "", "1, 2, ... in the order actions were sent."),
         Column("k", "int", "", "Control step at which the agent decided it."),
         Column("agent", "str", "", "Name of the agent."),
-        Column("type", "str", "", "Action type, e.g. `SetLteSplit`."),
+        Column("type", "str", "", "Action type: `SetLteSplit` or `SetPlacement`."),
         Column("imsi", "int", "", "UE the action applies to."),
-        Column("lte_fraction", "float", "", "Share of the UE's downlink packets sent over LTE."),
+        Column(
+            "lte_fraction",
+            "float",
+            "",
+            "`SetLteSplit`: share of the UE's downlink packets sent over LTE.",
+        ),
         Column(
             "delay_ms",
             "float",
@@ -249,10 +273,20 @@ ACTIONS = TableSchema(
             "ms",
             "d_action: time added by the action degradations on the way to the network.",
         ),
-        Column("t_obs_ms", "int", "ms", "Newest KPM timestamp the agent had seen."),
+        Column(
+            "t_obs_ms",
+            "int",
+            "ms",
+            "Newest KPM timestamp the agent had seen; empty for `SetPlacement`.",
+        ),
         Column("t_dec_ms", "float", "ms", "Decision instant, k × T + 5 ms."),
         Column("t_apply_ms", "float", "ms", "Instant the action was due, `t_dec_ms + delay_ms`."),
-        Column("t_applied_ms", "float", "ms", "Instant ns-3 applied it; empty if it was not."),
+        Column(
+            "t_applied_ms",
+            "float",
+            "ms",
+            "Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not.",
+        ),
         Column(
             "status",
             "str",
@@ -261,15 +295,187 @@ ACTIONS = TableSchema(
             "end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns "
             "stay empty).",
         ),
+        Column(
+            "target",
+            "str",
+            "",
+            "`SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`.",
+        ),
+        Column(
+            "task_class",
+            "str",
+            "",
+            "`SetPlacement`: the task class it applies to; empty for all of the UE's tasks.",
+        ),
     ),
     intro=(
         "Every action an agent sent, joined with what the `ControlBridge` did with it\n"
-        "(`applied.csv`). If an action never reached ns-3, its status is `missing` and\n"
-        "the episode fails; so it does if ns-3 scheduled an action at another time than\n"
+        "(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.\n"
+        "If an action never reached ns-3 or the edge model, its status is `missing` and\n"
+        "the episode fails; so it does if an action was scheduled at another time than\n"
         "`t_dec_ms + delay_ms`. The delay columns are explained in the\n"
         "[time model](../explanation/time-model.md)."
     ),
 )
 
-TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS)
+
+def _ms_col(name: str, description: str) -> Column:
+    return Column(name, "float", "ms", description)
+
+
+def _j_col(name: str, description: str) -> Column:
+    return Column(name, "float", "J", description)
+
+
+TASKS = TableSchema(
+    file="tasks.csv",
+    level="episode",
+    title="one row per task",
+    layout="every task, its latency and energy (edge on)",
+    columns=(
+        Column("task_id", "int", "", "0, 1, ... in the order tasks arrived."),
+        Column("imsi", "int", "", "UE where the task arrived."),
+        Column("task_class", "str", "", "Its class (`edge.tasks`)."),
+        Column(
+            "target",
+            "str",
+            "",
+            "Where it ran: `device` (the UE itself) or a host of `edge.hosts`.",
+        ),
+        Column(
+            "action_id",
+            "int",
+            "",
+            "The `SetPlacement` (in `actions.csv`) that chose the target; empty if no "
+            "action applied yet, so it ran on the device.",
+        ),
+        Column(
+            "status",
+            "str",
+            "",
+            "`ok`, `unfinished` (no result before the end of the episode) or `refused` "
+            "(the UE's battery was at its minimum).",
+        ),
+        _ms_col("arrival_ms", "When the task arrived at the UE; a remote task is sent then."),
+        _ms_col("upload_end_ms", "Remote: when its last byte reached the host."),
+        _ms_col("start_ms", "When it started running on its node."),
+        _ms_col("end_ms", "When it finished running; the result leaves then."),
+        _ms_col("result_ms", "Remote: when the last byte of the result reached the UE."),
+        _ms_col("upload_ms", "Remote: `upload_end_ms − arrival_ms`."),
+        _ms_col(
+            "queue_ms",
+            "Time waiting for a free slot of the node: `start_ms −` the arrival at the node.",
+        ),
+        _ms_col("exec_ms", "`end_ms − start_ms`."),
+        _ms_col("download_ms", "Remote: `result_ms − end_ms`."),
+        _ms_col(
+            "latency_ms",
+            "From arrival to result (`ok` only): the sum of the four parts before it.",
+        ),
+        _ms_col("deadline_ms", "The class's deadline, from arrival; empty without one."),
+        Column(
+            "deadline_met",
+            "bool",
+            "",
+            "`true` if the result came by the deadline. `false` also for a refused task and "
+            "for an unfinished one whose deadline passed before the end; empty otherwise.",
+        ),
+        Column("d_in_bytes", "int", "B", "Bytes of the task (without its 16-byte header)."),
+        Column("d_out_bytes", "int", "B", "Bytes of the result (without its 12-byte header)."),
+        Column(
+            "up_nr_tb_bytes",
+            "int",
+            "B",
+            "Transport-block bytes the UE sent on NR during the upload "
+            "(`edge_transfers.csv`; they include the UE's other traffic).",
+        ),
+        Column("up_lte_tb_bytes", "int", "B", "The same on LTE."),
+        Column(
+            "down_nr_tb_bytes",
+            "int",
+            "B",
+            "Transport-block bytes the UE received on NR during the download.",
+        ),
+        Column("down_lte_tb_bytes", "int", "B", "The same on LTE."),
+        _j_col(
+            "ue_compute_j",
+            "Device: energy of running the task on the UE, its power plus its share of the "
+            "idle power, times its execution time.",
+        ),
+        _j_col(
+            "ue_radio_transfer_j",
+            "Remote: energy of the UE's radios while transferring the task and its result.",
+        ),
+        _j_col(
+            "ue_radio_promotion_j",
+            "Remote: promotion energy charged to the task (it opened a burst from idle).",
+        ),
+        _j_col(
+            "ue_radio_tail_j",
+            "Remote: tail energy charged to the task (it was the last of its burst).",
+        ),
+        _j_col(
+            "ue_wait_j",
+            "Remote: the UE's idle power while it waits for the result, between the upload "
+            "and the download.",
+        ),
+        _j_col("ue_total_j", "Sum of the five UE columns before it."),
+        _j_col(
+            "host_incremental_j",
+            "Remote: energy the task added to its host above the host's idle power.",
+        ),
+    ),
+    intro=(
+        "Written with the edge on (an `edge:` section in the experiment). Every task\n"
+        "drawn for the episode that arrived, where it ran, when each phase ended and\n"
+        "what it cost. Instants after the end of the episode are left empty, and an\n"
+        "unfinished task's energy covers what happened before the end. The models are\n"
+        "in [edge models](../explanation/edge-models.md)."
+    ),
+)
+
+EDGE_STATE = TableSchema(
+    file="edge_state.csv",
+    level="episode",
+    title="one row per node per control step",
+    layout="every node of the edge model at every decision instant (edge on)",
+    columns=(
+        Column("k", "int", "", "Control step (the k of `steps.csv`)."),
+        _ms_col("t_ms", "Decision instant, k × T + 5 ms."),
+        Column("node_kind", "str", "", "`ue` (a UE's own node) or `host`."),
+        Column("node", "str", "", "`ue-<imsi>` or the host's name."),
+        Column("slots", "int", "", "Tasks the node runs at once (c)."),
+        Column("busy_slots", "int", "", "Slots running a task at this instant."),
+        Column("queued", "int", "", "Tasks waiting for a slot at this instant."),
+        Column(
+            "utilization",
+            "float",
+            "",
+            "Mean share of busy slots since the previous row (busy time / (c·Δt)).",
+        ),
+        Column(
+            "in_system_mean",
+            "float",
+            "",
+            "Mean number of tasks on the node, running or waiting, since the previous row.",
+        ),
+        _j_col("energy_j", "Energy of the node since time 0: idle power plus every task's."),
+        Column(
+            "soc",
+            "float",
+            "",
+            "State of charge of a UE's battery (idle and compute energy, not the radio's); "
+            "empty without a battery.",
+        ),
+        Column("available", "bool", "", "`false` once the battery is at its minimum."),
+    ),
+    intro=(
+        "Written with the edge on. The state of every node of the edge model (the UEs\n"
+        "that generate tasks, and the hosts) sampled at every decision instant. The\n"
+        "two means cover the period since the previous row, so over an episode\n"
+        "`in_system_mean` and `tasks.csv` agree by Little's law."
+    ),
+)
+
+TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, TASKS, EDGE_STATE)
 """Every table, in the order of the reference page."""

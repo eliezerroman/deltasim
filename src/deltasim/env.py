@@ -11,10 +11,12 @@ turns it into what agents receive, through the experiment's degradations
 (deltasim.degradations). Keeping both lets the log compare them and lets a
 reference agent decide on the truth. :meth:`EdgeAgenticEnv.dispatch` does the
 same for the way back: it passes the agents' actions through the action
-degradations and sets when each takes effect (deltasim.timing). It is also
-where later phases plug in, without changing agents or backends:
+degradations, sets when each takes effect (deltasim.timing) and numbers them.
 
-* F2: the SimPy edge model, advanced in lockstep with the backend.
+With the edge on (F2), :meth:`EdgeAgenticEnv.step` sends each ``SetPlacement``
+to the edge model of the episode (deltasim.edge.cosim) and every other action
+to the backend. The edge model advances in lockstep with the backend: it is
+also the ns-3 backend's pause handler.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from deltasim.backends.base import Backend, BackendInfo
 from deltasim.degradations import (
@@ -36,8 +38,11 @@ from deltasim.degradations import (
     ObservationDegradation,
 )
 from deltasim.observation import ObservationBuilder
-from deltasim.timing import Delays, SentAction
-from deltasim.types import Action, Observation, StepResult
+from deltasim.timing import AppliedAction, Delays, SentAction
+from deltasim.types import Action, ActionError, Observation, SetPlacement, StepResult
+
+if TYPE_CHECKING:
+    from deltasim.edge.cosim import EdgeOutcome
 
 
 @dataclass
@@ -45,10 +50,45 @@ class StepTiming:
     wall_backend_s: float
 
 
+class EdgeModel(Protocol):
+    """What the environment needs from the edge model of an episode."""
+
+    @property
+    def targets(self) -> frozenset[str]:
+        """Where a task can run: ``"device"`` and the experiment's hosts."""
+        ...
+
+    @property
+    def task_classes(self) -> frozenset[str]:
+        """The task classes of the experiment's ``edge.tasks``."""
+        ...
+
+    def reset(self, seed: int) -> None:
+        """Start an episode; called before the backend starts."""
+        ...
+
+    def place(self, sent: Sequence[SentAction]) -> None:
+        """Take the ``SetPlacement`` actions sent at the current grid pause."""
+        ...
+
+    def applied_actions(self) -> Mapping[int, AppliedAction]:
+        """What became of each ``SetPlacement``, by action id (for actions.csv)."""
+        ...
+
+    def finish(self, workdir: Path | None, episode_dir: Path) -> EdgeOutcome:
+        """After the episode: write the edge's outputs into ``episode_dir``."""
+        ...
+
+
 class EdgeAgenticEnv:
     """Composition of a backend, the degradations and (from F2 on) the edge model."""
 
-    def __init__(self, backend: Backend, degradations: Iterable[Degradation] = ()) -> None:
+    def __init__(
+        self,
+        backend: Backend,
+        degradations: Iterable[Degradation] = (),
+        edge: EdgeModel | None = None,
+    ) -> None:
         items = list(degradations)
         for d in items:
             if not isinstance(d, ObservationDegradation | ActionDegradation):
@@ -61,13 +101,18 @@ class EdgeAgenticEnv:
             d for d in items if isinstance(d, ObservationDegradation)
         )
         self.action_chain = ActionChain(d for d in items if isinstance(d, ActionDegradation))
+        self.edge = edge
         self.last_timing = StepTiming(0.0)
         self._reports = ObservationBuilder()
+        self._next_action_id = 1
 
     def reset(self, seed: int, workdir: Path) -> Observation:
         """Start an episode; return the first true observation."""
         self.observation_chain.reset(seed)
         self.action_chain.reset(seed)
+        self._next_action_id = 1
+        if self.edge is not None:
+            self.edge.reset(seed)  # before ns-3 starts: its first pause goes to the edge
         t0 = time.perf_counter()
         obs = self.backend.start(seed, workdir)
         self.last_timing = StepTiming(time.perf_counter() - t0)
@@ -95,7 +140,8 @@ class EdgeAgenticEnv:
         Each action passes through the action degradations, and its
         ``delay_ms`` becomes t_apply - t_dec: its own delay, plus d_obs
         (``delivered.age_ms``), Δ (``decision_ms``) and d_action
-        (deltasim.timing).
+        (deltasim.timing). Each also gets the next ``action_id`` of the
+        episode.
         """
         sent = []
         for index, action in enumerate(actions):
@@ -109,16 +155,33 @@ class EdgeAgenticEnv:
                 action_ms=moved.delay_ms - action.delay_ms,
             )
             total = moved.delay_ms + delivered.age_ms + decision_ms
-            sent.append(SentAction(k, agent, replace(moved, delay_ms=total), delays))
+            sent.append(
+                SentAction(k, agent, replace(moved, delay_ms=total), delays, self._next_action_id)
+            )
+            self._next_action_id += 1
         return sent
 
     def degradation_summary(self) -> dict[str, Mapping[str, Any]]:
         """Counters of each degradation for the episode, by name, in stage order."""
         return {**self.observation_chain.summary(), **self.action_chain.summary()}
 
-    def step(self, actions: Sequence[Action]) -> StepResult:
+    def step(self, sent: Sequence[SentAction]) -> StepResult:
+        """Deliver the actions of this step (from :meth:`dispatch`); advance one period.
+
+        ``SetPlacement`` actions go to the edge model, the others to the
+        backend, each under its ``action_id``.
+        """
+        placements = [s for s in sent if isinstance(s.action, SetPlacement)]
+        if placements:
+            if self.edge is None:
+                raise ActionError(
+                    f"{placements[0].action!r}: SetPlacement needs the edge, and this "
+                    "experiment has no edge section"
+                )
+            self.edge.place(placements)
+        rest = [s for s in sent if not isinstance(s.action, SetPlacement)]
         t0 = time.perf_counter()
-        result = self.backend.step(actions)
+        result = self.backend.step([s.action for s in rest], [s.action_id for s in rest])
         self.last_timing = StepTiming(time.perf_counter() - t0)
         return replace(result, observation=self._reports.build(result.observation))
 

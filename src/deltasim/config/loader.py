@@ -28,6 +28,7 @@ from typing import Any, TypeVar
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from deltasim.config.edge import ResolvedEdge, ResolvedHost, ResolvedTaskSource
 from deltasim.config.schema import (
     AgentRef,
     AgentSpec,
@@ -95,6 +96,11 @@ def load_experiment(
     _check_agent_timing(exp.agents, period_ms, path)
     degradations = [_resolve_degradation(configs_dir, ref) for ref in exp.degradations]
     _check_unique_names(degradations, path)
+    edge = (
+        _resolve_edge(exp, scenario, ns3_args, sim_time_ms, configs_dir, path)
+        if exp.edge is not None
+        else None
+    )
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -108,6 +114,7 @@ def load_experiment(
         sim_time_ms=sim_time_ms,
         agents=agents,
         degradations=degradations,
+        edge=edge,
         seeds=exp.seeds,
         output_root=exp.output.root,
     )
@@ -359,6 +366,165 @@ def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegr
         kind=spec.kind,
         params=params,
         labels={**spec.labels, **ref.labels},
+    )
+
+
+def _resolve_edge(
+    exp: Experiment,
+    scenario: ScenarioSpec,
+    ns3_args: Mapping[str, ParamValue],
+    sim_time_ms: int,
+    configs_dir: Path,
+    path: Path,
+) -> ResolvedEdge:
+    """Check the experiment's edge section against the scenario and the files.
+
+    Every problem of the section is reported at once; a profile or task class
+    file that does not validate raises its own error, naming that file.
+    """
+    from deltasim.edge.compute import EdgeModelError, task_cost
+    from deltasim.edge.loader import (
+        PROFILES_DIR,
+        TASK_CLASSES_DIR,
+        load_device_profile,
+        load_radio_profile,
+        load_task_class,
+    )
+
+    spec = exp.edge
+    assert spec is not None
+    if exp.backend == "replay":
+        raise ConfigError(
+            path,
+            ["edge: the replay backend has no network to carry tasks; remove the edge "
+             "section, or use backend: ns3"],
+        )  # fmt: skip
+    net = scenario.edge
+    if net is None:
+        raise ConfigError(
+            path,
+            [f"edge: scenario '{scenario.name}' has no edge hosts; declare them in its "
+             f"edge block (configs/scenarios/{scenario.name}.yaml)"],
+        )  # fmt: skip
+
+    problems: list[str] = []
+    for host in spec.hosts:
+        if host not in net.hosts:
+            problems.append(
+                f"edge.hosts.{host}: not a host of scenario '{scenario.name}', which has "
+                f"{', '.join(net.hosts)}"
+            )
+    if spec.start_ms < net.connect_at_ms:
+        problems.append(
+            f"edge.start_ms: {spec.start_ms} ms is before the scenario's connect_at_ms "
+            f"({net.connect_at_ms} ms); no task can leave before the TCP connections open"
+        )
+    if spec.start_ms >= sim_time_ms:
+        problems.append(
+            f"edge.start_ms: {spec.start_ms} ms is not before the end of the episode "
+            f"({sim_time_ms} ms), so no task would arrive"
+        )
+    ues = ns3_args.get("ues")
+    n_ues = ues if isinstance(ues, int) and not isinstance(ues, bool) else None
+    if n_ues is None:
+        problems.append(f"edge: scenario '{scenario.name}' has no integer 'ues' parameter")
+
+    def missing(kind_dir: str, name: str, where: str) -> Path | None:
+        file = configs_dir / kind_dir / f"{name}.yaml"
+        if file.is_file():
+            return file
+        problems.append(f"{where}: there is no file {file}")
+        return None
+
+    files = {
+        "edge.ue_profile": (PROFILES_DIR, spec.ue_profile),
+        "edge.radio.nr": (PROFILES_DIR, spec.radio.nr),
+        "edge.radio.lte": (PROFILES_DIR, spec.radio.lte),
+        **{f"edge.hosts.{h}": (PROFILES_DIR, p) for h, p in spec.hosts.items()},
+        **{
+            f"edge.tasks.{i}.task_class": (TASK_CLASSES_DIR, t.task_class)
+            for i, t in enumerate(spec.tasks)
+        },
+    }
+    found = {where: missing(d, name, where) for where, (d, name) in files.items()}
+    if problems:
+        raise ConfigError(path, problems)
+
+    def file(where: str) -> Path:
+        found_file = found[where]
+        assert found_file is not None
+        return found_file
+
+    device = {spec.ue_profile: load_device_profile(file("edge.ue_profile"))}
+    for host, name in spec.hosts.items():
+        device[name] = load_device_profile(file(f"edge.hosts.{host}"))
+    radio = {
+        spec.radio.nr: load_radio_profile(file("edge.radio.nr")),
+        spec.radio.lte: load_radio_profile(file("edge.radio.lte")),
+    }
+    classes = {
+        t.task_class: load_task_class(file(f"edge.tasks.{i}.task_class"))
+        for i, t in enumerate(spec.tasks)
+    }
+
+    users = [("edge.ue_profile", spec.ue_profile)]
+    users += [(f"edge.hosts.{h}", p) for h, p in spec.hosts.items()]
+    for where, name in users:
+        for task_class in classes.values():
+            try:
+                task_cost(device[name], task_class)
+            except EdgeModelError as exc:
+                problems.append(f"{where}: profile '{name}' cannot run tasks of class "
+                                f"'{task_class.name}': {exc}")  # fmt: skip
+
+    assert n_ues is not None
+    seen: set[tuple[int, str]] = set()
+    sources = []
+    for i, t in enumerate(spec.tasks):
+        imsis = list(range(1, n_ues + 1)) if t.ues == "all" else list(t.ues)
+        for imsi in imsis:
+            if imsi > n_ues:
+                problems.append(
+                    f"edge.tasks.{i}.ues: IMSI {imsi} is not in the scenario, which has "
+                    f"{n_ues} UEs (IMSIs 1-{n_ues})"
+                )
+            elif (imsi, t.task_class) in seen:
+                problems.append(
+                    f"edge.tasks.{i}: UE {imsi} already has tasks of class '{t.task_class}'; "
+                    "use one entry per class and UE"
+                )
+            seen.add((imsi, t.task_class))
+        sources.append(ResolvedTaskSource(task_class=t.task_class, arrival=t.arrival, ues=imsis))
+
+    hosts = []
+    for host, profile in spec.hosts.items():
+        link = net.hosts[host]
+        rate_bps = round(link.rate_mbps * 1e6)
+        if rate_bps < 1:
+            problems.append(f"edge.hosts.{host}: the scenario's rate_mbps is below 1 b/s")
+        hosts.append(
+            ResolvedHost(
+                name=host,
+                rate_bps=rate_bps,
+                delay_ns=round(link.delay_ms * 1e6),
+                profile=profile,
+            )
+        )
+    if problems:
+        raise ConfigError(path, problems)
+
+    return ResolvedEdge(
+        connect_at_ms=net.connect_at_ms,
+        tcp_min_rto_ms=net.tcp_min_rto_ms,
+        start_ms=spec.start_ms,
+        ue_profile=spec.ue_profile,
+        radio={"nr": spec.radio.nr, "lte": spec.radio.lte},
+        hosts=hosts,
+        tasks=sources,
+        profiles={
+            name: model.model_dump(mode="json") for name, model in {**device, **radio}.items()
+        },
+        task_classes={name: c.model_dump(mode="json") for name, c in classes.items()},
     )
 
 

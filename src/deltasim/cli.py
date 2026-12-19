@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from deltasim.config import ConfigError, load_experiment
+from deltasim.config.edge import ResolvedEdge
 from deltasim.config.schema import Experiment
 
 
@@ -104,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("degradations, in the order they act:")
                 for name, stage in chain_order(resolved.degradations):
                     print(f"  {name} ({stage})")
+            if resolved.edge is not None:
+                _print_edge(resolved.edge)
             return 0
         from deltasim.runner import missing_ns3, run_experiment
 
@@ -157,6 +160,35 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+def _print_edge(edge: ResolvedEdge) -> None:
+    from deltasim.edge.resolved import edge_fingerprints
+
+    print(f"edge: tasks from {edge.start_ms} ms; every UE is {edge.ue_profile}")
+    for host in edge.hosts:
+        print(
+            f"  host {host.name}: {host.profile}, link {host.rate_bps / 1e6:g} Mb/s, "
+            f"{host.delay_ns / 1e6:g} ms"
+        )
+    for t in edge.tasks:
+        arrival = t.arrival.model_dump(exclude={"kind"})
+        rate = ", ".join(f"{k} {v:g}" for k, v in arrival.items())
+        print(f"  tasks {t.task_class}: {t.arrival.kind} ({rate}) at UEs {_ranges(t.ues)}")
+    print("  files used (fingerprints):")
+    for name, digest in edge_fingerprints(edge).items():
+        print(f"    {name}: {digest[:12]}")
+
+
+def _ranges(ues: list[int]) -> str:
+    """1, 2, 3, 5 -> '1-3, 5'."""
+    parts: list[str] = []
+    for u in sorted(ues):
+        if parts and parts[-1].split("-")[-1] == str(u - 1):
+            parts[-1] = f"{parts[-1].split('-')[0]}-{u}"
+        else:
+            parts.append(str(u))
+    return ", ".join(parts)
 
 
 def _validate_edge_file(args: argparse.Namespace) -> int:

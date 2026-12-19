@@ -14,33 +14,15 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterable
-from typing import Annotated, Literal
 
-from pydantic import Field
-
-from deltasim.config.schema import StrictModel
+# The models are configuration (an experiment's edge section); they live with it.
+from deltasim.config.edge import ArrivalSpec, Periodic, Poisson
 from deltasim.degradations.base import derive_seed
 from deltasim.edge.tasks import Task, TaskClass
 
+__all__ = ["ArrivalSpec", "Periodic", "Poisson", "arrival_instants", "draw_tasks", "stream_seed"]
+
 NS_PER_S = 1_000_000_000
-
-
-class Periodic(StrictModel):
-    """One task every 1/λ, the first at ``offset_ms``."""
-
-    kind: Literal["periodic"]
-    rate_hz: float = Field(gt=0, description="λ, tasks per second.")
-    offset_ms: float = Field(default=0, ge=0, description="a_0, instant of the first task.")
-
-
-class Poisson(StrictModel):
-    """Intervals between tasks drawn from Exp(λ)."""
-
-    kind: Literal["poisson"]
-    rate_hz: float = Field(gt=0, description="λ, mean tasks per second.")
-
-
-ArrivalSpec = Annotated[Periodic | Poisson, Field(discriminator="kind")]
 
 
 def stream_seed(episode_seed: int, ue: int, task_class: str) -> int:

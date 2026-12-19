@@ -40,7 +40,8 @@ from deltasim.backends.ns3.edge_protocol import (
     PauseHandler,
 )
 from deltasim.kpm import KpmReader
-from deltasim.types import Action, KpmRow, SetLteSplit
+from deltasim.timing import delay_ns
+from deltasim.types import Action, KpmRow, SetLteSplit, SetPlacement
 
 CONTROL_FILE = "deltasim_actions.csv"
 """Read by DeltaSim's ControlBridge (ns3/contrib/deltasim), which applies each
@@ -78,7 +79,6 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
         """The last grid pause of the episode (edge on only)."""
         self._reader: KpmReader | None = None
         self._last_rows: dict[str, list[KpmRow]] = {}
-        self._next_action_id = 1
         super().__init__(
             ns3_path=str(ns3_path),
             scenario=program,
@@ -146,13 +146,16 @@ class LockstepEnv(NsOranEnv):  # type: ignore[misc]  # nsoran ships no type hint
 
     # -- NsOranEnv abstract methods ----------------------------------------------
 
-    def _compute_action(self, action: Sequence[Action]) -> list[tuple[Any, ...]]:
+    def _compute_action(self, action: Sequence[tuple[int, Action]]) -> list[tuple[Any, ...]]:
+        """Rows of the control file, from (action_id, action) pairs (Ns3Backend.step)."""
         rows = []
-        for a in action:
+        for action_id, a in action:
             if not isinstance(a, SetLteSplit):
-                raise NotImplementedError(f"the ns-3 backend cannot apply {type(a).__name__}")
-            rows.append((self._next_action_id, a.imsi, a.lte_fraction, round(a.delay_ms * 1e6)))
-            self._next_action_id += 1
+                raise NotImplementedError(
+                    f"the ns-3 backend cannot apply {type(a).__name__}"
+                    + (" (it goes to the edge model)" if isinstance(a, SetPlacement) else "")
+                )
+            rows.append((action_id, a.imsi, a.lte_fraction, delay_ns(a.delay_ms)))
         return rows
 
     def _get_obs(self) -> dict[str, list[KpmRow]]:

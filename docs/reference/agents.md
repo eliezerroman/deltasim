@@ -18,9 +18,29 @@ override with `params`.
 | `noop` | none | Never acts. The F0 baseline, used to check the loop. |
 | `fixed-split` | `lte_fraction` (0 to 1, default 0.5), `per_ue` (`{imsi: fraction}`) | Sets each UE's LTE/NR split the first time it sees the UE, and never again. At 0.5, ns-3's own default, it is the 50/50 baseline: the same network as `noop`. |
 | `sinr-threshold` | `threshold_db` (default 12), `hysteresis_db` (≥ 0, default 2), `lte_fraction` (0 to 1, default 0.5), `fallback_lte_fraction` (0 to 1, default 1.0) | Sends a UE's downlink over LTE while its NR SINR is low, and back to the normal split once it recovers. Below. |
+| `fixed-placement` | `target` (`device` or a host of `edge.hosts`, default `device`), `per_ue` (`{imsi: target}`) | With the edge on: sets where each UE's tasks run the first time it sees the UE, and never again. With `device`, `mec` and `cloud` it gives the three baselines of the policy mode. |
 
-Ready-made experiments: `f0-noop.yaml`, `f1-fixed-split.yaml` and
-`f1-sinr-threshold.yaml` in `configs/experiments/`.
+Ready-made experiments: `f0-noop.yaml`, `f1-fixed-split.yaml`,
+`f1-sinr-threshold.yaml` and `f2-fixed-placement.yaml` in `configs/experiments/`.
+
+## Actions
+
+Defined in `deltasim.types`. Each takes effect at t_apply = t_dec + its
+`delay_ms`, plus the delays the [time model](../explanation/time-model.md) adds;
+`actions.csv` records every one ([outputs](outputs.md#actionscsv--one-row-per-action)).
+The environment numbers the actions of an episode 1, 2, ... and sends each
+`SetLteSplit` to ns-3 and each `SetPlacement` to the edge model, under that
+number.
+
+| Action | Fields | Goes to | Effect |
+| --- | --- | --- | --- |
+| `SetLteSplit` | `imsi`, `lte_fraction` (0 to 1) | ns-3 (`ControlBridge`) | Share of the UE's downlink packets sent over LTE, at the eNB's PDCP. 0.5 is ns-3's default. |
+| `SetPlacement` | `imsi`, `target` (`device` or a host), `task_class` (default `None`: all) | the edge model | Where the UE's tasks (of that class) run. It holds for the tasks that arrive strictly after t_apply; a task already on its way keeps its target. Before any `SetPlacement` every task runs on the device, and when several match a task, the one applied last wins. Needs the edge on. |
+
+The runner checks each action against the episode before sending it: the IMSI
+exists, and for `SetPlacement` the target is `device` or a host of
+`edge.hosts` and the task class is one of `edge.tasks`. A wrong value stops
+the episode with an error naming the agent.
 
 ## sinr-threshold
 

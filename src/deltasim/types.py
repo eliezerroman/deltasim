@@ -149,8 +149,10 @@ class TaskResult:
         t_ms: when it finished: its result reached the UE, or it was refused.
         latency_ms: from arrival to result; ``None`` if refused.
         decision_ms, upload_ms, queue_ms, exec_ms, download_ms: the parts of
-            the latency; upload and download are ``None`` for a local task,
-            and every part is ``None`` if refused.
+            the latency, as in ``tasks.csv``: ``decision_ms`` is the wait on
+            the UE for a decision per task (0 without one); upload and
+            download are ``None`` for a local task; a part that never
+            happened (a refused task's queue and execution) is ``None``.
         deadline_met: whether the result came by arrival + deadline; ``None``
             when the task class has no deadline.
     """

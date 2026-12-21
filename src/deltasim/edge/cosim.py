@@ -18,7 +18,8 @@ arrival (``Wake``). At every pause, in this order:
    onto the UE's own node (``device``), or to a host over TCP (``Send``);
 4. ns-3 is asked to pause at the next arrival.
 
-At grid pauses the state of every node is sampled for ``edge_state.csv``.
+At grid pauses the state of every node is sampled for ``edge_state.csv``, and
+:meth:`EdgeCoSim.view` takes the snapshot the agents get as ``obs.edge``.
 After the episode, :meth:`EdgeCoSim.finish` reads ns-3's
 ``edge_transfers.csv``, computes each task's latency and energy and writes
 ``tasks.csv`` and ``edge_state.csv``. The models are in
@@ -28,6 +29,7 @@ docs/explanation/edge-models.md.
 from __future__ import annotations
 
 import csv
+import heapq
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -56,6 +58,7 @@ from deltasim.edge.resolved import EdgeModels
 from deltasim.edge.tasks import Task
 from deltasim.outputs.schema import EDGE_STATE, TASKS
 from deltasim.timing import NS_PER_MS, AppliedAction, SentAction
+from deltasim.types import EdgeView, NodeView, TaskResult
 
 __all__ = ["EdgeCoSim", "EdgeOutcome", "ue_node"]
 
@@ -73,7 +76,9 @@ class _Trace:
     target: str
     action_id: int | None  # the SetPlacement that chose the target
     node: str  # where it runs: ue-<imsi> or a host
+    leave_ns: int  # when it left its UE's queue of decisions: for a remote task, the send
     refused: bool = False
+    refused_ns: int | None = None
     send_ns: int | None = None
     upload_end_ns: int | None = None
     start_ns: int | None = None
@@ -172,6 +177,15 @@ class EdgeCoSim:
         self._last_wake_ns = -1
         self._previous = self.sim.state()  # integrals at t = 0
         self._samples: list[_Sample] = []
+        classes = [self.models.task_classes[name] for name in sorted(self.task_classes)]
+        self._exec_ms = {
+            name: {c.name: node.cost(c).exec_ns / NS_PER_MS for c in classes}
+            for name, node in self.sim.nodes.items()
+        }
+        self._finished: list[tuple[int, int]] = []  # (instant, task id), as they finish
+        self._window_from = 0  # index in _finished of the first since the last grid pause
+        self._local_ends: list[tuple[int, int]] = []  # heap of (end, task id), local tasks
+        self._grid_view: EdgeView | None = None
 
     def place(self, sent: Sequence[SentAction]) -> None:
         """Take the ``SetPlacement`` actions decided at the last grid pause."""
@@ -183,11 +197,42 @@ class EdgeCoSim:
         """What became of each ``SetPlacement``, by action id (for actions.csv)."""
         return self.placements.applied(self.end_ns)
 
+    def grid_view(self) -> EdgeView | None:
+        """The edge at the last grid pause (``obs.edge``); None before the first."""
+        return self._grid_view
+
+    def view(self) -> EdgeView:
+        """The edge now: every node, and the tasks finished since the last grid pause.
+
+        A node's ``backlog_ms`` is how long a task submitted now would wait
+        for a slot. A task is finished when its result reaches its UE, when
+        it ends on its UE, or when it is refused.
+        """
+        now = self.sim.now_ns
+        self._collect(now)
+        nodes = {}
+        for name, s in self.sim.state().items():
+            nodes[name] = NodeView(
+                name=name,
+                kind="ue" if name.startswith(UE_NODE_PREFIX) else "host",
+                slots=s.slots,
+                busy_slots=s.busy_slots,
+                queued=s.queued,
+                backlog_ms=self.sim.nodes[name].wait_ns() / NS_PER_MS,
+                exec_ms=self._exec_ms[name],
+                soc=s.soc,
+                available=s.available,
+            )
+        window = sorted(self._finished[self._window_from :])
+        finished = tuple(self._result(self._traces[task_id], t) for t, task_id in window)
+        return EdgeView(t_ms=now / NS_PER_MS, nodes=nodes, finished=finished)
+
     # -- the pause handler -------------------------------------------------------------
 
     def __call__(self, pause: Pause) -> list[Request]:
         now = pause.t_ns
         self.sim.advance(now)
+        self._collect(now)
         requests: list[Request] = []
         for event in pause.events:
             if isinstance(event, UploadEnd):
@@ -214,15 +259,18 @@ class EdgeCoSim:
             self._grid_pauses += 1
             self._last_grid_ns = now
             self._sample()
+            self._grid_view = self.view()
+            self._window_from = len(self._finished)
         return requests
 
     def _arrive(self, task: Task, now: int) -> Send | None:
         target, action_id = self.placements.target(task.ue, task.task_class.name, now)
         if target == DEVICE:
-            trace = self._traces[task.task_id] = _Trace(task, target, action_id, ue_node(task.ue))
+            node = ue_node(task.ue)
+            trace = self._traces[task.task_id] = _Trace(task, target, action_id, node, now)
             self._admit(trace, self.sim.submit(trace.node, task))
             return None
-        self._traces[task.task_id] = _Trace(task, target, action_id, target, send_ns=now)
+        self._traces[task.task_id] = _Trace(task, target, action_id, target, now, send_ns=now)
         return Send(
             task.task_id,
             task.ue,
@@ -250,16 +298,44 @@ class EdgeCoSim:
         if trace is None or trace.return_ns is None:
             raise EdgeProtocolError(f"{event}: no result of that task was sent")
         trace.result_ns = event.t_ns
+        self._finished.append((event.t_ns, event.task_id))
 
-    @staticmethod
-    def _admit(trace: _Trace, admission: Admission) -> None:
+    def _admit(self, trace: _Trace, admission: Admission) -> None:
         if not admission.accepted:
-            trace.refused = True
+            trace.refused, trace.refused_ns = True, admission.arrival_ns
+            self._finished.append((admission.arrival_ns, trace.task.task_id))
             return
         trace.start_ns, trace.end_ns, trace.cost = (
             admission.start_ns,
             admission.end_ns,
             admission.cost,
+        )
+        if not trace.remote:
+            assert admission.end_ns is not None
+            heapq.heappush(self._local_ends, (admission.end_ns, trace.task.task_id))
+
+    def _collect(self, now: int) -> None:
+        """Count the local tasks that have ended by ``now`` as finished."""
+        while self._local_ends and self._local_ends[0][0] <= now:
+            self._finished.append(heapq.heappop(self._local_ends))
+
+    def _result(self, t: _Trace, t_ns: int) -> TaskResult:
+        """A finished task (at ``t_ns``) as agents see it."""
+        task = t.task
+        parts = _parts(t, t.upload_end_ns, t.start_ns, t.end_ns, t.result_ns)
+        latency = None if t.refused else t_ns - task.arrival_ns
+        deadline = task.deadline_ns
+        return TaskResult(
+            task_id=task.task_id,
+            imsi=task.ue,
+            task_class=task.task_class.name,
+            target=t.target,
+            status="refused" if t.refused else "ok",
+            t_ms=t_ns / NS_PER_MS,
+            latency_ms=_ms_or_none(latency),
+            decision_ms=(t.leave_ns - task.arrival_ns) / NS_PER_MS,
+            **{k: _ms_or_none(v) for k, v in parts.items()},
+            deadline_met=None if deadline is None else (not t.refused and t_ns <= deadline),
         )
 
     def _sample(self) -> None:
@@ -422,14 +498,7 @@ class EdgeCoSim:
         )
         done = result if t.remote else stop
         status = "refused" if t.refused else ("ok" if done is not None else "unfinished")
-        parts: dict[str, int | None] = {
-            "upload_ms": _span(t.send_ns, upload_end),
-            "queue_ms": _span(upload_end if t.remote else task.arrival_ns, start),
-            "exec_ms": _span(start, stop),
-            "download_ms": _span(t.return_ns if stop is not None else None, result),
-        }
-        if not t.remote:
-            parts["upload_ms"] = parts["download_ms"] = None
+        parts = _parts(t, upload_end, start, stop, result)
         latency = _span(task.arrival_ns, done) if status == "ok" else None
 
         deadline_ns = task.deadline_ns
@@ -543,6 +612,25 @@ class EdgeCoSim:
 
 def _span(a: int | None, b: int | None) -> int | None:
     return b - a if a is not None and b is not None else None
+
+
+def _parts(
+    t: _Trace, upload_end: int | None, start: int | None, stop: int | None, result: int | None
+) -> dict[str, int | None]:
+    """The parts of a task's latency, in ns, from the instants that happened."""
+    parts = {
+        "upload_ms": _span(t.send_ns, upload_end),
+        "queue_ms": _span(upload_end if t.remote else t.leave_ns, start),
+        "exec_ms": _span(start, stop),
+        "download_ms": _span(t.return_ns if stop is not None else None, result),
+    }
+    if not t.remote:
+        parts["upload_ms"] = parts["download_ms"] = None
+    return parts
+
+
+def _ms_or_none(ns: int | None) -> float | None:
+    return None if ns is None else ns / NS_PER_MS
 
 
 def _ms(ns: int | None) -> str:

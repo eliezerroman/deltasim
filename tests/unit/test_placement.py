@@ -23,6 +23,7 @@ from deltasim.timing import AppliedAction, Delays, SentAction
 from deltasim.types import (
     Action,
     ActionError,
+    EdgeView,
     Observation,
     SetLteSplit,
     SetPlacement,
@@ -74,6 +75,9 @@ class FakeEdge:
 
     def place(self, sent: Sequence[SentAction]) -> None:
         self.placed.append(list(sent))
+
+    def grid_view(self) -> EdgeView | None:
+        return None
 
 
 class Returns(Agent):

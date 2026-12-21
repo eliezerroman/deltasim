@@ -86,7 +86,7 @@ ds validate configs/experiments/f2-fixed-placement.yaml --set edge.ue_profile=je
 ```
 
 A value that no file has, such as a faster MEC server, needs a new profile
-with its source ([edge files](../reference/configuration.md#edge-files));
+with its source ([add a hardware profile](add-a-hardware-profile.md));
 a guess is written as a `hypothesis`, which says so in every run that uses it.
 
 Each entry of `tasks` is one stream of tasks per UE. A periodic stream sends

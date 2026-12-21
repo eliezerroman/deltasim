@@ -124,6 +124,20 @@ break compatibility; configs and outputs carry their own `schema_version`.
   (`tests/integration/test_per_task_ns3.py`): answering every task at once
   equals the fixed placement down to the KPM files, and a 35 ms decision
   chain holds every task 35 ms on its UE.
+- Study `studies/f2-gate`, gate G2 as a functional check: every task sent
+  to the MEC host from UEs in cells of 100, 200 and 400 m, five seeds, at a
+  light load. `analyze.py` checks that every task is recorded (ids, the parts
+  of each latency, energy, one `edge_state.csv` row per node and step,
+  Little's law on every node) and pairs each upload with the NR SINR of its
+  UE, against a criterion fixed before the runs. Gate G2 passed on
+  2026-12-21: 0 problems in 408 tasks; Spearman's ρ between SINR and upload
+  time from −0.52 to −0.76 per seed; median upload 175, 237 and 477 ms by
+  radius; no line of `deltasim.edge` reads the SINR.
+- How-to *Add a hardware profile*: write a profile, validate it, read the
+  validator's errors and run an experiment on it.
+- ADR-0002: a note that tasks in the replay backend were cut from F2, as
+  the roadmap's cut list allows (`deltasim validate` refuses the edge with
+  `backend: replay`).
 
 ### Changed
 - `actions.csv` gains `target` and `task_class`, at the end; for a

@@ -157,7 +157,10 @@ def check_task(r: Mapping[str, str], start_ms: float, end_ms: float) -> list[str
             parts_j = sum(num(r, c) or 0.0 for c in ENERGY_PARTS)
             if not near(total, parts_j, TOL_J):
                 problem(f"ue_total_j is {total:.9f}, not the sum of its parts {parts_j:.9f}")
-            if total <= 0:
+            # A finished task cost something. An unfinished one may not have: a task that
+            # left just before the end, queued behind earlier uploads on its connection,
+            # has sent nothing yet, and 0 J is right.
+            if status == "ok" and total <= 0:
                 problem("ue_total_j is not positive")
         if status == "ok" and remote:
             if (num(r, "ue_radio_transfer_j") or 0.0) <= 0:

@@ -41,9 +41,10 @@ from deltasim.edge.profiles import BatterySpec
 from deltasim.edge.radio import Transfer, radio_energy
 from deltasim.edge.resolved import edge_models, edge_setup
 from deltasim.edge.sources import Sourced
+from deltasim.env import EdgeAgenticEnv
 from deltasim.outputs.schema import ACTIONS, EDGE_STATE, EDGE_SUMMARY_COLUMNS, SUMMARY, TASKS
 from deltasim.timing import Delays, SentAction
-from deltasim.types import Action, Observation, SetPlacement, StepResult
+from deltasim.types import Action, EdgeView, Observation, SetPlacement, StepResult
 from tests.conftest import CONFIGS
 from tests.unit.test_edge_config import EDGE, experiment
 from tests.unit.test_runner import ScriptedBackend
@@ -98,12 +99,16 @@ class FakeNs3:
     pauses: list[Pause] = field(default_factory=list)
     requests: list[Request] = field(default_factory=list)
     rows: list[_Row] = field(default_factory=list)
+    views: list[EdgeView] = field(default_factory=list)  # obs.edge at each grid pause
 
     def run(self, decide: Decide | None = None, seed: int = 1) -> None:
         """One episode; ``decide`` gives the SetPlacement actions of each grid pause."""
         self.cosim.reset(seed)
         action_id = 0
         for k, now in self.drive():
+            view = self.cosim.grid_view()
+            assert view is not None
+            self.views.append(view)
             batch = []
             for a in decide(k, now) if decide else []:
                 action_id += 1
@@ -334,7 +339,8 @@ def test_tasks_running_at_the_end_are_unfinished(tmp_path: Path) -> None:
         assert sum(r["status"] == "unfinished" for r in csv.DictReader(fh)) == 2
 
 
-def test_a_flat_battery_refuses_local_tasks(tmp_path: Path) -> None:
+def flat_battery_cosim(tmp_path: Path) -> EdgeCoSim:
+    """The UEs' battery is empty at 800 ms; MobileNetV2 gets a 50 ms deadline."""
     cosim = make_cosim(tmp_path)
     ue = cosim.models.ue_profile
     # Idle power alone takes it from 100 % to 99 % in 0.8 s, before the first task.
@@ -355,7 +361,11 @@ def test_a_flat_battery_refuses_local_tasks(tmp_path: Path) -> None:
         task_classes={task_class.name: task_class.model_copy(update={"deadline_ms": deadline})},
         profiles=cosim.models.profiles,
     )
-    cosim = EdgeCoSim(cosim.edge, models, 2_000)
+    return EdgeCoSim(cosim.edge, models, 2_000)
+
+
+def test_a_flat_battery_refuses_local_tasks(tmp_path: Path) -> None:
+    cosim = flat_battery_cosim(tmp_path)
     FakeNs3(cosim, tmp_path).run()
     outcome, rows = finish(cosim, tmp_path)
     assert {r["status"] for r in rows} == {"refused"}
@@ -365,6 +375,19 @@ def test_a_flat_battery_refuses_local_tasks(tmp_path: Path) -> None:
     ue_rows = [r for r in state_rows(tmp_path) if r["node"] == "ue-1"]
     assert ue_rows[0]["available"] == "true" and ue_rows[-1]["available"] == "false"
     assert f(ue_rows[-1], "soc") <= 0.99
+
+
+def test_refused_tasks_are_finished_when_refused(tmp_path: Path) -> None:
+    cosim = flat_battery_cosim(tmp_path)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run()
+    finished = [r for v in ns3.views for r in v.finished]
+    arrivals = {t.task_id: t.arrival_ns for t in cosim.tasks}
+    assert finished and {r.status for r in finished} == {"refused"}
+    for r in finished:
+        assert r.t_ms == arrivals[r.task_id] / MS
+        assert (r.latency_ms, r.queue_ms, r.exec_ms, r.deadline_met) == (None, None, None, False)
+    assert ns3.views[-1].ue(1).available is False
 
 
 def test_bytes_are_split_between_the_radios_as_the_tb_bytes_were(tmp_path: Path) -> None:
@@ -467,6 +490,95 @@ def test_in_system_mean_agrees_with_tasks_by_littles_law(tmp_path: Path, target:
         spent += max(0.0, min(f(t, "end_ms"), t_last) - min(arrived, t_last))
     assert area == pytest.approx(spent)
     assert area > 0
+
+
+# -- the edge as agents see it (obs.edge) -----------------------------------------------
+
+
+def ue_1_to_mec(k: int, t_ns: int) -> list[SetPlacement]:
+    return [SetPlacement(1, "mec")] if k == 1 else []  # UE 2 keeps running its own tasks
+
+
+def test_obs_edge_is_edge_state_at_the_same_pause(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run(ue_1_to_mec)
+    finish(cosim, tmp_path)
+    by_k: dict[int, list[dict[str, str]]] = defaultdict(list)
+    for r in state_rows(tmp_path):
+        by_k[int(r["k"])].append(r)
+    assert len(ns3.views) == len(by_k) == 19
+    task_class = cosim.models.task_classes["mobilenetv2-224"]
+    for k, view in enumerate(ns3.views, start=1):
+        assert sorted(view.nodes) == sorted(r["node"] for r in by_k[k])
+        assert sorted(view.hosts) == ["cloud", "mec"]
+        for r in by_k[k]:
+            node = view.nodes[r["node"]]
+            assert view.t_ms == f(r, "t_ms")
+            assert (node.kind, node.slots, node.busy_slots, node.queued) == (
+                r["node_kind"],
+                int(r["slots"]),
+                int(r["busy_slots"]),
+                int(r["queued"]),
+            )
+            assert node.soc is None and r["soc"] == ""
+            assert str(node.available).lower() == r["available"]
+            cost = cosim.sim.nodes[r["node"]].cost(task_class)
+            assert node.exec_ms == {"mobilenetv2-224": cost.exec_ns / MS}
+            assert node.backlog_ms >= 0
+    assert ns3.views[0].ue(2) is ns3.views[0].nodes["ue-2"]
+
+
+def test_obs_edge_lists_each_finished_task_once_as_tasks_csv_has_it(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run(ue_1_to_mec)
+    _, rows = finish(cosim, tmp_path)
+    by_id = {int(r["task_id"]): r for r in rows}
+    last_grid_ms = ns3.views[-1].t_ms
+    seen: list[int] = []
+    before = 0.0
+    for view in ns3.views:
+        assert [r.t_ms for r in view.finished] == sorted(r.t_ms for r in view.finished)
+        for r in view.finished:
+            assert before < r.t_ms <= view.t_ms  # since the previous grid pause
+            row = by_id[r.task_id]
+            done = "result_ms" if r.target != "device" else "end_ms"
+            assert (r.imsi, r.task_class, r.target, r.status) == (
+                int(row["imsi"]),
+                row["task_class"],
+                row["target"],
+                row["status"],
+            )
+            assert r.t_ms == pytest.approx(f(row, done))
+            assert r.latency_ms == pytest.approx(f(row, "latency_ms"))
+            assert r.decision_ms == 0.0
+            for part in ("upload_ms", "queue_ms", "exec_ms", "download_ms"):
+                got = getattr(r, part)
+                assert (got is None) == (row[part] == "")
+                assert got is None or got == pytest.approx(f(row, part))
+            seen.append(r.task_id)
+        before = view.t_ms
+    done_by_then = [
+        int(r["task_id"])
+        for r in rows
+        if r["status"] == "ok"
+        and f(r, "result_ms" if r["target"] != "device" else "end_ms") <= last_grid_ms
+    ]
+    assert sorted(seen) == sorted(done_by_then)
+    assert len(seen) == len(set(seen)) > 0
+    assert {by_id[i]["target"] for i in seen} == {"device", "mec"}
+
+
+def test_the_environment_hands_the_agents_obs_edge(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    env = EdgeAgenticEnv(EdgeScriptedBackend(cosim), edge=cosim)
+    first = env.reset(1, tmp_path / "ns3")
+    assert first.edge is cosim.grid_view() and first.edge is not None
+    assert first.edge.t_ms == 105.0
+    result = env.step([])
+    assert result.observation.edge is cosim.grid_view()
+    assert result.observation.edge is not None and result.observation.edge.t_ms == 205.0
 
 
 def test_the_same_seed_gives_the_same_files(tmp_path: Path) -> None:

@@ -217,12 +217,15 @@ class ActionOrigin:
         t_ms: simulated time of the observation it was decided on (t_k).
         index: its position among the actions the agent returned at that
             step, from 0.
+        task_id: for a ``PlaceTask`` decided per task, its task; several
+            tasks can be decided on the same observation, each at index 0.
     """
 
     agent: str
     k: int
     t_ms: int
     index: int
+    task_id: int | None = None
 
 
 class ActionDegradation(Degradation):

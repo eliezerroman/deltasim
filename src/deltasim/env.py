@@ -16,7 +16,11 @@ degradations, sets when each takes effect (deltasim.timing) and numbers them.
 With the edge on (F2), :meth:`EdgeAgenticEnv.step` sends each ``SetPlacement``
 to the edge model of the episode (deltasim.edge.cosim) and every other action
 to the backend. The edge model advances in lockstep with the backend: it is
-also the ns-3 backend's pause handler.
+also the ns-3 backend's pause handler. Every observation then carries the
+edge's state at the grid pause that delivered it (``obs.edge``). An agent that
+decides per task answers the edge model directly, at each arrival
+(deltasim.runner); its ``PlaceTask`` passes through :meth:`EdgeAgenticEnv.dispatch`
+like any action.
 """
 
 from __future__ import annotations
@@ -39,10 +43,18 @@ from deltasim.degradations import (
 )
 from deltasim.observation import ObservationBuilder
 from deltasim.timing import AppliedAction, Delays, SentAction
-from deltasim.types import Action, ActionError, Observation, SetPlacement, StepResult
+from deltasim.types import (
+    Action,
+    ActionError,
+    EdgeView,
+    Observation,
+    PlaceTask,
+    SetPlacement,
+    StepResult,
+)
 
 if TYPE_CHECKING:
-    from deltasim.edge.cosim import EdgeOutcome
+    from deltasim.edge.cosim import EdgeOutcome, TaskDecider
 
 
 @dataclass
@@ -71,8 +83,16 @@ class EdgeModel(Protocol):
         """Take the ``SetPlacement`` actions sent at the current grid pause."""
         ...
 
+    def decide_per_task(self, decider: TaskDecider | None) -> None:
+        """Ask ``decider`` where each task runs, at its arrival; set before the episode."""
+        ...
+
     def applied_actions(self) -> Mapping[int, AppliedAction]:
         """What became of each ``SetPlacement``, by action id (for actions.csv)."""
+        ...
+
+    def grid_view(self) -> EdgeView | None:
+        """The edge at the last grid pause (``obs.edge``); None before the first."""
         ...
 
     def finish(self, workdir: Path | None, episode_dir: Path) -> EdgeOutcome:
@@ -117,7 +137,7 @@ class EdgeAgenticEnv:
         obs = self.backend.start(seed, workdir)
         self.last_timing = StepTiming(time.perf_counter() - t0)
         self._reports = ObservationBuilder()  # nothing carries over between episodes
-        return self._reports.build(obs)
+        return self._observation(obs)
 
     def deliver(self, obs: Observation) -> Observation:
         """What agents receive for the true observation ``obs``.
@@ -145,8 +165,10 @@ class EdgeAgenticEnv:
         """
         sent = []
         for index, action in enumerate(actions):
+            task_id = action.task_id if isinstance(action, PlaceTask) else None
             moved = self.action_chain.apply(
-                action, ActionOrigin(agent=agent, k=k, t_ms=delivered.t_ms, index=index)
+                action,
+                ActionOrigin(agent=agent, k=k, t_ms=delivered.t_ms, index=index, task_id=task_id),
             )
             delays = Delays(
                 agent_ms=action.delay_ms,
@@ -183,7 +205,14 @@ class EdgeAgenticEnv:
         t0 = time.perf_counter()
         result = self.backend.step([s.action for s in rest], [s.action_id for s in rest])
         self.last_timing = StepTiming(time.perf_counter() - t0)
-        return replace(result, observation=self._reports.build(result.observation))
+        return replace(result, observation=self._observation(result.observation))
+
+    def _observation(self, raw: Observation) -> Observation:
+        """The typed reports of ``raw`` and, with the edge on, the edge's state."""
+        obs = self._reports.build(raw)
+        if self.edge is not None:
+            obs = replace(obs, edge=self.edge.grid_view())
+        return obs
 
     def close(self) -> BackendInfo:
         return self.backend.close()

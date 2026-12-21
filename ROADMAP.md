@@ -58,7 +58,8 @@ the work allows. When time runs short, scope is cut in the order of the
   5. the coupling of both and the policy mode (done: `EdgeCoSim`, the
      `edge:` section, `SetPlacement` and `fixed-placement`, `tasks.csv` and
      `edge_state.csv`; [tutorial 03](docs/tutorials/03-edge-offloading.md));
-  6. the per-task mode;
+  6. the per-task mode (done: `TaskAgent`, `PlaceTask`, `obs.edge` and
+     `greedy-latency`; [agents](docs/reference/agents.md#deciding-per-task));
   7. gate G2 and v0.3.0.
 
 ## Cut list (first to go first)

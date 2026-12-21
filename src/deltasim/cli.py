@@ -99,6 +99,11 @@ def main(argv: list[str] | None = None) -> int:
                 print("agents, when they decide:")
                 for a in resolved.agents:
                     print(f"  {a.name}: every {a.period_ms} ms, taking {a.decision_ms:g} ms")
+            from deltasim.agents import registry as agent_registry
+
+            for a in resolved.agents:
+                if agent_registry.get(a.kind).decision_mode == "per_task":
+                    print(f"agent {a.name}: decides where each task runs, at its arrival")
             if resolved.degradations:
                 from deltasim.degradations import chain_order
 

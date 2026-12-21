@@ -131,6 +131,14 @@ class EdgeNode:
         self.env.process(self._run(task, cost, now))
         return Admission(task.task_id, self.name, True, now, start, end, cost)
 
+    def wait_ns(self) -> int:
+        """How long a task submitted now would wait for a slot; 0 if one is free.
+
+        The waiting time a new arrival would see (the virtual waiting time of
+        the queue), exact because every queued task's end is known.
+        """
+        return max(0, self._free_at[0] - int(self.env.now))
+
     def state(self) -> NodeState:
         now = int(self.env.now)
         self._account(now)

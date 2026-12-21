@@ -136,8 +136,18 @@ STEPS = TableSchema(
         ),
         Column("kpm_rows", "int", "", "KPM rows received at this step."),
         Column("n_actions", "int", "", "Actions sent at this step."),
-        Column("wall_backend_s", "float", "s", "Wall time waiting for ns-3."),
-        Column("wall_agents_s", "float", "s", "Wall time inside agents."),
+        Column(
+            "wall_backend_s",
+            "float",
+            "s",
+            "Wall time waiting for ns-3 and the edge model, without the decisions per task.",
+        ),
+        Column(
+            "wall_agents_s",
+            "float",
+            "s",
+            "Wall time inside agents, with the decisions per task made during the step.",
+        ),
     ),
     notes=(
         "ns-3 stops at `simTime`, so the last period is never delivered: an episode of\n"
@@ -243,10 +253,16 @@ ACTIONS = TableSchema(
     layout="every action sent and what became of it",
     columns=(
         Column("action_id", "int", "", "1, 2, ... in the order actions were sent."),
-        Column("k", "int", "", "Control step at which the agent decided it."),
+        Column(
+            "k",
+            "int",
+            "",
+            "Control step at which the agent decided it; for `PlaceTask`, the step of the "
+            "newest observation the agent had.",
+        ),
         Column("agent", "str", "", "Name of the agent."),
-        Column("type", "str", "", "Action type: `SetLteSplit` or `SetPlacement`."),
-        Column("imsi", "int", "", "UE the action applies to."),
+        Column("type", "str", "", "Action type: `SetLteSplit`, `SetPlacement` or `PlaceTask`."),
+        Column("imsi", "int", "", "UE the action applies to; empty for `PlaceTask`."),
         Column(
             "lte_fraction",
             "float",
@@ -277,15 +293,21 @@ ACTIONS = TableSchema(
             "t_obs_ms",
             "int",
             "ms",
-            "Newest KPM timestamp the agent had seen; empty for `SetPlacement`.",
+            "Newest KPM timestamp the agent had seen; empty for the edge's actions.",
         ),
-        Column("t_dec_ms", "float", "ms", "Decision instant, k × T + 5 ms."),
+        Column(
+            "t_dec_ms",
+            "float",
+            "ms",
+            "Decision instant, k × T + 5 ms; for `PlaceTask`, the task's arrival.",
+        ),
         Column("t_apply_ms", "float", "ms", "Instant the action was due, `t_dec_ms + delay_ms`."),
         Column(
             "t_applied_ms",
             "float",
             "ms",
-            "Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not.",
+            "Instant ns-3 (or the edge model, for `SetPlacement` and `PlaceTask`) applied it; "
+            "empty if it was not. A `PlaceTask` applies when its task leaves the UE.",
         ),
         Column(
             "status",
@@ -299,7 +321,8 @@ ACTIONS = TableSchema(
             "target",
             "str",
             "",
-            "`SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`.",
+            "`SetPlacement` and `PlaceTask`: where the tasks run, `device` or a host of "
+            "`edge.hosts`.",
         ),
         Column(
             "task_class",
@@ -307,10 +330,17 @@ ACTIONS = TableSchema(
             "",
             "`SetPlacement`: the task class it applies to; empty for all of the UE's tasks.",
         ),
+        Column(
+            "task_id",
+            "int",
+            "",
+            "`PlaceTask`: the task it places (the `task_id` of `tasks.csv`).",
+        ),
     ),
     intro=(
         "Every action an agent sent, joined with what the `ControlBridge` did with it\n"
-        "(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.\n"
+        "(`applied.csv`) or, for a `SetPlacement` or `PlaceTask`, with what the edge model\n"
+        "did with it. An agent that decides per task has one `PlaceTask` row per task.\n"
         "If an action never reached ns-3 or the edge model, its status is `missing` and\n"
         "the episode fails; so it does if an action was scheduled at another time than\n"
         "`t_dec_ms + delay_ms`. The delay columns are explained in the\n"
@@ -346,8 +376,8 @@ TASKS = TableSchema(
             "action_id",
             "int",
             "",
-            "The `SetPlacement` (in `actions.csv`) that chose the target; empty if no "
-            "action applied yet, so it ran on the device.",
+            "The `SetPlacement` or `PlaceTask` (in `actions.csv`) that chose the target; "
+            "empty if no action applied yet, so it ran on the device.",
         ),
         Column(
             "status",
@@ -356,21 +386,22 @@ TASKS = TableSchema(
             "`ok`, `unfinished` (no result before the end of the episode) or `refused` "
             "(the UE's battery was at its minimum).",
         ),
-        _ms_col("arrival_ms", "When the task arrived at the UE; a remote task is sent then."),
+        _ms_col("arrival_ms", "When the task arrived at the UE."),
         _ms_col("upload_end_ms", "Remote: when its last byte reached the host."),
         _ms_col("start_ms", "When it started running on its node."),
         _ms_col("end_ms", "When it finished running; the result leaves then."),
         _ms_col("result_ms", "Remote: when the last byte of the result reached the UE."),
-        _ms_col("upload_ms", "Remote: `upload_end_ms − arrival_ms`."),
+        _ms_col("upload_ms", "Remote: `upload_end_ms − leave_ms`."),
         _ms_col(
             "queue_ms",
-            "Time waiting for a free slot of the node: `start_ms −` the arrival at the node.",
+            "Time waiting for a free slot of the node: `start_ms −` the arrival at the node "
+            "(`leave_ms` on the device, `upload_end_ms` on a host).",
         ),
         _ms_col("exec_ms", "`end_ms − start_ms`."),
         _ms_col("download_ms", "Remote: `result_ms − end_ms`."),
         _ms_col(
             "latency_ms",
-            "From arrival to result (`ok` only): the sum of the four parts before it.",
+            "From arrival to result (`ok` only): `decision_ms` plus the four parts before it.",
         ),
         _ms_col("deadline_ms", "The class's deadline, from arrival; empty without one."),
         Column(
@@ -417,12 +448,23 @@ TASKS = TableSchema(
         _j_col(
             "ue_wait_j",
             "Remote: the UE's idle power while it waits for the result, between the upload "
-            "and the download.",
+            "and the download (not while the task waits for its decision).",
         ),
         _j_col("ue_total_j", "Sum of the five UE columns before it."),
         _j_col(
             "host_incremental_j",
             "Remote: energy the task added to its host above the host's idle power.",
+        ),
+        _ms_col(
+            "leave_ms",
+            "When the task left the UE's wait for a decision: it was sent (remote) or "
+            "queued on the UE (device). The arrival, unless an agent decides per task; "
+            "then the arrival plus the decision's delay.",
+        ),
+        _ms_col(
+            "decision_ms",
+            "`leave_ms − arrival_ms`: the wait for the decision per task (d_obs + Δ + "
+            "d_action, plus the agent's own delay); 0 without such an agent.",
         ),
     ),
     intro=(
@@ -430,7 +472,7 @@ TASKS = TableSchema(
         "drawn for the episode that arrived, where it ran, when each phase ended and\n"
         "what it cost. Instants after the end of the episode are left empty, and an\n"
         "unfinished task's energy covers what happened before the end. The models are\n"
-        "in [edge models](../explanation/edge-models.md)."
+        "in [edge models](edge-models.md)."
     ),
 )
 

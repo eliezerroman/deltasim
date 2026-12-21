@@ -2,7 +2,8 @@
 
 An agent turns observations into actions: at every control step it reads
 `obs` ([observation reference](observation.md)) and returns zero or more
-actions. Source of truth: `src/deltasim/agents/`. Configure agents in the
+actions. With the edge on, an agent can instead decide where each task runs
+when it arrives ([deciding per task](#deciding-per-task)). Source of truth: `src/deltasim/agents/`. Configure agents in the
 experiment's `agents` list ([configuration](configuration.md)), say when
 they decide with `period_ms` and `decision_ms`
 ([time model](../explanation/time-model.md)), and write your own with
@@ -19,9 +20,11 @@ override with `params`.
 | `fixed-split` | `lte_fraction` (0 to 1, default 0.5), `per_ue` (`{imsi: fraction}`) | Sets each UE's LTE/NR split the first time it sees the UE, and never again. At 0.5, ns-3's own default, it is the 50/50 baseline: the same network as `noop`. |
 | `sinr-threshold` | `threshold_db` (default 12), `hysteresis_db` (≥ 0, default 2), `lte_fraction` (0 to 1, default 0.5), `fallback_lte_fraction` (0 to 1, default 1.0) | Sends a UE's downlink over LTE while its NR SINR is low, and back to the normal split once it recovers. Below. |
 | `fixed-placement` | `target` (`device` or a host of `edge.hosts`, default `device`), `per_ue` (`{imsi: target}`) | With the edge on: sets where each UE's tasks run the first time it sees the UE, and never again. With `device`, `mec` and `cloud` it gives the three baselines of the policy mode. |
+| `greedy-latency` | `initial_rate_mbps` (> 0, default 50, a hypothesis), `alpha` (0 to 1, default 0.5) | With the edge on, per task: sends each task where its estimated completion time is smallest (Minimum Completion Time). [Below](#greedy-latency). |
 
 Ready-made experiments: `f0-noop.yaml`, `f1-fixed-split.yaml`,
-`f1-sinr-threshold.yaml` and `f2-fixed-placement.yaml` in `configs/experiments/`.
+`f1-sinr-threshold.yaml`, `f2-fixed-placement.yaml` and `f2-greedy-latency.yaml`
+in `configs/experiments/`.
 
 ## Actions
 
@@ -29,18 +32,124 @@ Defined in `deltasim.types`. Each takes effect at t_apply = t_dec + its
 `delay_ms`, plus the delays the [time model](../explanation/time-model.md) adds;
 `actions.csv` records every one ([outputs](outputs.md#actionscsv--one-row-per-action)).
 The environment numbers the actions of an episode 1, 2, ... and sends each
-`SetLteSplit` to ns-3 and each `SetPlacement` to the edge model, under that
-number.
+`SetLteSplit` to ns-3 and each `SetPlacement` and `PlaceTask` to the edge
+model, under that number.
 
 | Action | Fields | Goes to | Effect |
 | --- | --- | --- | --- |
 | `SetLteSplit` | `imsi`, `lte_fraction` (0 to 1) | ns-3 (`ControlBridge`) | Share of the UE's downlink packets sent over LTE, at the eNB's PDCP. 0.5 is ns-3's default. |
 | `SetPlacement` | `imsi`, `target` (`device` or a host), `task_class` (default `None`: all) | the edge model | Where the UE's tasks (of that class) run. It holds for the tasks that arrive strictly after t_apply; a task already on its way keeps its target. Before any `SetPlacement` every task runs on the device, and when several match a task, the one applied last wins. Needs the edge on. |
+| `PlaceTask` | `task_id`, `target` (`device` or a host) | the edge model | Where one task runs: the answer of `decide_task`, never returned by `decide` ([below](#deciding-per-task)). The task leaves its UE at t_apply. |
 
 The runner checks each action against the episode before sending it: the IMSI
 exists, and for `SetPlacement` the target is `device` or a host of
 `edge.hosts` and the task class is one of `edge.tasks`. A wrong value stops
 the episode with an error naming the agent.
+
+## Deciding per task
+
+The second placement mode of [ADR-0002](../adr/0002-edge-and-offloading.md)
+(decision 3). An agent that derives from `TaskAgent` (`deltasim.agents`) is
+asked at every task's arrival:
+
+```python
+from deltasim.agents import TaskAgent
+from deltasim.types import PlaceTask
+
+
+class ShortQueue(TaskAgent):
+    def decide_task(self, task, obs):  # task: TaskView; obs.edge: the edge now
+        mec = obs.edge.nodes["mec"]
+        return PlaceTask(task.task_id, "mec" if mec.backlog_ms < 50 else "device")
+```
+
+- **What it sees.** `task` (`TaskView`): `task_id`, `imsi`, `task_class`,
+  `d_in_bytes`, `d_out_bytes`, `deadline_ms` (`None` without one) and
+  `arrival_ms`. `obs`: the newest observation the agents received, with
+  `obs.edge` replaced by the edge at the task's arrival
+  ([observation](observation.md#the-edge-obsedge)). Before the first
+  observation, an empty one at t = 0.
+- **When the task leaves.** It waits on its UE until the decision reaches
+  it: t_leave = t_arrival + d_obs + Δ + d_action, plus the `PlaceTask`'s own
+  `delay_ms`. d_obs is the observation's `age_ms`, Δ the agent's
+  `decision_ms` and d_action what the action degradations add
+  ([time model](../explanation/time-model.md#deciding-per-task)). A remote task
+  is sent at t_leave; a local one joins its UE's queue then. The wait is part
+  of the task's latency (`decision_ms` in `tasks.csv`); a decision due at or
+  after the end of the episode leaves the task unfinished on its UE.
+- **One at a time.** Every decision is independent: the agent is never busy
+  with another task, and tasks arriving at the same instant are decided in
+  `task_id` order.
+- **Checks.** The answer must be a `PlaceTask` for the same `task_id`, with
+  `device` or a host of `edge.hosts` as target; anything else stops the
+  episode with an error naming the agent, the task and the instant.
+- **With other agents.** At most one agent of an experiment decides per task,
+  and only with an `edge:` section (`deltasim validate` says so). The other
+  agents still act on the network at every step, but none may send a
+  `SetPlacement`: the episode stops with an error naming both agents.
+  `decide(obs)` is still called at every step of the agent's period; it
+  returns nothing unless the agent overrides it.
+
+`actions.csv` has one `PlaceTask` row per task, with its `task_id`, its
+delays and when it applied (t_dec is the arrival, t_applied the departure),
+and `episode.json` how many decisions were made and their wall time
+([outputs](outputs.md)).
+
+## greedy-latency
+
+A greedy heuristic per task, the Minimum Completion Time rule (MCT) of the
+mapping heuristics compared by Braun et al. (`braun2001comparison`): each
+task goes where it is expected to finish first, without looking ahead.
+
+### The rule
+
+At each arrival the agent estimates the task's completion time on every
+target and picks the smallest:
+
+| Target | Estimated completion time |
+| --- | --- |
+| `device` | `backlog_ms + exec_ms` of the UE's node |
+| host h | `max(upload, backlog_ms of h) + exec_ms of h + download` |
+
+`backlog_ms` and `exec_ms` come from `obs.edge`, exact at the arrival. On a
+host the task's queue drains while it uploads, hence the max. The transfer
+times are 8 · bytes / rate, with one rate per UE, host and direction,
+estimated from the UE's own transfers, as MAUI profiles the network from the
+transfers it makes (`cuervo2010maui`): an exponentially weighted moving
+average (EWMA) of the rate each finished task showed, 8 · `d_in_bytes` /
+`upload_ms` up and 8 · `d_out_bytes` / `download_ms` down, with weight
+`alpha` on the newest. The first transfer replaces the initial rate,
+`initial_rate_mbps`, a hypothesis. Ties go to the device, then to the hosts
+in name order, and a node that is not available is never chosen.
+
+### Try it
+
+`f2-greedy-latency.yaml` runs it on scenario A with Raspberry Pi 4 UEs
+running MobileNetV2 in FP32, 193 ms per task on the UE: slow enough for a
+host to pay off when the network is fast.
+
+```bash
+docker compose -f docker/compose.yaml run --rm deltasim \
+    deltasim run configs/experiments/f2-greedy-latency.yaml
+```
+
+With seed 1, 36 of the 54 tasks finished (14 in the cloud, 11 on the MEC
+host, 11 on the UEs), with a mean latency of 790 ms; running every task on
+its UE finishes 53 in 273 ms. The estimates arrive only with the results:
+until a UE's first result comes back, about half a second later, both hosts
+look faster than the UE (24 ms of upload at 50 Mbit/s, against 193 ms of
+execution), and the six UEs offloading together fill the uplink.
+The commands that count the placements and run the comparison are in
+[configure the edge](../how-to/configure-the-edge.md#one-task-at-a-time).
+
+### Limits
+
+- **Greedy.** It ignores the tasks that will reach a host before this one,
+  and its own wait for the decision.
+- **Latency only.** Energy and deadlines play no part.
+- **Stale estimates.** A host it stops choosing keeps its last estimate: a
+  network that got better is not seen again. The initial rate decides which
+  hosts it tries first.
 
 ## sinr-threshold
 

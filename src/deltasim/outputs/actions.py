@@ -6,7 +6,8 @@ episode (``SentAction.action_id``). The ns-3 ControlBridge records each action
 it gets in ``applied.csv`` under that number, and the edge model does the same
 for each ``SetPlacement`` (deltasim.edge.placement). Joining them shows, for
 every decision, when it was observed, decided, due and applied, and catches an
-action lost or mistimed on the way.
+action lost or mistimed on the way. An agent that decides per task sends one
+``PlaceTask`` per task; the edge model records it too.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from deltasim.outputs.schema import ACTIONS
 from deltasim.timing import NS_PER_MS, AppliedAction, SentAction, delay_ns
-from deltasim.types import Action, SetLteSplit, SetPlacement
+from deltasim.types import Action, PlaceTask, SetLteSplit, SetPlacement
 
 __all__ = ["APPLIED_FILE", "SentAction", "format_delay", "write_actions"]
 
@@ -35,13 +36,19 @@ def format_delay(ms: float) -> str:
     return "0" if text in ("", "-0") else text
 
 
-def _fields(action: Action) -> tuple[object, object, object, object]:
-    """imsi, lte_fraction, target, task_class."""
+EDGE_ACTIONS = (SetPlacement, PlaceTask)
+"""The actions that go to the edge model, not to ns-3."""
+
+
+def _fields(action: Action) -> tuple[object, object, object, object, object]:
+    """imsi, lte_fraction, target, task_class, task_id."""
     if isinstance(action, SetLteSplit):
-        return action.imsi, action.lte_fraction, "", ""
+        return action.imsi, action.lte_fraction, "", "", ""
     if isinstance(action, SetPlacement):
-        return action.imsi, "", action.target, action.task_class or ""
-    return "", "", "", ""
+        return action.imsi, "", action.target, action.task_class or "", ""
+    if isinstance(action, PlaceTask):
+        return "", "", action.target, "", action.task_id
+    return "", "", "", "", ""
 
 
 def _ns3_problem(action_id: int, s: SentAction, row: Mapping[str, str]) -> str | None:
@@ -72,8 +79,8 @@ def write_actions(
     Without an ``applied.csv`` (a backend that applies nothing, or a run that
     never started) the ns-3 columns stay empty and nothing is checked. With
     ``open_loop`` (the replay backend) every action's status is ``open_loop``.
-    ``edge_applied`` is what the edge model did with each ``SetPlacement``,
-    by ``action_id``; ``None`` when the edge is off.
+    ``edge_applied`` is what the edge model did with each ``SetPlacement``
+    and ``PlaceTask``, by ``action_id``; ``None`` when the edge is off.
     """
     applied: dict[int, dict[str, str]] = {}
     problems: list[str] = []
@@ -97,8 +104,8 @@ def write_actions(
         writer.writerow(ACTIONS.header)
         for s in sent:
             action_id = s.action_id
-            imsi, fraction, target, task_class = _fields(s.action)
-            if isinstance(s.action, SetPlacement):
+            imsi, fraction, target, task_class, task_id = _fields(s.action)
+            if isinstance(s.action, EDGE_ACTIONS):
                 t_obs = ""
                 t_dec, t_apply, t_applied, status = _edge_columns(
                     action_id, s, edge_applied, problems
@@ -137,13 +144,14 @@ def write_actions(
                     "open_loop" if open_loop else status,
                     target,
                     task_class,
+                    task_id,
                 ]
             )
-    to_ns3 = {s.action_id for s in sent if not isinstance(s.action, SetPlacement)}
+    to_ns3 = {s.action_id for s in sent if not isinstance(s.action, EDGE_ACTIONS)}
     extra = sorted(set(applied) - to_ns3)
     if extra:
         problems.append(f"{APPLIED_FILE} has actions that were not sent to ns-3: {extra}")
-    to_edge = {s.action_id for s in sent if isinstance(s.action, SetPlacement)}
+    to_edge = {s.action_id for s in sent if isinstance(s.action, EDGE_ACTIONS)}
     extra = sorted(set(edge_applied or {}) - to_edge)
     if extra:
         problems.append(f"the edge model recorded actions that were not sent to it: {extra}")
@@ -156,7 +164,7 @@ def _edge_columns(
     edge_applied: Mapping[int, AppliedAction] | None,
     problems: list[str],
 ) -> tuple[str, str, str, str]:
-    """t_dec, t_apply, t_applied and status of a SetPlacement, from the edge model."""
+    """t_dec, t_apply, t_applied and status of an edge action, from the edge model."""
     if edge_applied is None:
         return "", "", "", ""
     record = edge_applied.get(action_id)

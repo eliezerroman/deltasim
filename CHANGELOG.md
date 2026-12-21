@@ -100,11 +100,45 @@ break compatibility; configs and outputs carry their own `schema_version`.
   MobileNetV2 tasks at every UE, sent to the MEC host; the device and cloud
   baselines by `--set`), tutorial 03 (tasks at the edge), the how-to
   "Configure the edge", and ns-3 tests (`tests/integration/test_edge_cosim.py`).
+- The per-task mode (step 6 of F2, ADR-0002 decision 3). An agent that
+  derives from `TaskAgent` answers `decide_task(task, obs)` at every task's
+  arrival with `PlaceTask(task_id, target)`, on the newest observation with
+  `obs.edge` at that instant. The task waits on its UE until the decision
+  reaches it, t_leave = arrival + d_obs + Δ + d_action, and the wait counts
+  in its latency; a decision due after the end leaves it unfinished. At most
+  one agent per experiment decides per task, only with the edge on
+  (`deltasim validate`), and no `SetPlacement` is taken beside it.
+- `obs.edge` (`EdgeView`): with the edge on, every observation carries the
+  edge at its grid pause: per node, slots, busy slots, queue, backlog (the
+  wait a task arriving now would get, exact for a FIFO node), execution time
+  of each task class, state of charge and availability; and the tasks
+  finished since the previous step, with the parts of their latency. Only
+  `obs-delay` applies to it; degrading its fields is designed, not
+  implemented.
+- Agent `greedy-latency`: Minimum Completion Time per task
+  (`braun2001comparison`), with the network's rates estimated as an EWMA of
+  the UE's own transfers, as MAUI profiles the network (`cuervo2010maui`),
+  and an initial rate that is a hypothesis. Example
+  `configs/experiments/f2-greedy-latency.yaml` (Raspberry Pi 4 UEs, FP32; a
+  functional check), unit tests, and ns-3 tests
+  (`tests/integration/test_per_task_ns3.py`): answering every task at once
+  equals the fixed placement down to the KPM files, and a 35 ms decision
+  chain holds every task 35 ms on its UE.
 
 ### Changed
 - `actions.csv` gains `target` and `task_class`, at the end; for a
   `SetPlacement`, `t_obs_ms` is empty and the edge model fills when it took
   effect.
+- `actions.csv` gains `task_id`, at the end: one `PlaceTask` row per task
+  with an agent that decides per task. `tasks.csv` gains `leave_ms` and
+  `decision_ms`, at the end (the wait for that decision, 0 without one): the
+  latency is decision + upload + queue + execution + download, a local
+  task's queue counts from `leave_ms`, and `ue_wait_j` from the send.
+  `episode.json` gains `task_decisions` and `wall_task_decisions_s`; in
+  `steps.csv` the wall time of those decisions moves from `wall_backend_s`
+  to `wall_agents_s`.
+- `ActionOrigin` (what an action degradation can key its draws on) gains
+  `task_id`, for a `PlaceTask`.
 - The environment numbers every action of an episode, whatever it goes to,
   and `Backend.step(actions, action_ids=None)` receives the numbers; the ns-3
   backend still numbers actions itself when it gets none.
@@ -137,6 +171,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   `test` service, so `docker compose -f docker/compose.yaml run --rm test
   pytest -m ns3` works as your user. The default target is still the image
   that runs experiments, without the test files.
+- The link to the edge models in the `tasks.csv` section of
+  `docs/reference/outputs.md` pointed to `docs/explanation/`; the page is in
+  `docs/reference/`.
 
 ## [0.2.0] - 2026-12-15
 

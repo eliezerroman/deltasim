@@ -23,7 +23,9 @@ def test_builtin_agent_is_registered() -> None:
 
 
 def test_unknown_name_lists_the_known_ones() -> None:
-    with pytest.raises(PluginError, match="Registered agents: fixed-placement, fixed-split, noop"):
+    with pytest.raises(
+        PluginError, match="Registered agents: fixed-placement, fixed-split, greedy-latency, noop"
+    ):
         registry.get("noope")
 
 

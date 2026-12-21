@@ -119,14 +119,15 @@ def delay_ns(delay_ms: float) -> int:
 
 @dataclass(frozen=True)
 class AppliedAction:
-    """What became of an action that does not go to ns-3 (a ``SetPlacement``).
+    """What became of an action that does not go to ns-3 (``SetPlacement``, ``PlaceTask``).
 
     The same facts the ns-3 ``ControlBridge`` writes to ``applied.csv`` for
     the actions it applies, so that ``actions.csv`` joins both alike.
 
     Attributes:
         action_id: the action's ``SentAction.action_id``.
-        t_dec_ns: decision instant (the grid pause at which it was sent).
+        t_dec_ns: decision instant: the grid pause at which it was sent, or,
+            for a ``PlaceTask``, its task's arrival.
         t_apply_ns: instant it was due, ``t_dec_ns`` + its delay.
         t_applied_ns: instant it took effect; ``None`` if it did not.
         status: ``applied``, or ``episode_ended`` if it was due at or after

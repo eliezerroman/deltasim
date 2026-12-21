@@ -204,6 +204,105 @@ The rules for every agent:
 when it took effect, in the same numbering as the `SetLteSplit` actions, and
 `tasks.csv` says which action placed each task (`action_id`).
 
+### One task at a time
+
+An agent can instead decide where each task runs when it arrives, with the
+state of the edge at that instant: the per-task mode
+([agents](../reference/agents.md#deciding-per-task)). The built-in
+`greedy-latency` sends each task where it is expected to finish first, from
+the queues in `obs.edge` and the rates the UE's last transfers showed. Its
+example has slow UEs, Raspberry Pi 4 boards running MobileNetV2 in FP32
+(193 ms per task):
+
+```bash
+ds run configs/experiments/f2-greedy-latency.yaml
+```
+
+```bash
+d=$(ls -td runs/f2-greedy-latency/*/ | head -1); tail -n +2 "$d"seed-0001/tasks.csv | cut -d, -f4,6 | sort | uniq -c
+```
+
+```text
+     14 cloud,ok
+      4 cloud,unfinished
+     11 device,ok
+      1 device,unfinished
+     11 mec,ok
+     13 mec,unfinished
+```
+
+With seed 1, 36 of the 54 tasks finished, with a mean latency of 790 ms,
+where running all of them on the UEs finishes 53 in 273 ms on average
+(`--set 'agents=[{ref: fixed-placement, params: {target: device}}]'`). The
+agent learns the network only from the results that come back: until a UE's
+first result arrives, about half a second later, every host looks faster than
+the UE, and the six UEs offloading together fill the uplink. A greedy rule
+with late feedback, not a tuned policy
+([its limits](../reference/agents.md#limits)).
+
+An agent of your own derives from `TaskAgent` and answers
+`decide_task(task, obs)` with `PlaceTask(task.task_id, target)`. This one runs
+a task on its UE when nothing is ahead of it there, and otherwise on the host
+where it waits least:
+
+```bash
+cat > my_agents/free_or_least_backlog.py <<'EOF'
+"""Runs a task on its UE when the UE is free, else on the host where it waits least."""
+
+from deltasim.agents import TaskAgent
+from deltasim.types import PlaceTask
+
+
+class FreeOrLeastBacklog(TaskAgent):
+    def decide_task(self, task, obs):
+        if obs.edge.ue(task.imsi).backlog_ms == 0:  # nothing ahead of it on the UE
+            return PlaceTask(task.task_id, "device")
+        host = min(obs.edge.hosts.values(), key=lambda h: (h.backlog_ms, h.name))
+        return PlaceTask(task.task_id, host.name)
+EOF
+cat > configs/agents/free-or-least-backlog.yaml <<'EOF'
+schema_version: 1
+name: free-or-least-backlog
+kind: my_agents.free_or_least_backlog:FreeOrLeastBacklog
+description: Runs a task on its UE when the UE is free, else on the host where it waits least.
+EOF
+```
+
+Give it a decision time of 5 ms: every task now waits 5 ms on its UE before
+it leaves, and that wait is part of its latency (`decision_ms`):
+
+```bash
+ds run configs/experiments/f2-greedy-latency.yaml --set 'agents=[{ref: free-or-least-backlog, decision_ms: 5}]'
+```
+
+```bash
+d=$(ls -td runs/f2-greedy-latency/*/ | head -1); cut -d, -f1,4,7,16,32,33 "$d"seed-0001/tasks.csv | head -4
+```
+
+```text
+task_id,target,arrival_ms,latency_ms,leave_ms,decision_ms
+0,device,1075.485704,198.000000,1080.485704,5.000000
+1,cloud,1111.269569,788.730430,1116.269569,5.000000
+2,device,1198.715079,198.000000,1203.715079,5.000000
+```
+
+Task 1 arrived while task 0 still ran on UE 3, so it went to a host; both
+hosts were idle, and `cloud` comes first by name. In all, 36 tasks ran on
+the UEs and 18 in the cloud, and 50 of the 54 finished, in 406 ms on average.
+
+The rules of the per-task mode:
+
+- `decide_task` gets the task (`TaskView`) and the newest observation, with
+  `obs.edge` at the task's arrival. It must return a `PlaceTask` for that
+  task, with `device` or a host of `edge.hosts`; anything else stops the
+  episode with an error naming the agent, the task and the instant.
+- The task leaves its UE at t_arrival + d_obs + Δ + d_action
+  ([time model](../explanation/time-model.md#deciding-per-task)); a decision
+  due at or after the end of the episode leaves it unfinished.
+- At most one agent decides per task, and then no agent may send a
+  `SetPlacement`. The other agents still act on the network.
+- `actions.csv` has one `PlaceTask` row per task, with its `task_id`.
+
 ## 4. Add a host
 
 A host is part of the network, so it belongs to the scenario, with its link
@@ -234,8 +333,9 @@ Each seed's folder gains two files, described column by column in the
 [output reference](../reference/outputs.md):
 
 - `tasks.csv`: one row per task, with where it ran, the instant of each phase
-  (arrival, end of upload, start and end of execution, result), the duration
-  of each part (`upload_ms + queue_ms + exec_ms + download_ms = latency_ms`),
+  (arrival, end of upload, start and end of execution, result, and when it
+  left its UE), the duration of each part (`decision_ms + upload_ms +
+  queue_ms + exec_ms + download_ms = latency_ms`),
   the deadline, the bytes each radio carried, and the UE's energy by part.
 - `edge_state.csv`: one row per control step and node (each UE and each host),
   with its queue, utilisation, energy so far and, for a UE, its battery.

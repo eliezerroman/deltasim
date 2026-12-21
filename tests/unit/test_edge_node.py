@@ -48,6 +48,21 @@ def test_the_end_known_at_arrival_is_the_end_simpy_gives(slots: int) -> None:
         assert r.end_ns - r.start_ns == 23_700_000
 
 
+@pytest.mark.parametrize("slots", [1, 3])
+def test_wait_is_the_queueing_delay_of_a_task_submitted_now(slots: int) -> None:
+    sim = EdgeSim()
+    sim.add_node("n", measured(slots=slots, exec_ms=23.7, energy_j=0.164, idle_w=1.391))
+    waits = []
+    for task in _poisson_tasks(rate_hz=35 * slots, seconds=20):
+        sim.advance(task.arrival_ns)
+        wait = sim.nodes["n"].wait_ns()
+        admission = sim.submit("n", task)
+        assert admission.start_ns is not None
+        assert admission.start_ns - admission.arrival_ns == wait
+        waits.append(wait)
+    assert min(waits) == 0 and max(waits) > 0
+
+
 def test_fifo_with_two_slots_by_hand() -> None:
     sim = EdgeSim()
     sim.add_node("n", measured(slots=2, exec_ms=10, energy_j=0.05))

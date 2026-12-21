@@ -56,6 +56,37 @@
 }
 
 % ---------------------------------------------------------------------------
+% Placement heuristics (agents)
+% ---------------------------------------------------------------------------
+
+% Minimum Completion Time (MCT), the rule of the greedy-latency agent: each
+% task goes to the machine where it is expected to finish first. Only the
+% rule is taken; no value.
+@article{braun2001comparison,
+  author    = {Braun, Tracy D. and Siegel, Howard Jay and Beck, Noah and B{\"o}l{\"o}ni, Ladislau L. and Maheswaran, Muthucumaru and Reuther, Albert I. and Robertson, James P. and Theys, Mitchell D. and Yao, Bin and Hensgen, Debra and Freund, Richard F.},
+  title     = {A Comparison of Eleven Static Heuristics for Mapping a Class of Independent Tasks onto Heterogeneous Distributed Computing Systems},
+  journal   = {Journal of Parallel and Distributed Computing},
+  year      = {2001},
+  volume    = {61},
+  number    = {6},
+  pages     = {810--837},
+  doi       = {10.1006/jpdc.2000.1714}
+}
+
+% Offloading decided from a profile of the network built from recent
+% transfers, as greedy-latency estimates its rates. Only the idea is taken;
+% the EWMA and its weight are DeltaSim's.
+@inproceedings{cuervo2010maui,
+  author    = {Cuervo, Eduardo and Balasubramanian, Aruna and Cho, Dae-ki and Wolman, Alec and Saroiu, Stefan and Chandra, Ranveer and Bahl, Paramvir},
+  title     = {{MAUI}: Making Smartphones Last Longer with Code Offload},
+  booktitle = {Proceedings of the 8th International Conference on Mobile Systems, Applications, and Services (MobiSys '10)},
+  year      = {2010},
+  pages     = {49--62},
+  publisher = {ACM},
+  doi       = {10.1145/1814433.1814441}
+}
+
+% ---------------------------------------------------------------------------
 % Execution time and measured inference
 % ---------------------------------------------------------------------------
 

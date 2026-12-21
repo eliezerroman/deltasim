@@ -47,10 +47,12 @@ a replay), `replay` (the recording's `run` and `config_sha256`; null for
 ns-3), `agents` (each one's `name`, `kind`, `params`, `period_ms` and
 `decision_ms`) and `degradations` (each one's `name`, `kind`, `params` and
 `labels`; empty without degradations). `episode.json` also has `backend`,
-`closed_loop` and `degradations` (each degradation's counters, by name; see
-the [degradations reference](degradations.md#what-a-run-records)); a replay
-adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is the
-recording's.
+`closed_loop`, `degradations` (each degradation's counters, by name; see
+the [degradations reference](degradations.md#what-a-run-records)), and
+`task_decisions` and `wall_task_decisions_s` (how many tasks an agent that
+decides per task placed, and the wall time it took; null without one); a
+replay adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is
+the recording's.
 
 ## Raw ns-O-RAN KPM files
 

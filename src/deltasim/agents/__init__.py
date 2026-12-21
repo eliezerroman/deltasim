@@ -4,6 +4,7 @@
 from deltasim.agents.base import Agent, TaskAgent, registry
 from deltasim.agents.fixed_placement import FixedPlacement
 from deltasim.agents.fixed_split import FixedSplit
+from deltasim.agents.greedy_latency import GreedyLatency
 from deltasim.agents.noop import NoOpAgent
 from deltasim.agents.sinr_threshold import SinrThreshold
 
@@ -11,6 +12,7 @@ __all__ = [
     "Agent",
     "FixedPlacement",
     "FixedSplit",
+    "GreedyLatency",
     "NoOpAgent",
     "SinrThreshold",
     "TaskAgent",

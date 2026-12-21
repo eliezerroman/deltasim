@@ -1,0 +1,33 @@
+# F2: scenario A with tasks at every UE, each placed when it arrives by the
+# greedy-latency agent (per-task mode). The UEs are slow (a Raspberry Pi 4
+# running MobileNetV2 in FP32), so that offloading can pay off.
+# The decision chain adds to every task's latency; for example:
+#   deltasim run configs/experiments/f2-greedy-latency.yaml --set agents.0.decision_ms=5
+# A functional check, not a calibrated experiment: the hosts' links in
+# scenario-a.yaml are test values without a source, and the agent's initial
+# rate is a hypothesis.
+schema_version: 1
+name: f2-greedy-latency
+description: Scenario A with MobileNetV2 tasks at every UE, each placed by greedy-latency.
+backend: ns3
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 5
+episode:
+  control_period_ms: 100
+agents:
+  - ref: greedy-latency
+degradations: []
+edge:
+  ue_profile: raspberry-pi-4-fp32
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}  # host of the scenario -> device profile
+  start_ms: 1000        # after the UEs open their connections (connect_at_ms: 500)
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 2}
+      ues: all
+seeds: [1]
+output:
+  root: runs

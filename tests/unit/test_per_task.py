@@ -54,6 +54,13 @@ class AlwaysMec(TaskAgent):
         return PlaceTask(task.task_id, "mec")
 
 
+class Fixed(TaskAgent):
+    """Sends every task to its ``target`` param (the ns-3 tests use it too)."""
+
+    def decide_task(self, task: TaskView, obs: Observation) -> PlaceTask:
+        return PlaceTask(task.task_id, self.params["target"])
+
+
 # -- the action and the agent -------------------------------------------------
 
 

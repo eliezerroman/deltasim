@@ -1,0 +1,11 @@
+schema_version: 1
+name: greedy-latency
+kind: greedy-latency
+description: >-
+  Decides where each task runs when it arrives (per task): where its
+  estimated completion time is smallest, Minimum Completion Time (MCT).
+  Queues and execution times come from obs.edge; the network rates are an
+  EWMA of the UE's own recent transfers. See docs/reference/agents.md.
+params:
+  initial_rate_mbps: 50   # hypothesis: rate up and down before a UE has seen a transfer
+  alpha: 0.5              # EWMA weight of the newest transfer, in (0, 1]

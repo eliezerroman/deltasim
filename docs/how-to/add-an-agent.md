@@ -192,6 +192,13 @@ docker compose -f docker/compose.yaml run --rm \
   `--set`.
 - Several agents can run together (`agents:` is a list); they are asked in
   order and their actions are sent together.
+- With the edge on, an agent can decide where each task runs when it
+  arrives instead: derive from `TaskAgent` and implement
+  `decide_task(task, obs)`, which returns `PlaceTask(task.task_id, target)`.
+  The task waits on its UE for the decision, so Δ and the delays count in its
+  latency. An example and the rules are in
+  [configure the edge](configure-the-edge.md#one-task-at-a-time) and the
+  [agents reference](../reference/agents.md#deciding-per-task).
 
 To ship an agent with DeltaSim instead, put the class in `src/deltasim/agents/`,
 decorate it with `@registry.register("my-name")`, import it in

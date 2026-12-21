@@ -89,7 +89,7 @@ def test_a_task_agent_decides_per_task_and_takes_no_grid_actions() -> None:
     assert (Agent.decision_mode, NoOpAgent.decision_mode) == ("policy", "policy")
     assert agent.decision_mode == "per_task"
     assert agent.decide(Observation(t_ms=5, kpm={})) == []
-    task = TaskView(3, 2, "mobilenetv2-224", 602_112, 4_000, None, 1_000.0)
+    task = TaskView(3, 2, "mobilenetv2-224", 150_528, 4_000, None, 1_000.0)
     assert agent.decide_task(task, Observation(t_ms=5, kpm={})) == PlaceTask(3, "mec")
 
 
@@ -324,7 +324,7 @@ def task_decisions(tmp_path: Path, answer: Callable[[TaskView], Any]) -> TaskDec
     return TaskDecisions(env, ScheduledAgent(Answers("picky", {"answer": answer})), [])
 
 
-TASK = TaskView(4, 1, "mobilenetv2-224", 602_112, 4_000, None, 1_200.0)
+TASK = TaskView(4, 1, "mobilenetv2-224", 150_528, 4_000, None, 1_200.0)
 
 
 def boom(task: TaskView) -> PlaceTask:

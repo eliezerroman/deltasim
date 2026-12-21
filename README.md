@@ -22,8 +22,9 @@ package.
 > their actions take effect, a replay backend for writing agents without ns-3,
 > and logs of what the agents saw next to the truth. In progress on `main`
 > (F2): the edge model, with tasks offloaded from the UEs to hosts by policy
-> ([tutorial 03](docs/tutorials/03-edge-offloading.md)). The per-task mode
-> and LLM agents come next, see [ROADMAP.md](ROADMAP.md).
+> ([tutorial 03](docs/tutorials/03-edge-offloading.md)) or decided per task
+> ([agents](docs/reference/agents.md#deciding-per-task)). Gate G2 and LLM
+> agents come next, see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need

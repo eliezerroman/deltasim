@@ -221,4 +221,5 @@ every task, and what offloading did to the network.
 
 Next: [configure the edge](../how-to/configure-the-edge.md) for your own
 experiment, or write an agent that chooses the place
-([add an agent](../how-to/add-an-agent.md)).
+([add an agent](../how-to/add-an-agent.md)), for each UE or for each task
+as it arrives ([one task at a time](../how-to/configure-the-edge.md#one-task-at-a-time)).

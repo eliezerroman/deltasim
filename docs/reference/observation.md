@@ -11,6 +11,7 @@ tables below are generated from it.
 | `obs.cells` | The newest report of every cell, by cell id (`CellReport`); 1 is the LTE eNB. |
 | `obs.kpm` | The raw KPM rows that arrived since the previous step, by file name, all values as text. Empty when the experiment has degradations. |
 | `obs.age_ms` | How long after `t_ms` the observation reaches the agents (d_obs, in ms): 0 unless `obs-delay` delays it. A UE report is `obs.t_ms - ue.t_ms + obs.age_ms` old. See the [time model](../explanation/time-model.md). |
+| `obs.edge` | With the edge on (F2): the state of the edge's nodes and the tasks finished since the previous step (`EdgeView`, [below](#the-edge-obsedge)); `None` with the edge off. |
 
 When the experiment has [degradations](degradations.md), agents receive a
 degraded copy of the observation: values may be noisy or coarse, a UE's
@@ -108,6 +109,56 @@ lte_kbit = ue.raw["cu-up.lte"]["txPdcpPduBytesLteRlc"]  # kbit, not bytes
 
 A raw value that an agent of the dissertation needs should become a field
 (below), so that its unit and meaning are checked once and documented.
+
+## The edge: `obs.edge`
+
+With an `edge:` section in the experiment ([configure the edge](../how-to/configure-the-edge.md)),
+every observation carries a snapshot of the edge model (`EdgeView`,
+`deltasim.types`), taken at the pause of ns-3 that delivered the step,
+k × T + 5 ms. An agent that decides per task gets, with each task, the
+newest observation with `edge` replaced by a snapshot at the task's arrival
+([agents](agents.md#deciding-per-task)).
+
+| Attribute | What it holds |
+| --- | --- |
+| `edge.t_ms` | Instant of the snapshot, in simulated ms: k × T + 5 ms, or the task's arrival. |
+| `edge.nodes` | Every node, by name (`NodeView`): `ue-<imsi>` for each UE that has tasks, and each host of `edge.hosts`. |
+| `edge.ue(imsi)`, `edge.hosts` | A UE's node; the hosts, by name. |
+| `edge.finished` | The tasks finished since the previous step, up to `edge.t_ms`, in the order they finished (`TaskResult`). |
+
+A node (`NodeView`):
+
+| Field | Unit | Meaning |
+| --- | --- | --- |
+| `name`, `kind` | | `ue-<imsi>` or the host's name; `ue` or `host`. |
+| `slots` | | Tasks it runs at once (c). |
+| `busy_slots`, `queued` | | Slots running a task; tasks waiting for a slot. |
+| `backlog_ms` | ms | How long a task arriving now would wait for a slot; 0 when one is free. Exact: a FIFO node knows when every task it holds ends. |
+| `exec_ms` | ms | Execution time of each task class of the experiment on this node, by name, from its profile. |
+| `soc` | 0 to 1 | State of charge of its battery; `None` without one. |
+| `available` | | `False` once its battery is at its minimum: it refuses tasks. |
+
+A finished task (`TaskResult`) is one whose result reached its UE, that
+ended on its UE, or that was refused. It has `task_id`, `imsi`,
+`task_class`, `target`, `status` (`ok` or `refused`), `t_ms` (when it
+finished), `latency_ms`, the parts of the latency as in `tasks.csv`
+(`decision_ms`, `upload_ms`, `queue_ms`, `exec_ms`, `download_ms`; `None` for a
+part that did not happen) and `deadline_met` (`None` without a deadline). Its
+energy is not in the snapshot: it is computed after the episode
+([outputs](outputs.md#taskscsv--one-row-per-task)).
+
+```python
+def decide(self, obs):
+    if obs.edge is not None:
+        mec = obs.edge.nodes["mec"]
+        late = [r for r in obs.edge.finished if r.deadline_met is False]
+        ...
+```
+
+What the snapshot says is true when it is taken: the degradations of the
+experiment add their delay to it (`obs.age_ms`, `obs-delay`), but noise,
+quantization and loss apply to `obs.ues` only. Degrading the edge's fields is
+a designed extension point, not implemented.
 
 ## Not typed, and why
 

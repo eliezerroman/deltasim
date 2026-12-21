@@ -12,6 +12,7 @@ import pytest
 
 from deltasim import runner
 from deltasim.agents import GreedyLatency, registry
+from deltasim.cli import main
 from deltasim.config import load_experiment
 from deltasim.outputs.schema import TASKS
 from deltasim.types import EdgeView, NodeView, Observation, PlaceTask, TaskResult, TaskView
@@ -20,8 +21,8 @@ from tests.unit.test_cosim import EdgeScriptedBackend
 from tests.unit.test_edge_config import EDGE, experiment
 
 CLS = "mobilenetv2-224"
-D_IN, D_OUT = 602_112, 4_000
-UP_MS_AT_50 = 8 * D_IN / 50_000  # 96.34 ms at the initial 50 Mbit/s
+D_IN, D_OUT = 150_528, 4_000  # MobileNetV2: an 8-bit RGB image in, 1000 float32 scores out
+UP_MS_AT_50 = 8 * D_IN / 50_000  # 24.08 ms at the initial 50 Mbit/s
 DOWN_MS_AT_50 = 8 * D_OUT / 50_000
 
 
@@ -92,7 +93,7 @@ def test_the_completion_times_it_compares() -> None:
 
 def test_it_picks_the_smallest_completion_time() -> None:
     a = agent()
-    assert place(a, view(ue_exec=193.0)) == "mec"  # 117.8 ms against 193 ms
+    assert place(a, view(ue_exec=193.0)) == "mec"  # 45.6 ms against 193 ms
     assert place(a, view(ue_exec=23.7)) == "device"  # a fast UE keeps its tasks
     slow_host = {"mec": node("mec", 20.83, backlog_ms=500.0)}
     assert place(a, view(ue_exec=193.0, hosts=slow_host)) == "device"
@@ -206,3 +207,11 @@ def test_it_runs_an_episode_against_the_scripted_ns3(
     # The scripted network takes 30 ms up and 10 ms down: a host beats 193 ms on the UE.
     assert {t["target"] for t in tasks} == {"cloud", "mec"}
     assert max(float(t["latency_ms"]) for t in tasks) < 193
+
+
+def test_validate_says_who_decides_per_task(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["validate", str(CONFIGS / "experiments" / "f2-greedy-latency.yaml")]) == 0
+    out = capsys.readouterr().out
+    assert "agent greedy-latency: decides where each task runs, at its arrival" in out
+    assert main(["validate", str(CONFIGS / "experiments" / "f2-fixed-placement.yaml")]) == 0
+    assert "decides where each task runs" not in capsys.readouterr().out

@@ -68,6 +68,11 @@ From the command line: `--set agents.0.decision_ms=20`. `deltasim validate`
 prints when each agent decides if either field is set. With the defaults the
 config hash is the same as without them.
 
+For an agent that decides per task ([agents](agents.md#deciding-per-task)),
+`decision_ms` is the time to decide one task: each task waits that long on
+its UE, plus the delays, before it leaves. At most one such agent per
+experiment, and only with an `edge` section.
+
 ### Degradations
 
 Each entry changes what the agents receive or what happens to their actions;

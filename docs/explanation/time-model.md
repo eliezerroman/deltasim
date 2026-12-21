@@ -63,6 +63,44 @@ An agent must finish deciding before its next observation: Δ ≤ `period_ms`.
 An agent still busy when the next observation arrives (which would have to
 skip or queue it) is not modelled yet.
 
+## Deciding per task
+
+An agent that decides per task ([agents](../reference/agents.md#deciding-per-task))
+is asked at a task's arrival, t_arrival, which is usually between two
+decision instants: ns-3 pauses there. The same four delays apply, with the
+arrival as t_dec, and the answer takes effect when the task leaves its UE:
+
+```text
+t_leave = t_arrival + agent delay + d_obs + Δ + d_action
+```
+
+d_obs is the `age_ms` of the newest observation the agents received, the one
+the agent decides on. Until t_leave the task waits on its UE, so the decision
+chain is part of the task's latency, unlike a `SetPlacement`'s, which only
+moves the instant from which the placement holds:
+
+```text
+latency = decision + upload + queue + exec + download
+```
+
+with decision = t_leave − t_arrival (`decision_ms` in `tasks.csv`). A remote
+task is sent at t_leave; a local one joins its UE's queue then, at a pause ns-3
+is woken for. The UE's idle energy while waiting for a remote result
+(`ue_wait_j`) counts from the send, not during the decision. An example, with
+d_obs = 10 ms, Δ = 5 ms and d_action = 20 ms:
+
+| Simulated time | What happens |
+| --- | --- |
+| 1000 ms | A task arrives at UE 1; ns-3 pauses. The agent decides on the observation of 900 ms (`obs.age_ms` = 10) with `obs.edge` at 1000 ms, and answers `mec`. |
+| 1035 ms | t_leave: the task's upload starts. |
+
+The integration test `tests/integration/test_per_task_ns3.py` checks this
+example in ns-3: every upload starts 35 ms after its task arrived.
+
+Each decision is independent. Δ is the time to decide one task, and two tasks
+that arrive together are decided at once, each with its own Δ: an agent busy
+with one task while another waits is not modelled yet.
+
 ## What the agent knows
 
 The agent sees `obs.age_ms` = d_obs, so it knows how old its information is.
@@ -94,4 +132,5 @@ whenever both are possible.
   ([add a degradation](../how-to/add-a-degradation.md)).
 - Lost actions.
 - Different observation or action delays per agent.
-- An agent that is still deciding when its next observation arrives.
+- An agent that is still deciding when its next observation arrives, or,
+  per task, when the next task arrives (a queue of decisions).

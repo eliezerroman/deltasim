@@ -191,16 +191,28 @@ the earlier target. Before any action every task runs on the device; when
 several actions match a task, the one applied last wins (the latest t_apply,
 then the latest action id). A task already on its way keeps its target.
 
-**Phases.** A task on the device joins its UE's queue; its start and end are
-known at once ([Queue of a node](#queue-of-a-node)), and it never touches the
-network. A remote task is sent over TCP at its arrival (a 16-byte header, then
-D_in bytes). When its last byte reaches the host, it joins the host's queue,
-and its result (a 12-byte header, then D_out bytes) leaves when its execution
-ends. Its latency ends when the last byte of the result reaches the UE:
+**Decided per task.** With an agent that decides per task
+([agents](agents.md#deciding-per-task)), the table is not used: at its
+arrival the task is handed to the agent, with the edge's state at that
+instant (`obs.edge`), and waits on its UE until the decision reaches it,
+t_leave = arrival + d_obs + Δ + d_action
+([time model](../explanation/time-model.md#deciding-per-task)). It then leaves
+for the target the agent chose. A decision due at or after the end of the
+episode leaves the task on its UE, `unfinished`.
 
-latency = upload + queue + execution + download
+**Phases.** A task leaves its UE's wait for a decision at t_leave, which is
+its arrival unless an agent decides per task. A task on the device then joins
+its UE's queue; its start and end are known at once
+([Queue of a node](#queue-of-a-node)), and it never touches the network. A
+remote task is sent over TCP at t_leave (a 16-byte header, then D_in bytes).
+When its last byte reaches the host, it joins the host's queue, and its result
+(a 12-byte header, then D_out bytes) leaves when its execution ends. Its
+latency ends when the last byte of the result reaches the UE:
 
-for a remote task, and queue + execution for a local one; `tasks.csv` has
+latency = decision + upload + queue + execution + download
+
+for a remote task, and decision + queue + execution for a local one, with
+decision = t_leave − arrival (0 without a decision per task); `tasks.csv` has
 each part, and a test checks that they add up.
 
 **Deadline.** With a `deadline_ms` in the task class, a task meets it if its
@@ -217,7 +229,7 @@ while it waits for the result.
 | --- | --- | --- |
 | `ue_compute_j` | total energy of the task on the UE's profile, (p_i + P_idle / c) · t_exec ([Power and energy](#power-and-energy-of-a-node)) | empty |
 | `ue_radio_transfer_j`, `ue_radio_promotion_j`, `ue_radio_tail_j` | empty | the radio energy of its upload and download ([Radio energy](#radio-energy-of-the-ue)) |
-| `ue_wait_j` | empty | P_idle of the UE × (latency − upload − download): the UE idles while the task waits and runs on the host |
+| `ue_wait_j` | empty | P_idle of the UE × (latency − decision − upload − download): the UE idles while the task waits and runs on the host. The wait for a decision per task is left out: the UE is not waiting for a result yet |
 | `host_incremental_j` | empty | p_i · t_exec on the host's profile: what the task adds above the host's idle power |
 
 `ue_total_j` is the sum of the UE's parts; the host's energy stays apart.

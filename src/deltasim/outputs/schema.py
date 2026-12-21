@@ -472,7 +472,7 @@ TASKS = TableSchema(
         "drawn for the episode that arrived, where it ran, when each phase ended and\n"
         "what it cost. Instants after the end of the episode are left empty, and an\n"
         "unfinished task's energy covers what happened before the end. The models are\n"
-        "in [edge models](../explanation/edge-models.md)."
+        "in [edge models](edge-models.md)."
     ),
 )
 

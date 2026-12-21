@@ -1,7 +1,8 @@
 # ADR-0002: Edge model and task offloading (F2)
 
 - Status: accepted on 2026-12-17. The result of the F2 spike was added to
-  the consequences on 2026-12-17.
+  the consequences on 2026-12-17. A note on the replay backend, cut from F2,
+  was added on 2026-12-21.
 - Date: 2026-12-17
 - Deciders: Eliezer, advisor
 
@@ -86,6 +87,12 @@ MEC server or in the cloud. Facts checked before deciding:
 
 The replay backend keeps working with the edge on: there is no network in
 replay, so tasks run only on the device itself, with no offloading.
+
+*Note of 2026-12-21:* tasks in the replay backend were not implemented in F2,
+as the third item of F2's cut list in the [roadmap](../../ROADMAP.md) allows.
+`deltasim validate` refuses an experiment with an `edge:` section and
+`backend: replay` ("the replay backend has no network to carry tasks"), and
+replay keeps the RAN only. The paragraph above stays as the design.
 
 ## Amendments to ADR-0001
 

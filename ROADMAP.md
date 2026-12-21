@@ -60,7 +60,19 @@ the work allows. When time runs short, scope is cut in the order of the
      `edge_state.csv`; [tutorial 03](docs/tutorials/03-edge-offloading.md));
   6. the per-task mode (done: `TaskAgent`, `PlaceTask`, `obs.edge` and
      `greedy-latency`; [agents](docs/reference/agents.md#deciding-per-task));
-  7. gate G2 and v0.3.0.
+  7. gate G2 (passed on 2026-12-21, as a functional check:
+     [studies/f2-gate](studies/f2-gate/README.md)) and v0.3.0.
+- **Gate G2 passed on 2026-12-21**, as a functional check
+  ([studies/f2-gate](studies/f2-gate/README.md)): in 15 runs (5 seeds, cells
+  of 100, 200 and 400 m), every one of the 408 tasks has its latency by
+  part, its energy and its node's load recorded, with no inconsistency; and
+  the upload time of offloading rises as the NR SINR falls (Spearman's ρ
+  from −0.52 to −0.76 per seed; median upload 175, 237 and 477 ms by
+  radius), with no line of the edge model reading the SINR. Some uploads
+  stall for seconds at a low SINR; this goes into the review of scenario A
+  with the advisor. The usability criterion is checked later, as decided
+  on 2026-12-16, with the how-to
+  [add a hardware profile](docs/how-to/add-a-hardware-profile.md).
 
 ## Cut list (first to go first)
 

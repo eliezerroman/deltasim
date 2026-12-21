@@ -16,15 +16,16 @@ DeltaSim runs [ns-O-RAN](https://github.com/wineslab/ns-o-ran-ns3-mmwave)
 orchestrator, through the [nsoran](https://github.com/wineslab/ns-o-ran-gym-environment)
 package.
 
-> **Status: pre-alpha (v0.2.0, phases F0 and F1 done).** Scenario A runs in
+> **Status: pre-alpha (v0.3.0, phases F0 to F2 done).** Scenario A runs in
 > lockstep with agents that steer each UE's downlink between LTE and NR: typed
 > observations, a heuristic xApp, degradations of what agents see and of when
 > their actions take effect, a replay backend for writing agents without ns-3,
-> and logs of what the agents saw next to the truth. In progress on `main`
-> (F2): the edge model, with tasks offloaded from the UEs to hosts by policy
+> and logs of what the agents saw next to the truth. The UEs' tasks run on the
+> UE, on a MEC host or in the cloud, placed per UE by policy
 > ([tutorial 03](docs/tutorials/03-edge-offloading.md)) or decided per task
-> ([agents](docs/reference/agents.md#deciding-per-task)). Gate G2 and LLM
-> agents come next, see [ROADMAP.md](ROADMAP.md).
+> ([agents](docs/reference/agents.md#deciding-per-task)), each logged with its
+> latency by part and its energy. LLM agents and scenario B (F3) come next,
+> see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need
@@ -54,7 +55,7 @@ writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 `summary.csv` and one folder per seed. The
 [first tutorial](docs/tutorials/01-first-experiment.md) explains every file.
 `latest` follows `main`; to rerun a release exactly, pin its image, e.g.
-`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.2.0` before the command.
+`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.3.0` before the command.
 
 The same command with `configs/experiments/f1-sinr-threshold.yaml` runs the
 heuristic xApp, which sends a UE's traffic over LTE while its NR signal is

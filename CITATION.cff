@@ -3,23 +3,25 @@ cff-version: 1.2.0
 message: "If you use DeltaSim in your research, please cite it as below."
 title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
 type: software
-version: 0.2.0
-date-released: 2026-12-15
-doi: 10.5281/zenodo.25255652
+version: 0.3.0
+date-released: 2026-12-21
 abstract: >-
   DeltaSim lets researchers test decision-making agents (heuristics, RL
   policies, LLMs) on a simulated O-RAN network with edge computing. It runs
   ns-O-RAN (ns-3 with mmWave and an O-RAN E2 interface) in lockstep with a
   Python orchestrator, and is designed to apply the cost of deciding (the time
   and energy an agent spends, computed from the profile of the hardware it runs
-  on) in simulated time. Version 0.2.0 closes the control loop: agents steer
-  each UE's downlink between LTE and NR through typed actions applied at their
-  simulated instant, see typed observations, can be given degraded
-  observations (noise, quantization, loss, delay) and delayed actions, and are
-  logged next to the truth. It adds a heuristic xApp, a time model for the
-  cost of deciding, and a replay backend for writing agents without ns-3, on
-  top of the foundation of 0.1.0 (lockstep loop, scenario A, validated YAML,
-  run manifests, determinism test, container images).
+  on) in simulated time. Version 0.3.0 adds the edge: tasks generated at the
+  UEs run on the UE itself, on a MEC host or in the cloud. ns-3 carries each
+  task and its result over TCP, and SimPy runs the tasks on FIFO nodes with
+  hardware profiles in YAML, every value with its source. Agents place tasks
+  per UE or decide each task at its arrival, after the delays of the
+  observation, of their decision and of the action; every task is logged with
+  its latency by part and its energy, every node with its load. It builds on
+  0.2.0 (typed actions applied at their simulated instant, degraded
+  observations, a heuristic xApp, a replay backend) and 0.1.0 (lockstep loop,
+  scenario A, validated YAML, run manifests, determinism test, container
+  images).
 license: GPL-2.0-or-later
 repository-code: "https://github.com/eliezerroman/deltasim"
 keywords: [O-RAN, ns-3, edge computing, multi-agent systems, LLM agents, simulation]

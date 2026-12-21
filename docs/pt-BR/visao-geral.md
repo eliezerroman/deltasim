@@ -12,7 +12,7 @@ O ns-3 (ns-O-RAN) e o Python se alternam a cada período de controle T
 observação, consulta os agentes e devolve as ações, que o ns-3 aplica cada uma
 no seu próprio instante simulado.
 
-## O que já funciona (v0.2.0)
+## O que já funciona (v0.3.0)
 
 - **Cenário A**: uma célula LTE e uma NR, UEs em caminhada aleatória, com o
   tráfego de descida de cada UE dividido entre LTE e NR.
@@ -31,11 +31,17 @@ no seu próprio instante simulado.
 - **Registros**: cada execução guarda o que os agentes viram ao lado da
   verdade, cada ação com o instante em que valeu, e o que os UEs receberam.
 
-Em andamento no `main`, ainda sem versão (F2): o modelo de borda, com
-tarefas dos UEs executadas no próprio UE ou num host (MEC, nuvem) por uma
-política de posicionamento, e o tempo e a energia de cada tarefa
-([tutorial 03](../tutorials/03-edge-offloading.md)). O modo por tarefa e os
-agentes LLM vêm depois ([ROADMAP](../../ROADMAP.md)).
+- **Borda e offloading** (F2): as tarefas dos UEs rodam no próprio UE, num
+  host MEC ou na nuvem. O ns-3 leva cada tarefa e o resultado por TCP, e o
+  SimPy executa as tarefas com perfis de hardware em YAML, cada valor com a
+  sua fonte ([tutorial 03](../tutorials/03-edge-offloading.md)).
+- **Dois modos de posicionamento**: por política, por UE (`SetPlacement`), ou
+  tarefa a tarefa, na chegada (`PlaceTask`), com o estado da borda em
+  `obs.edge`; o agente `greedy-latency` é a linha de base por tarefa.
+- **Registros da borda**: cada tarefa com a latência por parte e a energia
+  (`tasks.csv`), cada nó com a sua carga (`edge_state.csv`).
+
+Os agentes LLM e o cenário B vêm a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
 
 ## Por onde começar
 
@@ -43,6 +49,7 @@ agentes LLM vêm depois ([ROADMAP](../../ROADMAP.md)).
 - Primeiro experimento: [tutorial 01](../tutorials/01-first-experiment.md).
 - Um agente sem ns-3, em poucos minutos: [tutorial 02](../tutorials/02-agent-without-ns3.md).
 - Tarefas na borda (offloading): [tutorial 03](../tutorials/03-edge-offloading.md).
+- Um perfil de hardware novo: [how-to](../how-to/add-a-hardware-profile.md).
 - Como as peças se encaixam: [arquitetura](../explanation/architecture.md) e
   [modelo de tempo](../explanation/time-model.md).
 - Por que é assim: [ADR-0001](../adr/0001-structural-decisions.md).

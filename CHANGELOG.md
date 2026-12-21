@@ -7,6 +7,28 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+Phase F2 (edge and offloading): tasks generated at the UEs run on the UE
+itself, on a MEC host or in the cloud. ns-3 carries every task and its result
+over TCP through EN-DC and pauses when a transfer ends; SimPy runs the tasks
+on FIFO nodes, with times and power from hardware profiles in YAML, every
+value with its source (a paper, a datasheet or a hypothesis), and the
+radio's energy has promotion and tail. Agents place the tasks of each UE
+(`SetPlacement`, the policy mode) or decide each task at its arrival
+(`PlaceTask`, the per-task mode), seeing the edge in `obs.edge`; a per-task
+decision keeps the task on its UE for d_obs + Δ + d_action. Every task is
+logged with its latency by part and its energy (`tasks.csv`), every node
+with its load (`edge_state.csv`). Gate G2 passed as a functional check
+(`studies/f2-gate`): the 408 tasks of 15 runs are recorded with no
+inconsistency, and the upload time of offloading rises as the NR SINR falls
+(Spearman's ρ from −0.52 to −0.76 per seed), with no rule for it in
+DeltaSim. Some uploads stall for seconds at a low SINR; this goes into the
+review of scenario A with the advisor. Left out, as F2's cut list allows:
+the roofline time model, admission by memory and tasks in the replay
+backend. The links to the hosts are test values without a source. ns-O-RAN
+and nsoran are not modified.
+
 ### Added
 - ADR-0002, the edge model and task offloading of F2: event-driven
   co-simulation of ns-3 and SimPy, generic tasks, placement by policy (the
@@ -437,6 +459,7 @@ scenario A are accepted provisionally until reviewed with the advisor.
 - The error for a `sim_time_s` that is not a multiple of the control period
   shows both values and the nearest valid times.
 
-[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/eliezerroman/deltasim/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eliezerroman/deltasim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eliezerroman/deltasim/releases/tag/v0.1.0

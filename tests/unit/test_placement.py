@@ -79,6 +79,9 @@ class FakeEdge:
     def grid_view(self) -> EdgeView | None:
         return None
 
+    def decide_per_task(self, decider: object) -> None:
+        assert decider is None
+
 
 class Returns(Agent):
     def decide(self, obs: Observation) -> Sequence[Action]:

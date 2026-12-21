@@ -10,11 +10,12 @@ import os
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from deltasim.agents import Agent, registry
+from deltasim.agents import Agent, TaskAgent, registry
 from deltasim.backends.base import Backend
 from deltasim.backends.ns3.edge_protocol import PauseHandler
 from deltasim.backends.ns3.tree import tree_info
@@ -43,7 +44,16 @@ from deltasim.outputs.schema import (
     SUMMARY,
 )
 from deltasim.timing import ScheduledAgent, SentAction
-from deltasim.types import Action, ActionError, Observation, SetLteSplit, SetPlacement
+from deltasim.types import (
+    Action,
+    ActionError,
+    EdgeView,
+    Observation,
+    PlaceTask,
+    SetLteSplit,
+    SetPlacement,
+    TaskView,
+)
 
 if TYPE_CHECKING:
     from deltasim.edge.cosim import EdgeCoSim
@@ -170,13 +180,18 @@ def _placement_problem(action: SetPlacement, edge: EdgeModel | None) -> str | No
 
 
 def decide(
-    agent: Agent, obs: Observation, n_ues: int | None, edge: EdgeModel | None = None
+    agent: Agent,
+    obs: Observation,
+    n_ues: int | None,
+    edge: EdgeModel | None = None,
+    per_task: str | None = None,
 ) -> list[Action]:
     """Ask one agent; check what it returns.
 
     Errors name the agent and the step, so that a broken agent is easy to find.
     ``edge`` is the episode's edge model, against which ``SetPlacement``
-    actions are checked; ``None`` when the edge is off.
+    actions are checked; ``None`` when the edge is off. ``per_task`` names
+    the agent that decides per task, if any: then no ``SetPlacement`` is taken.
     """
     try:
         actions = list(agent.decide(obs))
@@ -197,8 +212,18 @@ def decide(
                 f"agent '{agent.name}': {action!r} targets IMSI {action.imsi}, but the "
                 f"scenario has {n_ues} UEs (IMSIs 1-{n_ues})"
             )
+        if isinstance(action, PlaceTask):
+            raise ActionError(
+                f"agent '{agent.name}' returned {action!r} at t={obs.t_ms} ms; a PlaceTask "
+                "is the answer of TaskAgent.decide_task, at a task's arrival"
+            )
         if isinstance(action, SetPlacement):
             problem = _placement_problem(action, edge)
+            if problem is None and per_task is not None:
+                problem = (
+                    f"{action!r}: agent '{per_task}' decides where each task runs, so no "
+                    "SetPlacement is taken"
+                )
             if problem:
                 raise ActionError(f"agent '{agent.name}' at t={obs.t_ms} ms: {problem}")
     return actions
@@ -209,6 +234,79 @@ def decide_all(
 ) -> list[tuple[str, Action]]:
     """Ask every agent, in order; return (agent name, action) pairs."""
     return [(agent.name, a) for agent in agents for a in decide(agent, obs, n_ues, edge)]
+
+
+class TaskDecisions:
+    """The decisions per task of one episode: the edge model asks, the agent answers.
+
+    At each task's arrival the edge model calls this object with the task and
+    the edge at that instant. The agent decides on the newest observation the
+    agents received, with ``edge`` replaced by that snapshot; before the first
+    one, on an empty observation at t = 0. Its ``PlaceTask`` is checked, then
+    sent through :meth:`EdgeAgenticEnv.dispatch`, which adds d_obs, Δ and
+    d_action to its delay (deltasim.timing).
+
+    Args:
+        env: the episode's environment.
+        scheduled: the agent that decides per task, with its decision time Δ.
+        sent: the episode's list of sent actions; each ``PlaceTask`` is added.
+    """
+
+    def __init__(
+        self, env: EdgeAgenticEnv, scheduled: ScheduledAgent, sent: list[SentAction]
+    ) -> None:
+        if env.edge is None:
+            raise ValueError("an agent that decides per task needs the edge")
+        if not isinstance(scheduled.agent, TaskAgent):
+            raise TypeError(
+                f"agent '{scheduled.agent.name}' decides per task, so it must derive from "
+                "TaskAgent (deltasim.agents)"
+            )
+        self.env = env
+        self.targets = env.edge.targets
+        self.agent = scheduled.agent
+        self.decision_ms = scheduled.decision_ms
+        self.sent = sent
+        self.k = 0
+        self.delivered = Observation(t_ms=0, kpm={})
+        self.count = 0
+        self.wall_s = 0.0
+
+    def observe(self, k: int, delivered: Observation) -> None:
+        """The observation the agents got at step ``k``."""
+        self.k, self.delivered = k, delivered
+
+    def __call__(self, task: TaskView, view: EdgeView) -> SentAction:
+        obs = replace(self.delivered, edge=view)
+        name = self.agent.name
+        where = f"for task {task.task_id} at t={task.arrival_ms:g} ms"
+        t0 = time.perf_counter()
+        try:
+            answer = self.agent.decide_task(task, obs)
+        except Exception as exc:
+            raise ActionError(f"agent '{name}' failed {where}: {exc}") from exc
+        finally:
+            self.wall_s += time.perf_counter() - t0
+        if not isinstance(answer, PlaceTask):
+            raise ActionError(
+                f"agent '{name}' returned {answer!r} {where}, which is not a PlaceTask; "
+                "return PlaceTask(task.task_id, target)"
+            )
+        problem = None
+        if answer.task_id != task.task_id:
+            problem = f"its task_id is {answer.task_id}, not {task.task_id}"
+        elif answer.target not in self.targets:
+            targets = self.targets - {"device"}
+            problem = (
+                f"target '{answer.target}' is neither 'device' nor a host of "
+                f"edge.hosts ({', '.join(sorted(targets))})"
+            )
+        if problem:
+            raise ActionError(f"agent '{name}' returned {answer!r} {where}: {problem}")
+        (sent,) = self.env.dispatch(self.k, obs, name, self.decision_ms, [answer])
+        self.sent.append(sent)
+        self.count += 1
+        return sent
 
 
 def run_episode(
@@ -230,6 +328,13 @@ def run_episode(
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
     sent: list[SentAction] = []
+    per_task = [s for s in scheduled if s.agent.decision_mode == "per_task"]
+    if len(per_task) > 1:
+        raise ValueError("at most one agent may decide per task (checked by the loader)")
+    tasks = TaskDecisions(env, per_task[0], sent) if per_task else None
+    per_task_name = per_task[0].agent.name if per_task else None
+    if env.edge is not None:
+        env.edge.decide_per_task(tasks)
     with (
         steps_path.open("w", newline="") as fh,
         ObservationLog(episode_dir / OBSERVATIONS.file) as observations,
@@ -243,18 +348,24 @@ def run_episode(
                 k += 1
                 delivered = env.deliver(obs)  # what agents see; obs stays the truth
                 observations.write(k, obs, delivered)
+                if tasks is not None:
+                    tasks.observe(k, delivered)
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:
                     if not s.due(k):
                         continue
                     t0 = time.perf_counter()
-                    decided = decide(s.agent, delivered, n_ues, env.edge)
+                    decided = decide(s.agent, delivered, n_ues, env.edge, per_task_name)
                     wall_agents += time.perf_counter() - t0
                     # Action degradations and the time model: when each takes effect.
                     batch += env.dispatch(k, delivered, s.agent.name, s.decision_ms, decided)
                 sent.extend(batch)
+                wall_tasks = tasks.wall_s if tasks is not None else 0.0
                 result = env.step(batch)
+                # Decisions per task happen inside the step: they are the agent's time.
+                wall_tasks = (tasks.wall_s if tasks is not None else 0.0) - wall_tasks
+                wall_agents += wall_tasks
                 rows = sum(len(r) for r in obs.kpm.values())
                 kpm_t_ms = max(
                     [kpm_t_ms] + [int(r["timestamp"]) for rs in obs.kpm.values() for r in rs]
@@ -266,7 +377,7 @@ def run_episode(
                         kpm_t_ms,
                         rows,
                         len(batch),
-                        f"{env.last_timing.wall_backend_s:.6f}",
+                        f"{env.last_timing.wall_backend_s - wall_tasks:.6f}",
                         f"{wall_agents:.6f}",
                     ]
                 )
@@ -335,6 +446,8 @@ def run_episode(
             "ns3_workdir": str(info.workdir) if info.workdir else None,
             "kpm_files_sha256": digests,
             "degradations": env.degradation_summary(),
+            "task_decisions": tasks.count if tasks is not None else None,
+            "wall_task_decisions_s": round(tasks.wall_s, 6) if tasks is not None else None,
             **{k: v for k, v in info.extra.items()},
         },
     )

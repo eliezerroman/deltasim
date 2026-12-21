@@ -3,7 +3,8 @@
 
 :class:`EdgeCoSim` is two things in one episode: the ns-3 backend's pause
 handler (``edge_protocol.PauseHandler``) and the environment's edge model
-(``deltasim.env.EdgeModel``), which takes the agents' ``SetPlacement``.
+(``deltasim.env.EdgeModel``), which takes the agents' ``SetPlacement`` or,
+with an agent that decides per task, asks it where each task runs.
 
 Every task of the episode is drawn before it starts (``draw_tasks``), at
 ``edge.start_ms`` plus the drawn instants, and ns-3 is asked to pause at each
@@ -14,9 +15,14 @@ arrival (``Wake``). At every pause, in this order:
    (``UploadEnd``) the task is queued on its host and its result is asked for
    at the instant its execution ends (``Return``); when a result reaches its
    UE (``ResultEnd``) the task is done;
-3. the tasks arriving at this instant go where the placement table says:
-   onto the UE's own node (``device``), or to a host over TCP (``Send``);
-4. ns-3 is asked to pause at the next arrival.
+3. the local tasks whose decision reached their UE now are queued on it;
+4. the tasks arriving at this instant go where the placement table says, or,
+   with an agent that decides per task, where it answers (``PlaceTask``):
+   onto the UE's own node (``device``), or to a host over TCP (``Send``).
+   With a decision per task, the task leaves its UE only when the decision
+   reaches it, t_leave = arrival + the decision's delay: a remote task is
+   sent at t_leave, and a local one is queued then (ns-3 pauses there);
+5. ns-3 is asked to pause at the next arrival.
 
 At grid pauses the state of every node is sampled for ``edge_state.csv``, and
 :meth:`EdgeCoSim.view` takes the snapshot the agents get as ``obs.edge``.
@@ -30,7 +36,7 @@ from __future__ import annotations
 
 import csv
 import heapq
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
@@ -57,10 +63,14 @@ from deltasim.edge.radio import Direction, RadioEnergy, Transfer, radio_energy
 from deltasim.edge.resolved import EdgeModels
 from deltasim.edge.tasks import Task
 from deltasim.outputs.schema import EDGE_STATE, TASKS
-from deltasim.timing import NS_PER_MS, AppliedAction, SentAction
-from deltasim.types import EdgeView, NodeView, TaskResult
+from deltasim.timing import NS_PER_MS, AppliedAction, SentAction, delay_ns
+from deltasim.types import ActionError, EdgeView, NodeView, PlaceTask, TaskResult, TaskView
 
-__all__ = ["EdgeCoSim", "EdgeOutcome", "ue_node"]
+__all__ = ["EdgeCoSim", "EdgeOutcome", "TaskDecider", "ue_node"]
+
+TaskDecider = Callable[[TaskView, EdgeView], SentAction]
+"""Where a task runs, decided per task: given the task and the edge at its arrival,
+the ``PlaceTask`` as the environment sends it (``EdgeAgenticEnv.dispatch``)."""
 
 
 def ue_node(imsi: int) -> str:
@@ -74,7 +84,7 @@ class _Trace:
 
     task: Task
     target: str
-    action_id: int | None  # the SetPlacement that chose the target
+    action_id: int | None  # the SetPlacement or PlaceTask that chose the target
     node: str  # where it runs: ue-<imsi> or a host
     leave_ns: int  # when it left its UE's queue of decisions: for a remote task, the send
     refused: bool = False
@@ -148,6 +158,7 @@ class EdgeCoSim:
             (ue, models.task_classes[s.task_class], s.arrival) for s in edge.tasks for ue in s.ues
         ]
         self._ues = sorted({ue for s in edge.tasks for ue in s.ues})
+        self._decider: TaskDecider | None = None
         self.reset(0)
 
     # -- the environment's edge model ----------------------------------------------
@@ -174,7 +185,9 @@ class EdgeCoSim:
         self._traces: dict[int, _Trace] = {}
         self._grid_pauses = 0
         self._last_grid_ns: int | None = None
-        self._last_wake_ns = -1
+        self._wakes: set[int] = set()  # instants ns-3 was asked to pause at
+        self._decisions: dict[int, AppliedAction] = {}  # the PlaceTask of each task
+        self._leaving: list[tuple[int, int]] = []  # heap of (t_leave, task id), local tasks
         self._previous = self.sim.state()  # integrals at t = 0
         self._samples: list[_Sample] = []
         classes = [self.models.task_classes[name] for name in sorted(self.task_classes)]
@@ -187,15 +200,27 @@ class EdgeCoSim:
         self._local_ends: list[tuple[int, int]] = []  # heap of (end, task id), local tasks
         self._grid_view: EdgeView | None = None
 
+    def decide_per_task(self, decider: TaskDecider | None) -> None:
+        """Ask ``decider`` where each task runs, at its arrival, instead of the table.
+
+        Set before the episode starts; ``None`` goes back to the placement table.
+        """
+        self._decider = decider
+
     def place(self, sent: Sequence[SentAction]) -> None:
         """Take the ``SetPlacement`` actions decided at the last grid pause."""
+        if self._decider is not None:
+            raise ActionError(
+                f"agent '{sent[0].agent}' sent {sent[0].action!r}, but an agent decides "
+                "where each task runs (PlaceTask), so no SetPlacement is taken"
+            )
         if self._last_grid_ns is None:
             raise RuntimeError("placements arrive after a grid pause; ns-3 has not paused yet")
         self.placements.add(sent, t_dec_ns=self._last_grid_ns)
 
     def applied_actions(self) -> dict[int, AppliedAction]:
-        """What became of each ``SetPlacement``, by action id (for actions.csv)."""
-        return self.placements.applied(self.end_ns)
+        """What became of each ``SetPlacement`` and ``PlaceTask``, by action id."""
+        return {**self.placements.applied(self.end_ns), **self._decisions}
 
     def grid_view(self) -> EdgeView | None:
         """The edge at the last grid pause (``obs.edge``); None before the first."""
@@ -239,6 +264,15 @@ class EdgeCoSim:
                 requests += self._upload_end(event)
             else:
                 self._result_end(event)
+        while self._leaving and self._leaving[0][0] <= now:
+            t_leave, task_id = heapq.heappop(self._leaving)
+            if t_leave < now:
+                raise EdgeProtocolError(
+                    f"task {task_id} was due to leave its UE at {t_leave} ns, but ns-3 did "
+                    f"not pause then (next pause at {now} ns)"
+                )
+            trace = self._traces[task_id]
+            self._admit(trace, self.sim.submit(trace.node, trace.task))
         while self._next < len(self.tasks) and self.tasks[self._next].arrival_ns <= now:
             task = self.tasks[self._next]
             self._next += 1
@@ -247,14 +281,9 @@ class EdgeCoSim:
                     f"task {task.task_id} arrived at {task.arrival_ns} ns, but ns-3 did not "
                     f"pause then (next pause at {now} ns)"
                 )
-            send = self._arrive(task, now)
-            if send is not None:
-                requests.append(send)
+            requests += self._arrive(task, now)
         if self._next < len(self.tasks):
-            t_next = self.tasks[self._next].arrival_ns
-            if t_next > self._last_wake_ns:
-                requests.append(Wake(t_next))
-                self._last_wake_ns = t_next
+            requests += self._wake(self.tasks[self._next].arrival_ns)
         if pause.reason == "grid":
             self._grid_pauses += 1
             self._last_grid_ns = now
@@ -263,22 +292,51 @@ class EdgeCoSim:
             self._window_from = len(self._finished)
         return requests
 
-    def _arrive(self, task: Task, now: int) -> Send | None:
-        target, action_id = self.placements.target(task.ue, task.task_class.name, now)
+    def _wake(self, t_ns: int) -> list[Request]:
+        """Ask ns-3 to pause at ``t_ns``, once."""
+        if t_ns in self._wakes:
+            return []
+        self._wakes.add(t_ns)
+        return [Wake(t_ns)]
+
+    def _arrive(self, task: Task, now: int) -> list[Request]:
+        if self._decider is None:
+            target, action_id = self.placements.target(task.ue, task.task_class.name, now)
+            t_leave = now
+        else:
+            sent = self._decider(task_view(task), self.view())
+            assert isinstance(sent.action, PlaceTask), "checked by the decider"
+            target, action_id = sent.action.target, sent.action_id
+            t_leave = now + delay_ns(sent.action.delay_ms)
+            left = t_leave < self.end_ns
+            self._decisions[action_id] = AppliedAction(
+                action_id,
+                now,
+                t_leave,
+                t_leave if left else None,
+                "applied" if left else "episode_ended",
+            )
+        node = ue_node(task.ue) if target == DEVICE else target
+        trace = self._traces[task.task_id] = _Trace(task, target, action_id, node, t_leave)
+        if t_leave >= self.end_ns:
+            return []  # the decision came too late: the task never left its UE
         if target == DEVICE:
-            node = ue_node(task.ue)
-            trace = self._traces[task.task_id] = _Trace(task, target, action_id, node, now)
-            self._admit(trace, self.sim.submit(trace.node, task))
-            return None
-        self._traces[task.task_id] = _Trace(task, target, action_id, target, now, send_ns=now)
-        return Send(
-            task.task_id,
-            task.ue,
-            target,
-            task.task_class.d_in_bytes.value,
-            task.task_class.d_out_bytes.value,
-            now,
-        )
+            if t_leave == now:
+                self._admit(trace, self.sim.submit(trace.node, task))
+                return []
+            heapq.heappush(self._leaving, (t_leave, task.task_id))
+            return self._wake(t_leave)
+        trace.send_ns = t_leave
+        return [
+            Send(
+                task.task_id,
+                task.ue,
+                target,
+                task.task_class.d_in_bytes.value,
+                task.task_class.d_out_bytes.value,
+                t_leave,
+            )
+        ]
 
     def _upload_end(self, event: UploadEnd) -> list[Request]:
         trace = self._traces.get(event.task_id)
@@ -369,6 +427,12 @@ class EdgeCoSim:
             problems.append(
                 f"{len(late)} tasks never arrived because ns-3 did not pause for them "
                 f"(the first is task {late[0]})"
+            )
+        stuck = sorted(task_id for t, task_id in self._leaving if t < self.end_ns)
+        if stuck and self._grid_pauses:
+            problems.append(
+                f"{len(stuck)} local tasks never left their UE because ns-3 did not pause "
+                f"for them (the first is task {stuck[0]})"
             )
         transfers = self._read_transfers(workdir, problems)
         radio = self._radio(transfers, problems)
@@ -490,7 +554,8 @@ class EdgeCoSim:
                 return 0
             return max(0, min(end if b is None else b, end) - min(a, end))
 
-        upload_end, start, stop, result = (
+        leave, upload_end, start, stop, result = (
+            happened(t.leave_ns),
             happened(t.upload_end_ns),
             happened(t.start_ns),
             happened(t.end_ns),
@@ -522,7 +587,7 @@ class EdgeCoSim:
                 "host_incremental_j",
             ]
         )
-        if not t.refused:
+        if not t.refused and leave is not None and leave < end:
             cost = t.cost
             busy_s = clip(t.start_ns, t.end_ns) / NS_PER_S
             if not t.remote:
@@ -533,10 +598,11 @@ class EdgeCoSim:
                 energy["ue_radio_transfer_j"] = r.transfer_j
                 energy["ue_radio_promotion_j"] = r.promotion_j
                 energy["ue_radio_tail_j"] = r.tail_j
-                window = (t.result_ns if t.result_ns is not None else end) - task.arrival_ns
+                assert t.send_ns is not None  # sent at t_leave
+                window = clip(t.send_ns, t.result_ns)  # from the send: not the decision
                 upload = clip(t.send_ns, t.upload_end_ns)
                 download = clip(t.return_ns, t.result_ns) if t.return_ns is not None else 0
-                wait_s = max(0, min(window, end - task.arrival_ns) - upload - download) / NS_PER_S
+                wait_s = max(0, window - upload - download) / NS_PER_S
                 energy["ue_wait_j"] = self.models.ue_profile.idle_power_w.value * wait_s
                 if cost is not None:
                     energy["host_incremental_j"] = cost.task_power_w * busy_s
@@ -567,6 +633,8 @@ class EdgeCoSim:
             "down_nr_tb_bytes": down.tb_bytes["nr"] if down else "",
             "down_lte_tb_bytes": down.tb_bytes["lte"] if down else "",
             **{k: "" if v is None else _num(v) for k, v in energy.items()},
+            "leave_ms": _ms(leave),
+            "decision_ms": _ms(_span(task.arrival_ns, leave)),
         }
 
     def _write_state(self, path: Path) -> None:
@@ -608,6 +676,20 @@ class EdgeCoSim:
             if rows
             else None,
         }
+
+
+def task_view(task: Task) -> TaskView:
+    """A task as an agent that decides per task sees it."""
+    cls = task.task_class
+    return TaskView(
+        task_id=task.task_id,
+        imsi=task.ue,
+        task_class=cls.name,
+        d_in_bytes=cls.d_in_bytes.value,
+        d_out_bytes=cls.d_out_bytes.value,
+        deadline_ms=cls.deadline_ms.value if cls.deadline_ms is not None else None,
+        arrival_ms=task.arrival_ns / NS_PER_MS,
+    )
 
 
 def _span(a: int | None, b: int | None) -> int | None:

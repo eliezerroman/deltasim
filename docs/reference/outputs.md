@@ -61,8 +61,8 @@ describe the recorded network, not the agents. The last five columns summarise
 | kpm_t_ms | int | ms | Largest KPM timestamp seen; equals `t_ms` when lockstep is healthy. |
 | kpm_rows | int | | KPM rows received at this step. |
 | n_actions | int | | Actions sent at this step. |
-| wall_backend_s | float | s | Wall time waiting for ns-3. |
-| wall_agents_s | float | s | Wall time inside agents. |
+| wall_backend_s | float | s | Wall time waiting for ns-3 and the edge model, without the decisions per task. |
+| wall_agents_s | float | s | Wall time inside agents, with the decisions per task made during the step. |
 
 ns-3 stops at `simTime`, so the last period is never delivered: an episode of
 `sim_time_s / T` periods has `sim_time_s / T − 1` steps.
@@ -130,7 +130,8 @@ has a row in every period. Agents never see it; it is what they are judged by.
 ## actions.csv · one row per action
 
 Every action an agent sent, joined with what the `ControlBridge` did with it
-(`applied.csv`) or, for a `SetPlacement`, with what the edge model did with it.
+(`applied.csv`) or, for a `SetPlacement` or `PlaceTask`, with what the edge model
+did with it. An agent that decides per task has one `PlaceTask` row per task.
 If an action never reached ns-3 or the edge model, its status is `missing` and
 the episode fails; so it does if an action was scheduled at another time than
 `t_dec_ms + delay_ms`. The delay columns are explained in the
@@ -139,23 +140,24 @@ the episode fails; so it does if an action was scheduled at another time than
 | Column | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | action_id | int | | 1, 2, ... in the order actions were sent. |
-| k | int | | Control step at which the agent decided it. |
+| k | int | | Control step at which the agent decided it; for `PlaceTask`, the step of the newest observation the agent had. |
 | agent | str | | Name of the agent. |
-| type | str | | Action type: `SetLteSplit` or `SetPlacement`. |
-| imsi | int | | UE the action applies to. |
+| type | str | | Action type: `SetLteSplit`, `SetPlacement` or `PlaceTask`. |
+| imsi | int | | UE the action applies to; empty for `PlaceTask`. |
 | lte_fraction | float | | `SetLteSplit`: share of the UE's downlink packets sent over LTE. |
 | delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
 | agent_delay_ms | float | ms | Delay the agent put on the action itself. |
 | obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
 | decision_ms | float | ms | Δ: the agent's decision time. |
 | action_delay_ms | float | ms | d_action: time added by the action degradations on the way to the network. |
-| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen; empty for `SetPlacement`. |
-| t_dec_ms | float | ms | Decision instant, k × T + 5 ms. |
+| t_obs_ms | int | ms | Newest KPM timestamp the agent had seen; empty for the edge's actions. |
+| t_dec_ms | float | ms | Decision instant, k × T + 5 ms; for `PlaceTask`, the task's arrival. |
 | t_apply_ms | float | ms | Instant the action was due, `t_dec_ms + delay_ms`. |
-| t_applied_ms | float | ms | Instant ns-3 (or the edge model, for `SetPlacement`) applied it; empty if it was not. |
+| t_applied_ms | float | ms | Instant ns-3 (or the edge model, for `SetPlacement` and `PlaceTask`) applied it; empty if it was not. A `PlaceTask` applies when its task leaves the UE. |
 | status | str | | `applied`, `unknown_ue` (no such UE attached), `episode_ended` (due after the end), `missing`, or `open_loop` (replay: logged, not applied; the ns-3 columns stay empty). |
-| target | str | | `SetPlacement`: where the UE's tasks run, `device` or a host of `edge.hosts`. |
+| target | str | | `SetPlacement` and `PlaceTask`: where the tasks run, `device` or a host of `edge.hosts`. |
 | task_class | str | | `SetPlacement`: the task class it applies to; empty for all of the UE's tasks. |
+| task_id | int | | `PlaceTask`: the task it places (the `task_id` of `tasks.csv`). |
 
 ## tasks.csv · one row per task
 
@@ -171,18 +173,18 @@ in [edge models](../explanation/edge-models.md).
 | imsi | int | | UE where the task arrived. |
 | task_class | str | | Its class (`edge.tasks`). |
 | target | str | | Where it ran: `device` (the UE itself) or a host of `edge.hosts`. |
-| action_id | int | | The `SetPlacement` (in `actions.csv`) that chose the target; empty if no action applied yet, so it ran on the device. |
+| action_id | int | | The `SetPlacement` or `PlaceTask` (in `actions.csv`) that chose the target; empty if no action applied yet, so it ran on the device. |
 | status | str | | `ok`, `unfinished` (no result before the end of the episode) or `refused` (the UE's battery was at its minimum). |
-| arrival_ms | float | ms | When the task arrived at the UE; a remote task is sent then. |
+| arrival_ms | float | ms | When the task arrived at the UE. |
 | upload_end_ms | float | ms | Remote: when its last byte reached the host. |
 | start_ms | float | ms | When it started running on its node. |
 | end_ms | float | ms | When it finished running; the result leaves then. |
 | result_ms | float | ms | Remote: when the last byte of the result reached the UE. |
-| upload_ms | float | ms | Remote: `upload_end_ms − arrival_ms`. |
-| queue_ms | float | ms | Time waiting for a free slot of the node: `start_ms −` the arrival at the node. |
+| upload_ms | float | ms | Remote: `upload_end_ms − leave_ms`. |
+| queue_ms | float | ms | Time waiting for a free slot of the node: `start_ms −` the arrival at the node (`leave_ms` on the device, `upload_end_ms` on a host). |
 | exec_ms | float | ms | `end_ms − start_ms`. |
 | download_ms | float | ms | Remote: `result_ms − end_ms`. |
-| latency_ms | float | ms | From arrival to result (`ok` only): the sum of the four parts before it. |
+| latency_ms | float | ms | From arrival to result (`ok` only): `decision_ms` plus the four parts before it. |
 | deadline_ms | float | ms | The class's deadline, from arrival; empty without one. |
 | deadline_met | bool | | `true` if the result came by the deadline. `false` also for a refused task and for an unfinished one whose deadline passed before the end; empty otherwise. |
 | d_in_bytes | int | B | Bytes of the task (without its 16-byte header). |
@@ -195,9 +197,11 @@ in [edge models](../explanation/edge-models.md).
 | ue_radio_transfer_j | float | J | Remote: energy of the UE's radios while transferring the task and its result. |
 | ue_radio_promotion_j | float | J | Remote: promotion energy charged to the task (it opened a burst from idle). |
 | ue_radio_tail_j | float | J | Remote: tail energy charged to the task (it was the last of its burst). |
-| ue_wait_j | float | J | Remote: the UE's idle power while it waits for the result, between the upload and the download. |
+| ue_wait_j | float | J | Remote: the UE's idle power while it waits for the result, between the upload and the download (not while the task waits for its decision). |
 | ue_total_j | float | J | Sum of the five UE columns before it. |
 | host_incremental_j | float | J | Remote: energy the task added to its host above the host's idle power. |
+| leave_ms | float | ms | When the task left the UE's wait for a decision: it was sent (remote) or queued on the UE (device). The arrival, unless an agent decides per task; then the arrival plus the decision's delay. |
+| decision_ms | float | ms | `leave_ms − arrival_ms`: the wait for the decision per task (d_obs + Δ + d_action, plus the agent's own delay); 0 without such an agent. |
 
 ## edge_state.csv · one row per node per control step
 

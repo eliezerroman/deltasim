@@ -9,6 +9,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [0.3.0] - 2026-12-21
 
+DOI: [10.5281/zenodo.25503317](https://doi.org/10.5281/zenodo.25503317).
+
 Phase F2 (edge and offloading): tasks generated at the UEs run on the UE
 itself, on a MEC host or in the cloud. ns-3 carries every task and its result
 over TCP through EN-DC and pauses when a transfer ends; SimPy runs the tasks

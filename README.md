@@ -1,7 +1,7 @@
 # DeltaSim
 
 [![CI](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml/badge.svg)](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25255652.svg)](https://doi.org/10.5281/zenodo.25255652)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25503317.svg)](https://doi.org/10.5281/zenodo.25503317)
 
 DeltaSim lets you test decision-making agents (heuristics, RL policies, LLMs)
 on a simulated O-RAN network with edge computing, before you move to a real
@@ -151,6 +151,7 @@ Cite the release you used; every release gets its own DOI on Zenodo:
 
 | Version | DOI |
 | --- | --- |
+| 0.3.0 | [10.5281/zenodo.25503317](https://doi.org/10.5281/zenodo.25503317) |
 | 0.2.0 | [10.5281/zenodo.25255652](https://doi.org/10.5281/zenodo.25255652) |
 | 0.1.0 | [10.5281/zenodo.25169044](https://doi.org/10.5281/zenodo.25169044) |
 

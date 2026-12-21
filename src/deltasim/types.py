@@ -102,6 +102,125 @@ class CellReport:
     active_ues: int | None = None
 
 
+NodeKind = Literal["ue", "host"]
+"""A node of the edge: a UE's own computer, or a host behind the core network."""
+
+
+@dataclass(frozen=True)
+class NodeView:
+    """One node of the edge at one instant, as agents see it (``obs.edge.nodes``).
+
+    Attributes:
+        name: ``ue-<imsi>`` for a UE's own node, else the host's name.
+        kind: ``ue`` or ``host``.
+        slots: tasks it runs at once (c).
+        busy_slots: slots running a task.
+        queued: tasks waiting for a slot.
+        backlog_ms: time until a slot is free for a task arriving now; 0 when
+            one is free. Exact, because a FIFO node knows when each task ends.
+        exec_ms: execution time of each task class of the experiment on this
+            node, by name, from its profile.
+        soc: state of charge of its battery, 0 to 1; ``None`` without one.
+        available: False once its battery is empty (it refuses tasks).
+    """
+
+    name: str
+    kind: NodeKind
+    slots: int
+    busy_slots: int
+    queued: int
+    backlog_ms: float
+    exec_ms: Mapping[str, float]
+    soc: float | None = None
+    available: bool = True
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """A task that has finished, as its UE knows it (``obs.edge.finished``).
+
+    Attributes:
+        task_id: the task.
+        imsi: its UE.
+        task_class: its class.
+        target: where it ran: ``device`` or a host.
+        status: ``ok`` (its result reached the UE) or ``refused`` (its node's
+            battery was empty).
+        t_ms: when it finished: its result reached the UE, or it was refused.
+        latency_ms: from arrival to result; ``None`` if refused.
+        decision_ms, upload_ms, queue_ms, exec_ms, download_ms: the parts of
+            the latency; upload and download are ``None`` for a local task,
+            and every part is ``None`` if refused.
+        deadline_met: whether the result came by arrival + deadline; ``None``
+            when the task class has no deadline.
+    """
+
+    task_id: int
+    imsi: int
+    task_class: str
+    target: str
+    status: str
+    t_ms: float
+    latency_ms: float | None = None
+    decision_ms: float | None = None
+    upload_ms: float | None = None
+    queue_ms: float | None = None
+    exec_ms: float | None = None
+    download_ms: float | None = None
+    deadline_met: bool | None = None
+
+
+@dataclass(frozen=True)
+class EdgeView:
+    """The edge at one instant (``obs.edge``, F2).
+
+    Attributes:
+        t_ms: the instant, in simulated ms. At a control step it is the
+            step's ``t_ms``; for a decision per task, the task's arrival.
+        nodes: every node, by name: the UEs that generate tasks
+            (``ue-<imsi>``) and the hosts of the experiment.
+        finished: the tasks that finished since the previous control step,
+            in the order they finished.
+    """
+
+    t_ms: float
+    nodes: Mapping[str, NodeView]
+    finished: Sequence[TaskResult] = ()
+
+    def ue(self, imsi: int) -> NodeView:
+        """The UE's own node."""
+        return self.nodes[f"ue-{imsi}"]
+
+    @property
+    def hosts(self) -> Mapping[str, NodeView]:
+        """The hosts, by name."""
+        return {name: n for name, n in self.nodes.items() if n.kind == "host"}
+
+
+@dataclass(frozen=True)
+class TaskView:
+    """A task arriving at its UE, as an agent that decides per task sees it.
+
+    Attributes:
+        task_id: the task, unique in the episode.
+        imsi: its UE.
+        task_class: its class (``edge.tasks``).
+        d_in_bytes: input sent to a host to run it there.
+        d_out_bytes: result sent back.
+        deadline_ms: time from arrival by which its result is due; ``None``
+            if its class has none.
+        arrival_ms: when it arrived, in simulated ms.
+    """
+
+    task_id: int
+    imsi: int
+    task_class: str
+    d_in_bytes: int
+    d_out_bytes: int
+    deadline_ms: float | None
+    arrival_ms: float
+
+
 @dataclass(frozen=True)
 class Observation:
     """What the environment hands to agents at control step k.
@@ -119,6 +238,8 @@ class Observation:
             units. Filled by the environment from ``kpm``; see
             docs/reference/observation.md.
         cells: the latest report of every cell, by cell id (1 is the LTE eNB).
+        edge: the state of the edge at ``t_ms`` (F2): its nodes and the tasks
+            that finished since the previous step; ``None`` with the edge off.
     """
 
     t_ms: int
@@ -126,6 +247,7 @@ class Observation:
     age_ms: float = 0.0
     ues: Mapping[int, UeReport] = field(default_factory=dict)
     cells: Mapping[int, CellReport] = field(default_factory=dict)
+    edge: EdgeView | None = None
 
 
 def _is_number(value: object) -> bool:
@@ -210,6 +332,31 @@ class SetPlacement(Action):
             not isinstance(self.task_class, str) or not self.task_class
         ):
             raise ValueError(f"{self!r}: task_class must be the name of a task class, or None")
+
+
+@dataclass(frozen=True)
+class PlaceTask(Action):
+    """Where one task runs: the answer of an agent that decides per task.
+
+    Goes to the edge model, not to ns-3 (deltasim.edge). The task waits on its
+    UE until the decision reaches it, t_leave = arrival + ``delay_ms``, and
+    then leaves for its target (deltasim.timing).
+
+    Attributes:
+        task_id: the task (``TaskView.task_id``).
+        target: ``"device"`` (run on the UE) or the name of a host of the
+            experiment's ``edge.hosts``, e.g. ``"mec"``.
+    """
+
+    task_id: int
+    target: str
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if isinstance(self.task_id, bool) or not isinstance(self.task_id, int) or self.task_id < 0:
+            raise ValueError(f"{self!r}: task_id must be an integer >= 0")
+        if not isinstance(self.target, str) or not self.target:
+            raise ValueError(f"{self!r}: target must be 'device' or the name of a host")
 
 
 @dataclass(frozen=True)

@@ -101,6 +101,7 @@ def load_experiment(
         if exp.edge is not None
         else None
     )
+    _check_decision_modes(agents, edge is not None, path)
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -328,6 +329,29 @@ def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Pa
                 f"period ({period} ms); an agent still deciding when its next observation "
                 "arrives is not modelled, so lengthen period_ms or shorten decision_ms"
             )
+    if problems:
+        raise ConfigError(path, problems)
+
+
+def _check_decision_modes(agents: list[ResolvedAgent], has_edge: bool, path: Path) -> None:
+    """At most one agent decides where each task runs, and only with the edge on."""
+    from deltasim.agents import registry
+
+    per_task = [
+        (i, a) for i, a in enumerate(agents) if registry.get(a.kind).decision_mode == "per_task"
+    ]
+    problems = []
+    if per_task and not has_edge:
+        i, agent = per_task[0]
+        problems.append(
+            f"agents.{i}: '{agent.name}' decides where each task runs (per task), "
+            "which needs an edge section"
+        )
+    if len(per_task) > 1:
+        names = ", ".join(f"agents.{i} ('{a.name}')" for i, a in per_task)
+        problems.append(
+            f"{names} decide per task; at most one agent may, and it decides every task"
+        )
     if problems:
         raise ConfigError(path, problems)
 

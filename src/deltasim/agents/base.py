@@ -10,20 +10,25 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from deltasim.plugins import Registry
-from deltasim.types import Action, Observation, Placement
+from deltasim.types import Action, Observation, Placement, PlaceTask, TaskView
+
+DecisionMode = Literal["policy", "per_task"]
 
 
 class Agent(ABC):
     """Base class for every agent.
 
     Subclasses declare ``placement`` and implement :meth:`decide`. Parameters
-    come from the ``params`` mapping of the agent's YAML file.
+    come from the ``params`` mapping of the agent's YAML file. An agent that
+    decides where each task runs, one task at a time, derives from
+    :class:`TaskAgent` instead.
     """
 
     placement: ClassVar[Placement] = Placement.MEC
+    decision_mode: ClassVar[DecisionMode] = "policy"
 
     def __init__(self, name: str, params: Mapping[str, Any]) -> None:
         self.name = name
@@ -44,6 +49,31 @@ class Agent(ABC):
     @abstractmethod
     def decide(self, obs: Observation) -> Sequence[Action]:
         """Return the actions for this step; an empty sequence means "no change"."""
+
+
+class TaskAgent(Agent):
+    """An agent that decides where each task runs when it arrives (the per-task mode).
+
+    The environment calls :meth:`decide_task` at every task's arrival, with
+    the newest observation the agents received, whose ``edge`` is the state of
+    the edge at that instant. The task waits on its UE until the decision
+    reaches it: t_leave = arrival + d_obs + Δ + d_action, as for any action
+    (deltasim.timing). With such an agent, every task of the episode goes
+    through it, and no agent may send ``SetPlacement``. An experiment has at
+    most one.
+
+    :meth:`decide` still runs on the agent's period, for actions on the
+    control grid such as ``SetLteSplit``; by default it returns nothing.
+    """
+
+    decision_mode: ClassVar[DecisionMode] = "per_task"
+
+    def decide(self, obs: Observation) -> Sequence[Action]:
+        return []
+
+    @abstractmethod
+    def decide_task(self, task: TaskView, obs: Observation) -> PlaceTask:
+        """Return ``PlaceTask(task.task_id, target)``: where ``task`` runs."""
 
 
 registry: Registry[Agent] = Registry("agent", Agent)

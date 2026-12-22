@@ -1,7 +1,8 @@
 # ADR-0003: LLM agents, the cost of deciding and scenario B (F3)
 
-- Status: accepted on 2026-12-22. The result of the F3 spike will be added
-  to the consequences.
+- Status: accepted on 2026-12-22. The result of the F3 spike was added to
+  the consequences on 2026-12-22; its wall time and memory on the author's
+  machine are pending.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -280,6 +281,46 @@ applies an action when its decision ends, at t_apply.
   3. How many tokens does the prompt of an observation with 6 UEs have?
   4. Does recording and then replaying through the cache give the same run?
      The spike uses the replay backend, which needs no ns-3.
+- Spike result ([studies/f3-spike](../../studies/f3-spike/README.md),
+  2026-12-22): the decisions stand. Functional checks in a cloud container
+  with 4 vCPUs and no GPU, with llama.cpp build b13597 and five models of
+  the Qwen3 and Qwen2.5 families, all Apache 2.0, in Q4_K_M.
+  - Every answer kept to the JSON schema and reported `usage` and
+    `timings`, CPU only: 50 rApp and 10 device requests per model of the
+    recommended pair, and 20 and 5 per model of the others.
+  - The prompt of an observation with 6 UEs has 358 to 426 tokens for the
+    rApp and 279 to 285 for the device agent, with the system message and
+    the chat template. In each pair, both models count the same tokens.
+  - Recording and then replaying through the cache gives the same run, with
+    no server reachable, and two recordings from an empty cache give the
+    same answers.
+  - In the container, the measured mode of the LLM profile is within 7 to
+    11% of the wall time (median), and decoding slows down as the input
+    grows: at F3's prompt sizes, a decode token costs up to 12% more than at
+    128 tokens in, which decision 5 accepts.
+  - The models chosen for decision 6, pending their wall time and memory on
+    the author's machine: Qwen3-1.7B for the agents and Qwen3-8B for the
+    model shadow. The fallback pair is Qwen2.5-1.5B and Qwen2.5-7B, and
+    Qwen3-4B is the model shadow if the 8B does not fit next to the 1.7B.
+- What PRs 3 to 6 must do because of the spike:
+  - Turn thinking off in every request (`chat_template_kwargs:
+    {enable_thinking: false}`), as part of the cached request. With the
+    chat template's default, Qwen3 thinks before it answers: 7 to 10 times
+    the output tokens, and an answer can run out of tokens before its JSON.
+  - Run each server with `--cache-ram 0`. By default, llama.cpp's server
+    keeps up to 8 GiB of past prompts in RAM, so the caches of two servers
+    alone could take all of a 16 GB machine. The slot still reuses the
+    prefix it shares with the last request.
+  - Take n_in from `usage.prompt_tokens`, never less `cached_tokens`: that
+    field counts the prompt tokens the server reused from its previous
+    request, so it depends on the server's state, and two recordings of the
+    same run differed in it.
+  - Fit r_p and r_d of the measured mode to the server's timings of each
+    phase. A regression on the wall time alone gives a negative t_0.
+  - Have the rApp answer with a list of fractions in the order of its
+    table: 46 output tokens on average, against 122 with one object per UE.
+  - Count a server's own memory (`RssAnon`), not what `docker stats` shows,
+    which adds the pages of the mapped GGUF file.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

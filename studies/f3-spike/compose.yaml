@@ -1,0 +1,45 @@
+# F3 spike: the reference LLM server of ADR-0003 (decision 6), on CPU only.
+# Two llama.cpp servers, one per model: the agent's and the model shadow's.
+#
+#   docker compose -f studies/f3-spike/compose.yaml up -d --wait
+#   docker compose -f studies/f3-spike/compose.yaml down
+#
+# The models come from `spike.py fetch` into data/models/, mounted read only.
+# Another pair of models (for a model split in parts, name its first part):
+#   AGENT_GGUF=qwen2.5-1.5b-instruct-q4_k_m.gguf \
+#   SHADOW_GGUF=qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf \
+#   docker compose -f studies/f3-spike/compose.yaml up -d --wait
+#
+# The image is llama.cpp build b13597 (commit cbaade73f), pinned by digest on
+# 2026-12-22. Each server answers one request at a time (-np 1), as DeltaSim's
+# lockstep sends them, with a context of 4096 tokens, far more than the
+# longest prompt of the spike. -t -1 lets llama.cpp pick its threads;
+# LLM_THREADS sets them. --cache-ram 0 turns off the server's cache of past
+# prompts in RAM (8192 MiB per server by default, which two servers would take
+# from a 16 GB machine); every observation makes a new prompt, so it would not
+# help. The slot still reuses the prefix it shares with the previous request.
+x-server: &server
+  image: ghcr.io/ggml-org/llama.cpp:server-b13597@sha256:717b514ae769fce39288dcc6eec8f19314d19e8339020881beae7fce03e6928e
+  volumes:
+    - ../../data/models:/models:ro
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 120          # loading a large model from disk can take minutes
+    start_period: 10s
+
+services:
+  agent:
+    <<: *server
+    command: ["-m", "/models/${AGENT_GGUF:-Qwen3-1.7B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-t", "${LLM_THREADS:--1}", "--cache-ram", "0",
+              "--no-webui"]
+    ports: ["127.0.0.1:8081:8080"]
+
+  shadow:
+    <<: *server
+    command: ["-m", "/models/${SHADOW_GGUF:-Qwen3-8B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-t", "${LLM_THREADS:--1}", "--cache-ram", "0",
+              "--no-webui"]
+    ports: ["127.0.0.1:8082:8080"]

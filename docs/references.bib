@@ -1,9 +1,13 @@
-% References of DeltaSim's edge model (F2) and of the models noted for later.
+% References of DeltaSim's edge model (F2), of its LLM agents (F3) and of the
+% models noted for later.
 %
 % Every entry was checked: the DOI against Crossref, and the values DeltaSim
 % takes from a paper against the paper itself (the comment above the entry
-% says where). Docstrings, docs/reference/edge-models.md and the sources in
-% hardware profiles cite these keys. Decisions: docs/adr/0002-edge-and-offloading.md.
+% says where). DOIs of arXiv (10.48550) and of LIPIcs (10.4230) are
+% registered with DataCite, not Crossref; they were checked on the arXiv page
+% and in the paper. Docstrings, docs/reference/edge-models.md and the sources
+% in hardware profiles cite these keys. Decisions:
+% docs/adr/0002-edge-and-offloading.md and docs/adr/0003-llm-agents-and-scenario-b.md.
 %
 % Plain ASCII with LaTeX accents, so the file works with BibTeX and Biber.
 
@@ -376,4 +380,127 @@
   year      = {2019},
   pages     = {1384--1391},
   doi       = {10.1145/3297280.3297420}
+}
+
+% ---------------------------------------------------------------------------
+% LLM inference, LLM agents and the busy agent (F3)
+% ---------------------------------------------------------------------------
+
+% The two phases of inference draw power differently: the prompt phase's
+% power rises with the batch size, the token phase's does not (Section III-F,
+% Fig. 8, Insights V and VI). Checked in the arXiv version (2311.18677v2).
+@inproceedings{patel2024splitwise,
+  author        = {Patel, Pratyush and Choukse, Esha and Zhang, Chaojie and Shah, Aashaka and Goiri, {\'I}{\~n}igo and Maleki, Saeed and Bianchini, Ricardo},
+  title         = {Splitwise: Efficient Generative {LLM} Inference Using Phase Splitting},
+  booktitle     = {2024 ACM/IEEE 51st Annual International Symposium on Computer Architecture (ISCA)},
+  publisher     = {IEEE},
+  year          = {2024},
+  pages         = {118--132},
+  doi           = {10.1109/ISCA59077.2024.00019},
+  eprint        = {2311.18677},
+  archiveprefix = {arXiv}
+}
+
+% Roofline analysis of LLM inference: in Llama-2-7b, most prefill layers are
+% compute-bound and every decode layer is memory-bound (Section 2.2, Table 1).
+@misc{yuan2024llm,
+  author        = {Yuan, Zhihang and Shang, Yuzhang and Zhou, Yang and Dong, Zhen and Zhou, Zhe and Xue, Chenhao and Wu, Bingzhe and Li, Zhikai and Gu, Qingyi and Lee, Yong Jae and Yan, Yan and Chen, Beidi and Sun, Guangyu and Keutzer, Kurt},
+  title         = {{LLM} Inference Unveiled: Survey and Roofline Model Insights},
+  year          = {2024},
+  doi           = {10.48550/arXiv.2402.16363},
+  eprint        = {2402.16363},
+  archiveprefix = {arXiv}
+}
+
+% Theoretical mode of the LLM profile: a forward pass costs about 2N
+% operations per token, N the non-embedding parameters, plus a term that
+% grows with the context (Section 2.1, Eq. 2.2, Table 1).
+@misc{kaplan2020scaling,
+  author        = {Kaplan, Jared and McCandlish, Sam and Henighan, Tom and Brown, Tom B. and Chess, Benjamin and Child, Rewon and Gray, Scott and Radford, Alec and Wu, Jeffrey and Amodei, Dario},
+  title         = {Scaling Laws for Neural Language Models},
+  year          = {2020},
+  doi           = {10.48550/arXiv.2001.08361},
+  eprint        = {2001.08361},
+  archiveprefix = {arXiv}
+}
+
+% Measured mode of the LLM profile: prefill and generation throughput
+% (tokens/s) and energy per token on phones (Section 5.2.2, Figs. 3 and 4)
+% and on Jetson boards in several power modes (Section 5.5, Fig. 11).
+% Checked in the arXiv version (2403.12844).
+@inproceedings{laskaridis2024melting,
+  author        = {Laskaridis, Stefanos and Katevas, Kleomenis and Minto, Lorenzo and Haddadi, Hamed},
+  title         = {{MELTing} Point: Mobile Evaluation of Language Transformers},
+  booktitle     = {Proceedings of the 30th Annual International Conference on Mobile Computing and Networking (MobiCom '24)},
+  publisher     = {ACM},
+  year          = {2024},
+  pages         = {890--907},
+  doi           = {10.1145/3636534.3690668},
+  eprint        = {2403.12844},
+  archiveprefix = {arXiv}
+}
+
+% Energy per token and per response of LLaMA on V100 and A100 server GPUs
+% (Section IV). Checked in the arXiv version (2310.03003).
+@inproceedings{samsi2023words,
+  author        = {Samsi, Siddharth and Zhao, Dan and McDonald, Joseph and Li, Baolin and Michaleas, Adam and Jones, Michael and Bergeron, William and Kepner, Jeremy and Tiwari, Devesh and Gadepally, Vijay},
+  title         = {From Words to Watts: Benchmarking the Energy Costs of Large Language Model Inference},
+  booktitle     = {2023 IEEE High Performance Extreme Computing Conference (HPEC)},
+  publisher     = {IEEE},
+  year          = {2023},
+  pages         = {1--9},
+  doi           = {10.1109/HPEC58863.2023.10363447},
+  eprint        = {2310.03003},
+  archiveprefix = {arXiv}
+}
+
+% Energy and runtime fitted to input and output tokens need an interaction
+% term, input x output (Section 6.2, Eqs. 6 and 7); DeltaSim's LLM profile
+% leaves it out (ADR-0003, decision 5). Presented at HotCarbon '24. Checked
+% in the arXiv version (2407.04014).
+@article{wilkins2024offline,
+  author        = {Wilkins, Grant and Keshav, Srinivasan and Mortier, Richard},
+  title         = {Offline Energy-Optimal {LLM} Serving: Workload-Based Energy Models for {LLM} Inference on Heterogeneous Systems},
+  journal       = {ACM SIGEnergy Energy Informatics Review},
+  year          = {2024},
+  volume        = {4},
+  number        = {5},
+  pages         = {113--119},
+  doi           = {10.1145/3727200.3727217},
+  eprint        = {2407.04014},
+  archiveprefix = {arXiv}
+}
+
+% Timescales of O-RAN control: the non-RT RIC runs rApps in loops longer than
+% 1 s (Section IV-A), the near-RT RIC runs xApps between 10 ms and 1 s
+% (Section II-B). Checked in the arXiv version (2202.01032).
+@article{polese2023understanding,
+  author        = {Polese, Michele and Bonati, Leonardo and D'Oro, Salvatore and Basagni, Stefano and Melodia, Tommaso},
+  title         = {Understanding {O-RAN}: Architecture, Interfaces, Algorithms, Security, and Research Challenges},
+  journal       = {IEEE Communications Surveys \& Tutorials},
+  year          = {2023},
+  volume        = {25},
+  number        = {2},
+  pages         = {1376--1411},
+  doi           = {10.1109/COMST.2023.3239220},
+  eprint        = {2202.01032},
+  archiveprefix = {arXiv}
+}
+
+% Busy agent: deadline misses of a periodic control task handled by "job
+% killed" or "job continued" (Section 5.1); job continued can raise misses by
+% self-pushing (Section 5.1.2); in the Furuta pendulum case study, job killed
+% performs worse and has unstable configurations (Figs. 7 and 8). Their Delta
+% is the update freshness (Definition 3), not DeltaSim's cost of deciding.
+@inproceedings{pazzaglia2018beyond,
+  author        = {Pazzaglia, Paolo and Pannocchi, Luigi and Biondi, Alessandro and Di Natale, Marco},
+  title         = {Beyond the Weakly Hard Model: Measuring the Performance Cost of Deadline Misses},
+  booktitle     = {30th Euromicro Conference on Real-Time Systems (ECRTS 2018)},
+  editor        = {Altmeyer, Sebastian},
+  series        = {Leibniz International Proceedings in Informatics (LIPIcs)},
+  volume        = {106},
+  publisher     = {Schloss Dagstuhl--Leibniz-Zentrum fuer Informatik},
+  year          = {2018},
+  pages         = {10:1--10:22},
+  doi           = {10.4230/LIPIcs.ECRTS.2018.10}
 }

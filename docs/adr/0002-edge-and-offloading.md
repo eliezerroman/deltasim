@@ -2,7 +2,8 @@
 
 - Status: accepted on 2026-12-17. The result of the F2 spike was added to
   the consequences on 2026-12-17. A note on the replay backend, cut from F2,
-  was added on 2026-12-21.
+  was added on 2026-12-21. Decisions 3, 4 and 7 were amended by
+  [ADR-0003](0003-llm-agents-and-scenario-b.md) on 2026-12-22.
 - Date: 2026-12-17
 - Deciders: Eliezer, advisor
 

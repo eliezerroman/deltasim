@@ -12,7 +12,7 @@ the work allows. When time runs short, scope is cut in the order of the
 | F0 Foundation | done, v0.1.0 | repo, scenario A, lockstep env, no-op agent, YAML validation, manifest, Docker images, CI | G0: same seed → same KPMs, other seed → other KPMs; wall time of a 60 s episode recorded | a colleague runs Tutorial 01 from the README alone on a clean machine |
 | F1 Control loop | done, v0.2.0 | ControlBridge (t_apply), typed actions, `applied.csv`, degradations, log schema v1, heuristic xApp, replay backend | G1: an action sent with 500 ms delay is applied at the right simulated instant; the heuristic xApp beats a fixed 50/50 split without degradations, and every configured degradation reaches the agent, changes what it does and is recorded in the log | someone adds an agent following the how-to in under an hour; the replay tutorial runs without Docker |
 | F2 Edge and offloading | done, v0.3.0 | SimPy edge model (tasks and task classes, FIFO nodes, N hosts such as MEC and cloud), hardware profiles v0 (measured and theoretical, a source for every value), radio energy with promotion and tail, TaskOffloadApp over TCP with event-driven pauses, placement by policy (default) or per task, `tasks.csv` and `edge_state.csv` ([ADR-0002](docs/adr/0002-edge-and-offloading.md)) | G2: every task has its latency by component, energy and node load recorded; offloading latency rises when SINR falls, with no rule written for it | a new hardware profile is a YAML file, validated with clear errors |
-| F3 LLM agents, scenario B | next | inference client + response cache, Δ from tokens and profile, busy agent, LLM rApp, device agent, shadow agent | G3: scenarios A and B run end to end with 3 seeds; a rerun with a full cache reproduces them without the LLM server | someone reproduces a scenario B figure from the published cache without a GPU |
+| F3 LLM agents, scenario B | in progress | inference client + response cache, Δ from tokens and profile, busy agent, LLM rApp, device agent, shadow agent, scenario B with sourced links to the MEC and the cloud ([ADR-0003](docs/adr/0003-llm-agents-and-scenario-b.md)) | G3: scenarios A and B run end to end with 3 seeds; a rerun with a full cache reproduces them without the LLM server, byte for byte; every decision's Δ matches its tokens and profile; the node's queue shows in Δ | someone reproduces a scenario B figure from the published cache without a GPU |
 | F4 Scenario C, pilot | planned | negotiation protocol, scenario C, `deltasim sweep`, `deltasim collect`, pilot campaign, power analysis | G4: every hypothesis has an effect estimate with a confidence interval; seeds for the final campaign computed | a sweep starts with one command and resumes after a crash |
 | F5 Campaign, release | planned | final campaign, figures from logs, v1.0.0 with DOI | G5: every dissertation figure regenerates with one command from published logs | someone outside regenerates one figure from the published logs |
 
@@ -74,8 +74,24 @@ the work allows. When time runs short, scope is cut in the order of the
   with the advisor. The usability criterion is checked later, as decided
   on 2026-12-16, with the how-to
   [add a hardware profile](docs/how-to/add-a-hardware-profile.md).
-- **Next: F3**, LLM agents and scenario B. As in F2, its decisions come
-  first, in the repository, before the code.
+- **F3**, LLM agents and scenario B, as decided in
+  [ADR-0003](docs/adr/0003-llm-agents-and-scenario-b.md) on 2026-12-22,
+  comes in this order:
+  1. these decisions in the repository (ADR-0003, roadmap,
+     `docs/references.bib`);
+  2. a throwaway spike with a real LLM server (`studies/f3-spike`): the
+     server on CPU in compose, the wall time and memory of the candidate
+     models, the size of a prompt, record and replay through the cache; the
+     models are downloaded from Hugging Face;
+  3. the inference client and the response cache;
+  4. LLM profiles and Δ from tokens, `runs_on`, inference in the node's
+     queue, `decisions.csv`;
+  5. the busy agent;
+  6. the LLM agents: the LLM rApp, the device agent and the shadow agent in
+     its two uses;
+  7. scenario B and tutorial 04 (scenario B from the published cache, with
+     no GPU);
+  8. gate G3 (`studies/f3-gate`) and v0.4.0, with the cache on Zenodo.
 
 ## Cut list (first to go first)
 
@@ -93,6 +109,14 @@ tables stay); admission by memory; tasks in the replay backend (replay keeps
 the RAN only); the `greedy-latency` agent (the example in the how-to stays).
 Never cut in F2: the two placement modes, the two profile modes and the exact
 synchronisation of ns-3 and SimPy.
+
+Within F3, first to go first: the theoretical mode of the LLM profile (the
+measured mode stays); joules per token in the LLM profile (the node's power
+times the inference time stays); inference in the node's queue (the agent
+gets a processor of its own); the device agent (the rApp in the cloud and at
+the MEC keeps the cloud vs edge comparison). Never cut in F3: the response
+cache with its `replay` mode, Δ from tokens and profile, the busy agent, the
+shadow agent in its two uses and the cloud vs edge comparison.
 
 ## After 1.0
 

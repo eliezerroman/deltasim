@@ -32,6 +32,11 @@ t_apply = t_dec + agent delay + d_obs + Δ + d_action
 | Δ | The agent's decision time. | `decision_ms` of the agent in the experiment | `decision_ms` |
 | d_action | How long the action takes to reach the network. | `action-delay` | `action_delay_ms` |
 
+From F3, Δ can also be computed for each decision, from the tokens of an
+LLM's answer and the profile of the hardware the agent runs on
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 5); this
+is not implemented yet.
+
 `delay_ms` in `actions.csv` is their sum, and `t_apply_ms = t_dec_ms +
 delay_ms`; `t_applied_ms` is when ns-3 really applied the action. ns-3
 schedules it with nanosecond resolution, and the run fails if any action was
@@ -61,7 +66,10 @@ degradations are shared by all agents.
 
 An agent must finish deciding before its next observation: Δ ≤ `period_ms`.
 An agent still busy when the next observation arrives (which would have to
-skip or queue it) is not modelled yet.
+skip or queue it) is not modelled yet. F3 will model it
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2): a busy
+agent skips the steps that arrive meanwhile and then decides on the newest
+observation.
 
 ## Deciding per task
 
@@ -99,7 +107,9 @@ example in ns-3: every upload starts 35 ms after its task arrived.
 
 Each decision is independent. Δ is the time to decide one task, and two tasks
 that arrive together are decided at once, each with its own Δ: an agent busy
-with one task while another waits is not modelled yet.
+with one task while another waits is not modelled yet. In F3, tasks will
+wait for a busy agent in FIFO order
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2).
 
 ## What the agent knows
 
@@ -133,4 +143,5 @@ whenever both are possible.
 - Lost actions.
 - Different observation or action delays per agent.
 - An agent that is still deciding when its next observation arrives, or,
-  per task, when the next task arrives (a queue of decisions).
+  per task, when the next task arrives (a queue of decisions); planned for
+  F3 in [ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2.

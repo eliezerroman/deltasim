@@ -1,0 +1,290 @@
+# ADR-0003: LLM agents, the cost of deciding and scenario B (F3)
+
+- Status: accepted on 2026-12-22. The result of the F3 spike will be added
+  to the consequences.
+- Date: 2026-12-22
+- Deciders: Eliezer
+
+## Context
+
+In F3, Δ, the time an agent takes to decide, stops being a number fixed in
+the experiment. Each decision of an LLM agent costs the time and the energy
+of processing its tokens on the hardware where the agent runs, and that cost
+goes into simulated time. Facts checked before deciding:
+
+- Today Δ is `decision_ms`, fixed per agent in the experiment, and each
+  action takes effect at t_apply = t_dec + agent delay + d_obs + Δ + d_action
+  ([time model](../explanation/time-model.md)). `deltasim validate` refuses
+  Δ longer than the agent's `period_ms`, because an agent still busy when its
+  next observation arrives is not modelled (`src/deltasim/config/loader.py`).
+- `Agent.placement` (device, MEC or cloud) is a class attribute that no code
+  reads. At most one agent per experiment may decide per task.
+- [ADR-0001](0001-structural-decisions.md) (decision 3) already plans the LLM
+  cache as a Zenodo file listed in `data/registry.toml` with its SHA-256.
+- An LLM server does not promise the same answer twice. The documentation of
+  the llama.cpp server
+  ([tools/server/README.md](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md),
+  read on 2026-12-22) warns that reusing the prompt's prefix (`cache_prompt`,
+  on by default) can make results nondeterministic. The same server speaks
+  the OpenAI-compatible `POST /v1/chat/completions`, returns the token counts
+  in `usage`, takes a JSON schema for the answer in `response_format`, and is
+  published as the images `ghcr.io/ggml-org/llama.cpp:server` (CPU) and
+  `:server-cuda`.
+- Inference has two phases. Prefill processes the whole prompt at once;
+  decode generates one token at a time. In a roofline analysis of
+  Llama-2-7b, most prefill layers are compute-bound and every decode layer is
+  memory-bound ([Yuan et al., 2024](https://doi.org/10.48550/arXiv.2402.16363),
+  Section 2.2, Table 1). The phases also draw power differently: the prompt
+  phase's power rises with the batch size and the token phase's does not
+  ([Patel et al., 2024](https://doi.org/10.1109/ISCA59077.2024.00019),
+  Section III-F, Figure 8, Insights V and VI).
+- A forward pass of a Transformer costs about 2N operations per token, with
+  N the parameters outside the embeddings, plus a term that grows with the
+  context ([Kaplan et al., 2020](https://doi.org/10.48550/arXiv.2001.08361),
+  Section 2.1, Equation 2.2 and Table 1).
+- Prefill and generation throughput, in tokens per second, and the energy
+  per token have been measured on phones
+  ([Laskaridis et al., 2024](https://doi.org/10.1145/3636534.3690668),
+  Section 5.2.2, Figures 3 and 4) and on Jetson boards in several power modes
+  (Section 5.5, Figure 11). Energy per token and per response has been
+  measured on V100 and A100 server GPUs
+  ([Samsi et al., 2023](https://doi.org/10.1109/HPEC58863.2023.10363447),
+  Section IV). Models of energy and runtime fitted to input and output tokens
+  need an interaction term, input × output
+  ([Wilkins et al., 2024](https://doi.org/10.1145/3727200.3727217),
+  Section 6.2, Equations 6 and 7).
+- In O-RAN, the non-RT RIC runs rApps in control loops longer than 1 s; the
+  near-RT RIC runs xApps in loops between 10 ms and 1 s
+  ([Polese et al., 2023](https://doi.org/10.1109/COMST.2023.3239220),
+  Sections II-B and IV-A).
+- Pazzaglia et al. compare two common ways of handling a job of a periodic
+  control task that misses its deadline: killing it, or letting it finish,
+  with pending jobs served in FIFO order
+  ([Pazzaglia et al., 2018](https://doi.org/10.4230/LIPIcs.ECRTS.2018.10),
+  Section 5.1). In their case study, a Furuta pendulum, killing gave a worse
+  performance and some unstable configurations (Figures 7 and 8); letting
+  jobs continue can raise the number of misses, which they call
+  self-pushing (Section 5.1.2).
+- The roadmap names the shadow agent, the device agent and scenario B, and
+  never cuts the shadow agent, but the repository does not define them.
+- The author's machine has no GPU and 16 GB of RAM. A server with a GPU may
+  be used once there is a stable version.
+- Meeting with the advisor on 2026-12-16: the gates up to F3 are functional
+  checks, not experiments.
+
+## Decisions
+
+1. **The shadow agent is a measuring instrument with two uses.** A shadow
+   asks an agent's question again, logs the answer and never applies it. It
+   costs no simulated time, occupies no node and needs no LLM profile. An
+   agent may have one or more shadows, and each shadow chooses a model and an
+   observation:
+
+   | Shadow | Model | Observation | What it measures |
+   | --- | --- | --- | --- |
+   | observation | the agent's | the newest true observation at t_apply (t_leave per task), with no degradation and no delay | how much the degradations and the decision's delay change the answer |
+   | model | another, usually larger (8B in place of 1B, for example) | the one the agent saw at t_dec | how much the model changes the answer, as on a device that holds only the smaller model |
+   | combined (optional) | another | the newest true observation at t_apply | the distance to an ideal agent: larger model, perfect and fresh information |
+
+   The validator refuses the agent's model with the agent's observation: the
+   cache key would be the same, and so the answer. Each shadow logs whether it
+   agrees with the agent. The shadows do not change the network, so one run
+   measures both uses on the same trajectory; what the other decision would
+   have done to the network is measured by runs with the same seed, one with
+   `decision_ms: 0` (the effect of Δ) and one with the larger model as the
+   agent (the effect of the model). On hardware that cannot hold that model,
+   its Δ comes from the theoretical mode of decision 5, marked as a
+   hypothesis. Rejected: a copy of the agent with Δ = 0 deciding at the same
+   instant on the same observation (with no degradation it gives the same
+   answers); another agent, such as `greedy-latency`, logged alongside.
+2. **A busy agent skips in the policy mode and queues in the per-task
+   mode.** An agent decides one thing at a time, and a decision in progress
+   always finishes. In the policy mode, the steps that arrive while the agent
+   is busy are skipped and logged with the reason `busy`; when free, the
+   agent decides on the newest observation. In the per-task mode, tasks wait
+   for the agent in FIFO order, and
+
+   ```text
+   t_leave = max(t_arrival, t_free) + agent delay + d_obs + Δ + d_action
+   ```
+
+   with t_free the end of the agent's previous decision; the wait goes to a
+   new column `agent_wait_ms` of `tasks.csv`. The rule Δ ≤ `period_ms` leaves
+   the validator. In the terms of Pazzaglia et al., the per-task mode is "job
+   continued"; the policy mode lets the decision in progress continue too,
+   but skips the steps released meanwhile instead of queueing them, so no
+   backlog builds up. Killing the decision in progress ("job killed") and a
+   limit on a task's wait are designed extensions, with no code. Rejected: a
+   queue in both modes (in the policy mode it grows without bound whenever
+   the mean Δ exceeds the period); skipping in both (a task would run on its
+   device with no answer).
+3. **Inference occupies the node where the agent runs.** It is a job in that
+   node's FIFO queue (ADR-0002, decision 7), competing with tasks for the c
+   slots, and its wait t_queue is part of Δ. A busy MEC slows the rApp down,
+   and the rApp slows the MEC's tasks down, with no rule written for either.
+   Rejected: a processor of the agent's own (t_queue = 0), which stays as the
+   fallback of F3's cut list.
+4. **Where an agent runs is a field of the experiment, `runs_on`:** `device`
+   or the name of a host in `edge.hosts`. It chooses the hardware of the LLM
+   profile and the node whose queue the inference joins. With `device`, the
+   agent has one instance per UE, deciding that UE's tasks, and its energy
+   comes from the UE's battery; the rule of at most one per-task agent becomes
+   at most one per-task agent entry. Without `runs_on`, an agent keeps
+   today's behaviour: a fixed `decision_ms`, outside any node. The class
+   attribute `placement`, which no code reads, is removed. Rejected: keeping
+   the class attribute (the same class could not run in the cloud in one
+   experiment and at the MEC in another).
+5. **The LLM profile has two modes, measured and theoretical.** It is a new
+   YAML kind, `llm`, that ties a model (name, SHA-256 of the GGUF file,
+   parameters P, bytes of the weights S) to a device profile of F2, which
+   gives the power and the slots. The measured mode has a prefill rate r_p
+   and a decode rate r_d, in tokens per second, and a fixed time t_0; the
+   theoretical mode is a roofline, with F and B the device's peak compute and
+   memory bandwidth and η_F, η_B their efficiencies:
+
+   ```text
+   measured:     Δ_inf = t_0 + n_in / r_p + n_out / r_d
+   theoretical:  Δ_inf = 2 · P · n_in / (η_F · F) + n_out · S / (η_B · B)
+   Δ = t_queue + Δ_inf
+   ```
+
+   n_in and n_out are the `usage` of the cached answer, so Δ is the same on
+   any machine; the times the server measures are logged and never used.
+   Energy is, by default, the node's power model of F2 (linear or CMOS) times
+   the inference time; a profile may give joules per token of prefill and of
+   decode instead. Every value has a source or is marked as a hypothesis, and
+   the validator checks that the agent and the profile name the same model
+   file. `decision_ms` takes a number, as today, or `profile`; LLM agents
+   default to `profile`, and with `decision_ms: 0` the same agent is the ideal
+   agent. Simplifications, documented: the whole prompt is processed at every
+   decision (reusing the KV cache across decisions is an extension); and the
+   terms that grow with the context, Kaplan et al.'s attention term and
+   Wilkins et al.'s interaction term, are left out, so a decode token costs
+   the same whatever the prompt's length (an interaction coefficient is a
+   designed extension). Rejected: the measured mode only.
+6. **Client, reference server, models and response cache.** The client
+   speaks the OpenAI-compatible `POST /v1/chat/completions`, with Python's
+   standard library and no new dependency. The reference server is
+   llama.cpp's, one service per model in `docker/compose.yaml`, with the
+   image pinned by digest and CPU only; the CUDA image is in a compose
+   profile, for a later test on a GPU server. The experiment declares its
+   models in `llm.models` (name, SHA-256 of the GGUF file, URL of the
+   server), and agents and shadows name a model. F3 uses two small open
+   models: one for the agents and a larger one for the model shadow, chosen
+   in the spike by wall time, by memory (both on the author's machine at
+   once) and by a license that allows publishing their answers; each file is
+   listed in `data/registry.toml` with its SHA-256. The cache key is the
+   SHA-256 of the request in canonical JSON: the model and its file's
+   SHA-256, the messages, the temperature, the seed, the token limit and the
+   answer's schema, and nothing of the run. The cache is an append-only JSONL
+   file, written under a file lock, in two modes:
+
+   | Mode | On a hit | On a miss |
+   | --- | --- | --- |
+   | `record` | uses the stored answer | calls the server and stores the answer |
+   | `replay` | uses the stored answer | stops the episode with an error that names the agent, the step and the key |
+
+   CI runs no LLM: tests use a fake OpenAI-compatible server and a small
+   cache in the repository. Rejected: Ollama; a commercial API (paid, needs a
+   key, closed model).
+7. **An invalid answer falls back, with no retry.** Broken JSON, a target
+   that does not exist and an answer cut by the token limit are invalid. The
+   agent falls back to a default (rApp: no action, the previous policy holds;
+   per task: the task runs on its device), Δ counts because the time was
+   spent, and each case is logged with its reason. A retry is a designed
+   extension. Rejected: one retry, counted in Δ.
+8. **Scenario B is scenario A's ns-3 program with its own YAML.**
+   `configs/scenarios/scenario-b.yaml` points to `deltasim-scenario-a` (no
+   new C++), with the edge on, a MEC and a cloud whose links have sourced
+   values, and MobileNetV2 tasks with Poisson arrivals on every UE. Its
+   variants: the LLM rApp in the cloud and at the MEC (`SetPlacement` per UE),
+   the device agent (per task), and the baselines `fixed-placement` and
+   `greedy-latency` with Δ = 0 and with a fixed Δ. The agents of the three LLM
+   variants use the same small model, so only the hardware and the node's
+   queue change Δ between them; the shadows measure the rest. The number of
+   UEs, the radius, the task rate and the simulated time are YAML defaults,
+   closed after the review of scenario A with the advisor. Pairs of models
+   for the campaign belong to F4. Rejected: a new ns-3 program (more cells,
+   handover), with more C++ and a G0 of its own.
+9. **Gate G3 is four functional checks**, in the format of G2:
+
+   | Check | What it checks | Passes if |
+   | --- | --- | --- |
+   | G3.1 End to end | scenario A with the LLM rApp on `SetLteSplit`; scenario B's rApp-cloud, rApp-MEC and device variants; 3 seeds each, in `record` | all 12 runs end `ok` |
+   | G3.2 Reproduction without the server | the same 12 runs in `replay`, with no LLM server reachable | zero cache misses, and every file byte-identical except the wall-time columns |
+   | G3.3 Every decision is consistent | Δ = wait + t_0 + prefill + decode, in ns; n_in and n_out equal the cache's; every t_apply follows the formula; no decision starts while its agent is busy; the energy matches the profile; every invalid answer fell back and was logged; every shadow used the model and the observation of its use | zero problems |
+   | G3.4 The node's queue shows in Δ | in rApp-MEC, decisions that find tasks queued wait, and tasks that find an inference wait longer | both waits show in the data, with no rule written for them |
+
+   The agreement with each shadow is reported, with no threshold. Both
+   shadows run in the rApp variants; in the device variant, which calls the
+   LLM at every task, the model shadow joins if the spike's wall time allows.
+   Rejected: G3.1 and G3.2 only, the text of the roadmap.
+
+### Outputs and reproducibility
+
+| File | New or changed | What it holds |
+| --- | --- | --- |
+| `decisions.csv` | new | one row per decision of any agent: the agent, the step or task, the instants (observation, start, end), the queue wait, prefill, decode, t_0, Δ, n_in, n_out, energy, node, the observation's age when the action is applied, cache hit or miss, the status (`ok`, `invalid`, `busy`) with its reason, and wall time; and one row per shadow and followed decision, with the shadow's name and use, model, observation, answer and agreement |
+| `llm_calls.jsonl` | new | one record per call: cache key, messages, answer, `usage` and the model the server reported (JSONL because it is nested, ADR-0001, decision 7) |
+| `tasks.csv` | changed | `agent_wait_ms` |
+| `actions.csv` | changed | `decision_id`, linking each action to its decision; `decision_ms` varies per decision |
+| `edge_state.csv` | changed | the busy time and energy of inferences per node, apart from tasks' |
+| `summary.csv` | changed | per seed: decisions, skipped steps, invalid answers, cache hits and misses, mean Δ and the agreement with each shadow |
+| `manifest.json` | changed | an `llm` section: cache mode, each model with its file's SHA-256 and server URL, the shadows of each agent, the hash of each LLM profile and prompt, and the cache's path and SHA-256 at the start and at the end |
+
+Prompts are YAML templates in `configs/prompts/` (system and user messages),
+and the observation enters them as compact text with typed fields and their
+units. In `replay`, with the same configuration, seed and cache, every file
+is byte-identical except the wall-time columns (`wall_ms` and the times of
+`episode.json`); a new test checks this on every file of a run, where the
+determinism test of today compares the KPMs only. The manifest keeps the
+server's URL and the model's name and never a credential; a commercial API
+reads its key from an environment variable.
+
+### Notation
+
+Pazzaglia et al. use Δ for the update freshness: the age, in control
+periods, of the state an output was computed from (their Definition 3). In
+DeltaSim, Δ is the cost of deciding, and the freshness is the observation's
+age when the action is applied, in milliseconds, a column of
+`decisions.csv`. They also apply every output at a fixed instant, the
+deadline (the Logical Execution Time paradigm, their Section 3.1); DeltaSim
+applies an action when its decision ends, at t_apply.
+
+## Amendments
+
+- **ADR-0001, decision 5:** LLM profiles and prompt templates join the
+  validated YAML.
+- **ADR-0002, decision 3:** in the per-task mode, a task's decision can wait
+  for its agent (decision 2 above).
+- **ADR-0002, decision 4:** a third profile kind, `llm`, ties a model to a
+  device profile.
+- **ADR-0002, decision 7:** inference jobs share the FIFO queue with tasks.
+
+## Consequences
+
+- Easier: Δ follows from each answer and from hardware with a source, the
+  same on any machine; a run with LLM agents can be repeated without a server
+  or a GPU; the cloud vs edge comparison and the cost of a smaller model come
+  from the same runs.
+- Harder: recording the cache on a CPU takes wall time, the more so with the
+  device agent (one call per task) and a model shadow (one more call per
+  decision); outputs grow; the agent interface gains an optional hook for
+  the LLM cost, while `decide(obs)` and a numeric `decision_ms` keep working.
+- The spike (`studies/f3-spike`) answers four questions before the code:
+  1. Does the reference server, in compose and on CPU only, answer within the
+     JSON schema and report `usage`?
+  2. How much wall time and memory do the candidate models for the agent and
+     for the model shadow cost on the author's machine, loaded at the same
+     time? Does each license allow publishing the answers?
+  3. How many tokens does the prompt of an observation with 6 UEs have?
+  4. Does recording and then replaying through the cache give the same run?
+     The spike uses the replay backend, which needs no ns-3.
+- Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
+  and `deltasim collect` (F4); reusing the KV cache across decisions; retries
+  after an invalid answer; delays that vary (jitter); tasks in the replay
+  backend; the real RIC with A1; a memory limit in device profiles that would
+  refuse a model too large for the device; killing a busy decision.
+- Revisit if: the spike finds that the server does not report `usage` with a
+  JSON schema; replaying is not byte-identical; recording G3 on a CPU takes
+  too long even with a short simulated time.

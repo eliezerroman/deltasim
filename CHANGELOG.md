@@ -7,6 +7,29 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+### Added
+- ADR-0003, the decisions of F3: the shadow agent as a measuring instrument
+  with two uses (the agent's model with the true observation at t_apply, and
+  another, larger model with the agent's observation), a busy agent that
+  skips steps in the policy mode and queues tasks in the per-task mode,
+  inference as a job in the queue of the node where the agent runs, a
+  `runs_on` field per agent, an LLM profile in a measured and a theoretical
+  mode, the inference client with a response cache (`record` and `replay`)
+  and llama.cpp's server on CPU as the reference, no retry after an invalid
+  answer, scenario B on scenario A's ns-3 program, the four checks of gate
+  G3, and the new outputs.
+- `docs/references.bib`: the references of F3 (Splitwise, a roofline survey
+  of LLM inference, Kaplan et al.'s scaling laws, MELTing Point, From Words to
+  Watts, Wilkins et al.'s energy models, Understanding O-RAN and Pazzaglia et
+  al. on deadline misses), each checked in the full text at the place
+  DeltaSim uses.
+
+### Changed
+- Roadmap: F3 is in progress, with its order of work, its cut list and the
+  checks of G3. ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7)
+  note the amendments of ADR-0003; the time model and the architecture point
+  to what F3 changes.
+
 ## [0.3.0] - 2026-12-21
 
 DOI: [10.5281/zenodo.25503317](https://doi.org/10.5281/zenodo.25503317).

@@ -6,7 +6,9 @@ named semaphores. Simulated time stops while Python works, so a slow agent
 costs wall time, never simulated time; the *simulated* cost of deciding (Δ)
 is added explicitly to the instant each action takes effect. Today Δ is set
 per agent in the experiment ([time model](time-model.md)); from F3 it can be
-computed from the hardware profile the agent runs on.
+computed for each decision from the tokens of an LLM's answer and the profile
+of the hardware the agent runs on
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md)).
 
 ## Components
 

@@ -10,7 +10,8 @@ Organised by what you need ([Diátaxis](https://diataxis.fr/)).
 | Explanation | understanding the design | [Architecture](explanation/architecture.md) · [Time model](explanation/time-model.md) · [Performance](explanation/performance.md) · [Decisions (ADRs)](adr/) |
 
 Reading order for a newcomer (under an hour): README → Architecture →
-Tutorial 01 → ADR-0001 → ADR-0002 (the edge model, from F2). To write an agent first, Tutorial 02 needs only
+Tutorial 01 → ADR-0001 → ADR-0002 (the edge model, from F2) → ADR-0003 (LLM
+agents and scenario B, from F3). To write an agent first, Tutorial 02 needs only
 Python.
 
 The studies behind the project's choices and gates (calibration of scenario A,

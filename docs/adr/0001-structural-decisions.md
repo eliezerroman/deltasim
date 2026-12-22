@@ -2,7 +2,9 @@
 
 - Status: accepted. Provisionally on 2026-12-13, so that F1 could start;
   confirmed with the advisor on 2026-12-17, with the amendments of
-  [ADR-0002](0002-edge-and-offloading.md) to decisions 3 and 5. The check of
+  [ADR-0002](0002-edge-and-offloading.md) to decisions 3 and 5, and of
+  [ADR-0003](0003-llm-agents-and-scenario-b.md) to decision 5 on
+  2026-12-22. The check of
   the license with Inova Unicamp (decision 9) is still open.
 - Date: 2026-12-13
 - Deciders: Eliezer, advisor
@@ -51,7 +53,8 @@ reproducible runs. Facts checked in the code before deciding:
    and degradations are code; profiles and scenarios are validated YAML.
    *Amended by ADR-0002: result quality (accuracy, for example) joins the
    extensions in code, designed but not implemented; task classes are
-   validated YAML too.*
+   validated YAML too. Amended by ADR-0003: LLM profiles and prompt
+   templates are validated YAML too.*
 6. **Configuration** with pydantic v2 models that forbid unknown fields; an
    experiment composes scenario, agents, degradations and seeds by reference,
    with `--set` overrides. Rejected: Hydra (implicit composition rules).

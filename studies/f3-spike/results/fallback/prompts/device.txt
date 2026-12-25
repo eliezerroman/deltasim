@@ -1,0 +1,31 @@
+[system]
+You are an agent on a user's device in a 5G network with a MEC host near the base station and a cloud host farther away. For each task, you choose where it runs: on the device, at the MEC or in the cloud. A task that runs elsewhere first uploads its input over the radio and then downloads its result. Answer only with JSON that follows the schema.
+
+[user]
+Time: 5000 ms. Task 17 of class mobilenetv2-224: input 150528 bytes, result 4000 bytes, deadline 200 ms.
+Your radio: NR SINR 77.4 dB, LTE SINR  dB, PDCP downlink throughput 10.48 Mb/s.
+Nodes: slots, busy slots, queued tasks, wait for a free slot (ms), execution time of this class (ms).
+node,slots,busy,queued,wait_ms,exec_ms
+device,1,1,0,140.0,180.0
+mec,4,3,2,35.5,20.0
+cloud,16,2,0,0.0,5.0
+Where does this task run?
+
+[JSON schema]
+{
+  "type": "object",
+  "properties": {
+    "target": {
+      "type": "string",
+      "enum": [
+        "device",
+        "mec",
+        "cloud"
+      ]
+    }
+  },
+  "required": [
+    "target"
+  ],
+  "additionalProperties": false
+}

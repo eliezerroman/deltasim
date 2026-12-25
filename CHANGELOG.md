@@ -23,6 +23,16 @@ break compatibility; configs and outputs carry their own `schema_version`.
   Watts, Wilkins et al.'s energy models, Understanding O-RAN and Pazzaglia et
   al. on deadline misses), each checked in the full text at the place
   DeltaSim uses.
+- Study `studies/f3-spike`: a throwaway spike with llama.cpp's server on CPU
+  in compose, pinned by digest, and five open models (Qwen3 and Qwen2.5,
+  Apache 2.0) pinned by commit and SHA-256. It checks that answers keep to a
+  JSON schema and carry `usage`, the size of a prompt with 6 UEs, and
+  recording and replaying an LLM rApp through a response cache over the
+  replay backend. It also measures the wall time and memory of the models
+  loaded in pairs, in a cloud container and on the author's machine, and
+  fits the measured mode of the LLM profile. Its result is in ADR-0003:
+  Qwen3-1.7B for the agents and Qwen3-8B for the model shadow.
+  `data/models/` keeps the downloaded models out of git.
 
 ### Changed
 - Roadmap: F3 is in progress, with its order of work, its cut list and the

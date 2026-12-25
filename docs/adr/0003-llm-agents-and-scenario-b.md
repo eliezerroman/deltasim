@@ -1,7 +1,8 @@
 # ADR-0003: LLM agents, the cost of deciding and scenario B (F3)
 
-- Status: accepted on 2026-12-22. The result of the F3 spike will be added
-  to the consequences.
+- Status: accepted on 2026-12-22. The result of the F3 spike was added to
+  the consequences on 2026-12-22, and its measurement on the author's
+  machine on 2026-12-25.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -280,6 +281,59 @@ applies an action when its decision ends, at t_apply.
   3. How many tokens does the prompt of an observation with 6 UEs have?
   4. Does recording and then replaying through the cache give the same run?
      The spike uses the replay backend, which needs no ns-3.
+- Spike result ([studies/f3-spike](../../studies/f3-spike/README.md),
+  2026-12-22 and 2026-12-25): the decisions stand. Functional checks with
+  llama.cpp build b13597 and five models of the Qwen3 and Qwen2.5 families,
+  all Apache 2.0, in Q4_K_M. Questions 1, 3 and 4 ran in a cloud container
+  with 4 vCPUs and no GPU; question 2 ran there and on the author's machine
+  (a Ryzen 5 5500 with 6 cores, 16 GB and no GPU).
+  - Every answer kept to the JSON schema and reported `usage` and
+    `timings`, CPU only: 50 rApp and 10 device requests per model of the
+    recommended pair, and 20 and 5 per model of the others.
+  - The prompt of an observation with 6 UEs has 358 to 426 tokens for the
+    rApp and 279 to 285 for the device agent, with the system message and
+    the chat template. In each pair, both models count the same tokens.
+  - Recording and then replaying through the cache gives the same run, with
+    no server reachable, and two recordings from an empty cache give the
+    same answers.
+  - The models of decision 6 are Qwen3-1.7B for the agents and Qwen3-8B for
+    the model shadow. On the author's machine, with both loaded, 9.25 GB of
+    16.6 GB stayed available. The Qwen2.5 pair (1.5B and 7B) and Qwen3-4B
+    passed the same checks in the container, and stay as alternatives.
+  - Decoding slows down as the input grows. On the author's machine, a
+    decode token costs 2 to 5% more at 512 tokens in than at 128, about the
+    size of F3's prompts, and 19 to 39% more at 2048. Decision 5 leaves this
+    term out. Fitted to the calls with 128 and 512 tokens in, the measured
+    mode is within 6% of each of them. Fitted to the whole grid, up to 2048
+    tokens in, it overestimates those calls by 5 to 17%.
+  - With the author's profile, an rApp call takes about 3.5 s on the 1.7B
+    and 13 s on the 8B, and a device call 1.7 s and 7.4 s. Recording G3
+    (decision 9) then takes at most about 410 s of wall time per simulated
+    second, or 674 s with the model shadow in the device variant. 8 hours
+    hold 70 s and 43 s of simulated time. The model shadow joins the device
+    variant if the simulated time closed with the advisor (decision 8) is
+    about 40 s or less.
+- What PRs 3 to 6 must do because of the spike:
+  - Turn thinking off in every request (`chat_template_kwargs:
+    {enable_thinking: false}`), as part of the cached request. With the
+    chat template's default, Qwen3 thinks before it answers: 7 to 10 times
+    the output tokens, and an answer can run out of tokens before its JSON.
+  - Run each server with `--cache-ram 0`. By default, llama.cpp's server
+    keeps up to 8 GiB of past prompts in RAM, so the caches of two servers
+    alone could take all of a 16 GB machine. The slot still reuses the
+    prefix it shares with the last request.
+  - Take n_in from `usage.prompt_tokens`, never less `cached_tokens`: that
+    field counts the prompt tokens the server reused from its previous
+    request, so it depends on the server's state, and two recordings of the
+    same run differed in it.
+  - Fit r_p and r_d of the measured mode to the server's timings of each
+    phase, on calls with the input sizes of the agents' prompts, and record
+    that range in the profile. A regression on the wall time alone gives a
+    negative t_0.
+  - Have the rApp answer with a list of fractions in the order of its
+    table: 46 output tokens on average, against 122 with one object per UE.
+  - Count a server's own memory (`RssAnon`), not what `docker stats` shows,
+    which adds the pages of the mapped GGUF file.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

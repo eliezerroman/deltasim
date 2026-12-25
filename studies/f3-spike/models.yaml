@@ -1,0 +1,63 @@
+# Candidate models of the F3 spike (ADR-0003, decision 6), downloaded by
+# `spike.py fetch` from Hugging Face into data/models/ (not in git).
+#
+# Each file is fetched from https://huggingface.co/<repo>/resolve/<revision>/<file>,
+# a fixed commit of the repository, and checked against its size and SHA-256.
+# Revisions, sizes, SHA-256 and licenses were read from the Hugging Face API on
+# 2026-12-22. None of these repositories asks you to accept terms before the
+# download. All the files are Q4_K_M quantizations.
+#
+# The repository of Qwen3-1.7B from Qwen has only Q8_0, so its Q4_K_M comes from
+# ggml-org, the organization of llama.cpp.
+pairs:
+  recommended: [qwen3-1.7b, qwen3-8b]
+  fallback: [qwen2.5-1.5b-instruct, qwen2.5-7b-instruct]
+models:
+  - name: qwen3-1.7b
+    role: agent
+    repo: ggml-org/Qwen3-1.7B-GGUF
+    revision: daeb8e2d528a760970442092f6bf1e55c3b659eb
+    license: apache-2.0
+    files:
+      - file: Qwen3-1.7B-Q4_K_M.gguf
+        size: 1282439264
+        sha256: d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5
+  - name: qwen3-8b
+    role: shadow
+    repo: Qwen/Qwen3-8B-GGUF
+    revision: 7c41481f57cb95916b40956ab2f0b139b296d974
+    license: apache-2.0
+    files:
+      - file: Qwen3-8B-Q4_K_M.gguf
+        size: 5027783488
+        sha256: d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+  - name: qwen3-4b
+    role: shadow (if 8B does not fit)
+    repo: Qwen/Qwen3-4B-GGUF
+    revision: bc640142c66e1fdd12af0bd68f40445458f3869b
+    license: apache-2.0
+    files:
+      - file: Qwen3-4B-Q4_K_M.gguf
+        size: 2497280256
+        sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
+  - name: qwen2.5-1.5b-instruct
+    role: agent (fallback pair)
+    repo: Qwen/Qwen2.5-1.5B-Instruct-GGUF
+    revision: 91cad51170dc346986eccefdc2dd33a9da36ead9
+    license: apache-2.0
+    files:
+      - file: qwen2.5-1.5b-instruct-q4_k_m.gguf
+        size: 1117320736
+        sha256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+  - name: qwen2.5-7b-instruct
+    role: shadow (fallback pair)
+    repo: Qwen/Qwen2.5-7B-Instruct-GGUF
+    revision: bb5d59e06d9551d752d08b292a50eb208b07ab1f
+    license: apache-2.0
+    files:
+      - file: qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+        size: 3993201344
+        sha256: dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db
+      - file: qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf
+        size: 689872288
+        sha256: 539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a

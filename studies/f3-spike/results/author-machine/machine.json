@@ -1,0 +1,54 @@
+{
+  "machine": {
+    "cpu": "AMD Ryzen 5 5500",
+    "logical_cpus": 12,
+    "physical_cores": 6,
+    "mem_total_gb": 16.63,
+    "kernel": "6.8.0-149-generic",
+    "python": "3.11.18",
+    "docker": "29.10.2"
+  },
+  "servers": {
+    "agent": {
+      "model": "qwen3-1.7b",
+      "file": "Qwen3-1.7B-Q4_K_M.gguf",
+      "build": "b13597-cbaade73f",
+      "n_ctx": 4096,
+      "slots": 1,
+      "first_call_ms": 542.9
+    },
+    "shadow": {
+      "model": "qwen3-8b",
+      "file": "Qwen3-8B-Q4_K_M.gguf",
+      "build": "b13597-cbaade73f",
+      "n_ctx": 4096,
+      "slots": 1,
+      "first_call_ms": 2301.9
+    }
+  },
+  "memory": {
+    "available_gb_at_start": 9.37,
+    "containers_at_start": {
+      "f3-spike-agent-1": {
+        "anon_gb": 1.21,
+        "file_gb": 1.29
+      },
+      "f3-spike-shadow-1": {
+        "anon_gb": 4.02,
+        "file_gb": 5.02
+      }
+    },
+    "available_gb_at_end": 9.25,
+    "containers_at_end": {
+      "f3-spike-agent-1": {
+        "anon_gb": 1.27,
+        "file_gb": 1.29
+      },
+      "f3-spike-shadow-1": {
+        "anon_gb": 4.14,
+        "file_gb": 5.02
+      }
+    }
+  },
+  "wall_s": 1355.7
+}

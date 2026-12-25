@@ -12,6 +12,8 @@ build/
 runs/*
 !runs/.gitkeep
 data/cache/
+# GGUF files of the F3 spike (studies/f3-spike/models.yaml)
+data/models/
 # Editors / OS
 .idea/
 .vscode/

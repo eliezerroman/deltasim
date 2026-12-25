@@ -1,0 +1,19 @@
+runs,file,identical,without_wall_time
+record-a vs replay-a,config.resolved.yaml,True,True
+record-a vs replay-a,manifest.json,False,True
+record-a vs replay-a,seed-0001/actions.csv,True,True
+record-a vs replay-a,seed-0001/episode.json,False,True
+record-a vs replay-a,seed-0001/observations.csv,True,True
+record-a vs replay-a,seed-0001/steps.csv,False,True
+record-a vs replay-a,summary.csv,False,True
+record-a vs replay-a,decisions.jsonl (agent log),True,True
+record-a vs replay-a,decisions.jsonl without cached_tokens,True,True
+record-a vs record-b,config.resolved.yaml,False,False
+record-a vs record-b,manifest.json,False,False
+record-a vs record-b,seed-0001/actions.csv,True,True
+record-a vs record-b,seed-0001/episode.json,False,True
+record-a vs record-b,seed-0001/observations.csv,True,True
+record-a vs record-b,seed-0001/steps.csv,False,True
+record-a vs record-b,summary.csv,False,True
+record-a vs record-b,decisions.jsonl (agent log),True,True
+record-a vs record-b,decisions.jsonl without cached_tokens,True,True

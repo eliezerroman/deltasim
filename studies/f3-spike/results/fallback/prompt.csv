@@ -1,0 +1,13 @@
+role,model,prompt,t_ms,chars,prompt_tokens,template_tokens,user_tokens
+agent,qwen2.5-1.5b-instruct,rapp,100,885,358,358,256
+agent,qwen2.5-1.5b-instruct,device,100,763,279,279,185
+agent,qwen2.5-1.5b-instruct,rapp,5000,929,408,408,306
+agent,qwen2.5-1.5b-instruct,device,5000,765,281,281,187
+agent,qwen2.5-1.5b-instruct,rapp,9900,937,416,416,314
+agent,qwen2.5-1.5b-instruct,device,9900,765,281,281,187
+shadow,qwen2.5-7b-instruct,rapp,100,885,358,358,256
+shadow,qwen2.5-7b-instruct,device,100,763,279,279,185
+shadow,qwen2.5-7b-instruct,rapp,5000,929,408,408,306
+shadow,qwen2.5-7b-instruct,device,5000,765,281,281,187
+shadow,qwen2.5-7b-instruct,rapp,9900,937,416,416,314
+shadow,qwen2.5-7b-instruct,device,9900,765,281,281,187

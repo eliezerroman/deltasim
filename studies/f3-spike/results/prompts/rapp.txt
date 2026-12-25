@@ -1,0 +1,34 @@
+[system]
+You are an rApp in the non-real-time RIC of a 5G network in EN-DC: every UE is connected to an LTE cell and to an NR cell. Each time you are called, you choose, for every UE, the fraction of its downlink packets sent over LTE; the rest goes over NR. 0 sends everything over NR, 1 everything over LTE. Answer only with JSON that follows the schema.
+
+[user]
+Time: 5000 ms. Report of each UE over the last period: NR SINR (dB), NR RLC buffer (bytes), LTE SINR (dB), PDCP downlink throughput (Mb/s), PDCP delay (ms), packets sent over LTE and over NR, and the current LTE fraction.
+imsi,nr_sinr_db,nr_buffer_bytes,lte_sinr_db,pdcp_mbps,pdcp_delay_ms,lte_packets,nr_packets,lte_fraction
+1,77.4,0,,10.48,3.54,47,53,0.50
+2,17.7,0,,10.48,4.33,50,50,0.50
+3,25.2,0,,10.48,4.00,49,51,0.50
+4,18.4,0,,10.48,4.04,46,54,0.50
+5,20.4,0,,10.48,4.48,56,44,0.50
+6,13.0,79,,10.48,4.15,51,49,0.50
+Return the LTE fraction of every UE, in the order of the table.
+
+[JSON schema]
+{
+  "type": "object",
+  "properties": {
+    "lte_fraction": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    }
+  },
+  "required": [
+    "lte_fraction"
+  ],
+  "additionalProperties": false
+}

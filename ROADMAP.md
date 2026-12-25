@@ -82,10 +82,10 @@ the work allows. When time runs short, scope is cut in the order of the
   2. a throwaway spike with a real LLM server (`studies/f3-spike`): the
      server on CPU in compose, the wall time and memory of the candidate
      models, the size of a prompt, record and replay through the cache; the
-     models are downloaded from Hugging Face (run on 2026-12-22 in a cloud
-     container: [studies/f3-spike](studies/f3-spike/README.md); the wall
-     time and memory on the author's machine are pending, and its result
-     and what PRs 3 to 6 must do because of it are in ADR-0003);
+     models are downloaded from Hugging Face (done on 2026-12-25, in a cloud
+     container and on the author's machine:
+     [studies/f3-spike](studies/f3-spike/README.md); its result and what PRs
+     3 to 6 must do because of it are in ADR-0003);
   3. the inference client and the response cache;
   4. LLM profiles and Δ from tokens, `runs_on`, inference in the node's
      queue, `decisions.csv`;

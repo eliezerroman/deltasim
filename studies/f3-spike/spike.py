@@ -779,9 +779,16 @@ def cmd_fit(args: argparse.Namespace) -> None:
     et al. in n_in × n_out, which the profile leaves out (ADR-0003, decision
     5). The table shows how far the profile is from each call and how much a
     token of decode costs at the shortest and at the longest input.
+
+    With --n-in, only the calls with those input sizes are used, for example
+    the sizes of the agents' prompts; the files then say so in their names.
     """
     with (args.dir / "measure.csv").open() as fh:
         rows = list(csv.DictReader(fh))
+    if args.n_in:
+        rows = [r for r in rows if int(r["n_in"]) in args.n_in]
+        if not rows:
+            raise SystemExit(f"no calls with n_in in {args.n_in} in {args.dir / 'measure.csv'}")
     lines = [
         "| model | t_0 (ms) | r_p (tokens/s) | r_d (tokens/s) | profile vs wall time, "
         "median and largest error | decode ms/token at the shortest and longest input | "
@@ -848,9 +855,10 @@ def cmd_fit(args: argparse.Namespace) -> None:
         )
     table = "\n".join(lines)
     print(table)
-    (args.dir / "fit.md").write_text(table + "\n")
-    (args.dir / "fit.json").write_text(json.dumps(out, indent=2) + "\n")
-    print(f"wrote {args.dir / 'fit.md'} and fit.json")
+    name = "fit" + "".join(f"-{n}" for n in sorted(args.n_in or []))
+    (args.dir / f"{name}.md").write_text(table + "\n")
+    (args.dir / f"{name}.json").write_text(json.dumps(out, indent=2) + "\n")
+    print(f"wrote {args.dir / name}.md and {name}.json")
 
 
 # --------------------------------------------------------------------- main
@@ -935,6 +943,13 @@ def main(argv: list[str] | None = None) -> None:
         default=[285, 11],
         metavar=("N_IN", "N_OUT"),
         help="tokens of a device call (default: the largest of questions 1 and 3)",
+    )
+    p.add_argument(
+        "--n-in",
+        type=int,
+        nargs="+",
+        metavar="N",
+        help="fit only the calls with these input sizes (default: all)",
     )
     p.set_defaults(func=cmd_fit)
 

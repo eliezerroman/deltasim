@@ -90,26 +90,33 @@ uv run python studies/f3-spike/spike.py fit studies/f3-spike/results/my-machine
 ```
 
 ```bash
+uv run python studies/f3-spike/spike.py fit studies/f3-spike/results/my-machine --n-in 128 512
+```
+
+```bash
 docker compose -f studies/f3-spike/compose.yaml down
 ```
 
 `compose.yaml` explains how to start another pair. In this container, with
 the recommended pair, `server` took about 25 minutes, `prompt` 1 minute,
-`cache` 3 minutes and `measure` 30 minutes. `measure` needs the machine
+`cache` 3 minutes and `measure` 30 minutes (23 minutes on the author's
+machine). The second `fit` uses only the calls with 128 and 512 tokens in,
+about the size of F3's prompts. `measure` needs the machine
 otherwise idle, because it measures wall time. `fetch` resumes a download
 that was cut, and checks the SHA-256 of every file it downloads.
 
 ## Results
 
 The results come from DeltaSim at commit 6befdec plus this study, and from
-llama.cpp build b13597, on 2026-12-22. Two machines ran them:
+llama.cpp build b13597, on 2026-12-22 and 2026-12-25. Two machines ran them:
 - **This cloud container** (`results/` and `results/cloud-container/`): 4
   vCPUs of an Intel Xeon at 2.10 GHz, 16.9 GB of memory, no GPU, with its
   CPU shared with other machines. It ran questions 1, 3 and 4, and a
   preview of question 2.
-- **The author's machine** (`results/author-machine/`): a Ryzen 5 5500
-  with 6 cores, 16 GB, no GPU. It runs question 2 for the recommended pair;
-  its results are pending.
+- **The author's machine** ([`results/author-machine/`](results/author-machine/)):
+  an AMD Ryzen 5 5500 with 6 cores and 12 threads, 16.6 GB of memory, no
+  GPU, Linux 6.8 and Docker 29.10. It ran question 2 for the recommended
+  pair.
 
 ### 1. The server answers within the schema and reports `usage`: yes
 
@@ -232,8 +239,30 @@ The table gives the profile's time for the largest calls of questions 1 and
   fast, and its decode slows down less with the input. It also takes 1 GB
   less memory, but its rApp answers are longer (54 output tokens against 46).
 
-The author's machine: pending. Its numbers will replace the preview's in
-the estimate below.
+On the author's machine, with the recommended pair and the same grid
+([`results/author-machine/`](results/author-machine/)), the two fits are:
+
+| Model | Calls fitted | r_p (tokens/s) | r_d (tokens/s) | Profile vs wall time: median, largest error | Decode ms/token at 128, 512 and 2048 tokens in | rApp call (420 in, 55 out) | Device call (285 in, 11 out) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3-1.7b | all | 208 | 24.8 | 9%, 17% | 34, 36, 48 | 4.2 s | 1.8 s |
+| qwen3-1.7b | 128 and 512 in | 224 | 27.8 | 1%, 6% | 34, 36 | 3.9 s | 1.7 s |
+| qwen3-8b | all | 47 | 6.5 | 5%, 9% | 141, 143, 168 | 17.4 s | 7.8 s |
+| qwen3-8b | 128 and 512 in | 49 | 6.9 | 1%, 3% | 141, 143 | 16.4 s | 7.4 s |
+
+- **The 8B fits next to the 1.7B.** With both loaded, 9.37 GB of the
+  16.6 GB were available, and 9.25 GB after the grid. The servers' own
+  memory was 1.27 GB and 4.14 GB, and the pages of the mapped GGUF files
+  1.29 GB and 5.02 GB.
+- **The machine was quiet.** The three repetitions of a call differ by at
+  most 6% (the 1.7B) and 1% (the 8B), against 23 to 36% in this container.
+- **The profile fits best on the sizes the agents use.** Fitted to the
+  whole grid, it overestimates every call with 128 or 512 tokens in, by 5
+  to 17%, and underestimates the calls with 2048 tokens in. This is the
+  slowdown of decoding as the input grows (39% and 19% at 2048 tokens).
+  Fitted to the calls with 128 and 512 tokens in, about the size of F3's
+  prompts, it is within 6% of every one of them.
+- **The author's machine is faster than this container:** it decodes 1.6 to
+  1.7 times as fast, and prefills 15 to 21% faster.
 
 **Licenses:** all five models are Apache 2.0, on each repository and in
 Qwen's README. Apache 2.0 has no clause about the answers a model gives, so
@@ -250,27 +279,33 @@ rate of the F2 examples), one simulated second costs:
 - each of the 3 device runs, 12 tasks with 2 calls each, plus 12 calls of
   the model shadow if it joins.
 
-The wall time of a call, as question 1 measured it (with the server's
-prompt reuse), is 3.9 s for the 1.7B's rApp call and 12.6 s for the 8B's;
-1.8 s and 7.3 s for device calls. ns-3 takes up to 9 s of wall time per
-simulated second: 52 to 88 s for 10 s in [f2-gate](../f2-gate/README.md),
-4 runs at a time on 4 cores. In this container, then:
+On the author's machine, the profile fitted to 128 and 512 tokens in
+gives the wall time of a call with the mean tokens of question 1. An rApp
+call (415 tokens in) takes 3.5 s on the 1.7B (46 tokens out) and 13.2 s on
+the 8B (33 out). A device call (285 in, 11 out) takes 1.7 s and 7.4 s. ns-3
+takes up to 9 s of wall time per simulated second: 52 to 88 s for 10 s in
+[f2-gate](../f2-gate/README.md), 4 runs at a time on this container's 4
+cores. Then:
 
 | | Wall time per simulated second | G3, per simulated second | Simulated time that fits 8 hours |
 | --- | --- | --- | --- |
-| rApp run | 9 + 2 × 3.9 + 12.6 = 29.5 s | | |
-| device run, without the model shadow | 9 + 12 × 2 × 1.8 ≈ 52 s | 9 × 29.5 + 3 × 52 = 421 s | 68 s |
-| device run, with the model shadow | 52 + 12 × 7.3 ≈ 139 s | 9 × 29.5 + 3 × 139 = 683 s | 42 s |
+| rApp run | 9 + 2 × 3.5 + 13.2 ≈ 29 s | | |
+| device run, without the model shadow | 9 + 12 × 2 × 1.7 ≈ 49 s | 9 × 29 + 3 × 49 ≈ 410 s | 70 s |
+| device run, with the model shadow | 49 + 12 × 7.4 ≈ 137 s | 9 × 29 + 3 × 137 ≈ 674 s | 43 s |
 
-These are upper bounds: a busy agent skips rApp decisions, and the device
-agent's queued tasks wait for it (ADR-0003, decision 2), so a run makes at
-most these calls. Without prompt reuse, at the largest answers, the calls
-take the times of the profile table, and the simulated times drop to 47 s
-and 30 s.
+These are upper bounds:
+- A busy agent skips rApp decisions, and the device agent's queued tasks
+  wait for it (ADR-0003, decision 2), so a run makes at most these calls.
+- The server reuses the part of a prompt it shares with the previous
+  request, such as the system message, and the profile counts the whole
+  prompt.
 
-The decision of ADR-0003 (the model shadow joins the device variant only if
-the wall time allows) and the budget of 8 hours are taken with the author's
-numbers.
+In this container, with the wall times of question 1, the same estimate
+gives 68 s and 42 s.
+
+So the model shadow can join the device variant (ADR-0003, decision 9) if
+G3's simulated time is about 40 s or less. The simulated time is a YAML
+default still to be closed with the advisor (decision 8).
 
 ## What it changes
 
@@ -287,12 +322,13 @@ For the next PRs of F3:
     the server's state.
   - The measured mode takes r_p and r_d from the server's timings of each
     phase, not from a regression on the wall time.
-  - The first measured profile is the author's machine.
+  - The first measured profile is the author's machine, fitted to the
+    input sizes of F3's prompts. The profile records the range it was
+    fitted on.
 - **PR 6, prompts:** the rApp answers with a list in the order of its table,
   and the observation enters as compact CSV with units.
 - **Memory:** a device profile that someday checks whether a model fits must
   count the server's own memory, not what `docker stats` shows.
-- **Models:** PR 3 lists the GGUF files of the chosen pair in
-  `data/registry.toml`, from [`models.yaml`](models.yaml). The choice of the
-  spike's plan stands (Qwen3-1.7B and Qwen3-8B) unless the author's machine
-  cannot hold the 8B next to the 1.7B; then Qwen3-4B is the model shadow.
+- **Models:** Qwen3-1.7B for the agents and Qwen3-8B for the model shadow,
+  which fit together on the author's machine. PR 3 lists their GGUF files in
+  `data/registry.toml`, from [`models.yaml`](models.yaml).

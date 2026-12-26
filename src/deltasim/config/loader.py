@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from deltasim.config.edge import ResolvedEdge, ResolvedHost, ResolvedTaskSource
+from deltasim.config.llm import LlmSpec, ResolvedLlm, ResolvedLlmModel
 from deltasim.config.schema import (
     AgentRef,
     AgentSpec,
@@ -102,6 +103,7 @@ def load_experiment(
         else None
     )
     _check_decision_modes(agents, edge is not None, path)
+    llm = _resolve_llm(exp.llm, configs_dir.parent / "data", path) if exp.llm else None
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -116,6 +118,7 @@ def load_experiment(
         agents=agents,
         degradations=degradations,
         edge=edge,
+        llm=llm,
         seeds=exp.seeds,
         output_root=exp.output.root,
     )
@@ -550,6 +553,39 @@ def _resolve_edge(
         },
         task_classes={name: c.model_dump(mode="json") for name, c in classes.items()},
     )
+
+
+def _resolve_llm(spec: LlmSpec, data_dir: Path, path: Path) -> ResolvedLlm:
+    """Each model's file must be an entry of the registry, whose SHA-256 is copied.
+
+    The file itself is not needed here: a replay never asks a server, so it
+    runs without the models. The cache file is checked when the run starts,
+    because whether it must exist depends on --llm-cache.
+    """
+    from deltasim.data import REGISTRY, DataError, load_registry
+
+    try:
+        registry = load_registry(data_dir)
+    except DataError as exc:
+        raise ConfigError(path, [f"llm.models: {exc}"]) from None
+    problems = []
+    models = []
+    for i, model in enumerate(spec.models):
+        entry = registry.get(model.file)
+        if entry is None:
+            close = difflib.get_close_matches(model.file, registry, n=1)
+            hint = f"; did you mean '{close[0]}'?" if close else ""
+            problems.append(
+                f"llm.models.{i}.file: '{model.file}' is not an entry of "
+                f"{data_dir / REGISTRY}{hint}"
+            )
+            continue
+        models.append(
+            ResolvedLlmModel(name=model.name, file=model.file, sha256=entry.sha256, url=model.url)
+        )
+    if problems:
+        raise ConfigError(path, problems)
+    return ResolvedLlm(models=models, cache=spec.cache, timeout_s=spec.timeout_s)
 
 
 def _check_unique_names(degradations: list[ResolvedDegradation], path: Path) -> None:

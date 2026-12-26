@@ -14,6 +14,7 @@ from pydantic import Field, field_validator, model_validator
 
 from deltasim.config.base import ParamValue, Slug, StrictModel
 from deltasim.config.edge import EdgeSpec, ResolvedEdge, ScenarioEdge
+from deltasim.config.llm import LlmSpec, ResolvedLlm
 
 SCHEMA_VERSION = 1
 
@@ -178,6 +179,7 @@ class Experiment(StrictModel):
     agents: Annotated[list[AgentRef], Field(min_length=1)]
     degradations: list[DegradationRef] = Field(default_factory=list)
     edge: EdgeSpec | None = None
+    llm: LlmSpec | None = None
     seeds: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1)]
     output: OutputSpec = OutputSpec()
 
@@ -231,6 +233,7 @@ class ResolvedExperiment(StrictModel):
     agents: list[ResolvedAgent]
     degradations: list[ResolvedDegradation] = Field(default_factory=list)
     edge: ResolvedEdge | None = None
+    llm: ResolvedLlm | None = None
     seeds: list[int]
     output_root: Path
 

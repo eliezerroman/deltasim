@@ -32,13 +32,13 @@ def sha256_file(path: Path) -> str:
 def canonical_config(resolved: ResolvedExperiment) -> str:
     """YAML text of the resolved config, stable across runs (sorted keys).
 
-    ``replay``, ``degradations`` and ``edge`` are left out when empty, and an
-    agent's ``period_ms`` and ``decision_ms`` when they are the defaults (every
-    control period, 0), so that experiments keep the hash they had before
-    these existed.
+    ``replay``, ``degradations``, ``edge`` and ``llm`` are left out when empty,
+    and an agent's ``period_ms`` and ``decision_ms`` when they are the defaults
+    (every control period, 0), so that experiments keep the hash they had
+    before these existed.
     """
     data = resolved.model_dump(mode="json")
-    for key in ("replay", "edge"):
+    for key in ("replay", "edge", "llm"):
         if data.get(key) is None:
             data.pop(key, None)
     if not data.get("degradations"):

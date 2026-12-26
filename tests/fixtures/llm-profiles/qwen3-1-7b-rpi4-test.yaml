@@ -1,0 +1,14 @@
+schema_version: 1
+name: qwen3-1-7b-rpi4-test
+type: llm
+mode: measured
+description: Test values, for an agent on every UE of the tests.
+model:
+  file: models/Qwen3-1.7B-Q4_K_M.gguf
+device: raspberry-pi-4-fp32
+power_w: {value: 6.0, source: {hypothesis: "a test value"}}
+t0_ms: {value: 5, source: {hypothesis: "a test value"}}
+prefill_tokens_per_s: {value: 40, source: {hypothesis: "a test value"}}
+decode_tokens_per_s: {value: 5, source: {hypothesis: "a test value"}}
+fitted_n_in: [100, 1000]
+fitted_n_out: [10, 100]

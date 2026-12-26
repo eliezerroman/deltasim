@@ -157,11 +157,14 @@ def scenario_ues(resolved: ResolvedExperiment) -> int | None:
 
 def make_agents(resolved: ResolvedExperiment) -> list[ScheduledAgent]:
     """The experiment's agents, each with its period and decision time."""
+    for a in resolved.agents:
+        if not isinstance(a.decision_ms, float):
+            raise NotImplementedError(f"agent '{a.name}': decision_ms: profile is not run yet")
     return [
         ScheduledAgent(
             registry.get(a.kind)(a.name, a.params),
             every=a.period_ms // resolved.control_period_ms,
-            decision_ms=a.decision_ms,
+            decision_ms=float(a.decision_ms),
         )
         for a in resolved.agents
     ]

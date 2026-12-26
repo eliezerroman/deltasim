@@ -23,14 +23,21 @@ same resolved config and the same ``config_sha256``.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from pydantic import Field, StringConstraints, field_validator
 
 from deltasim.config.base import StrictModel
 
-__all__ = ["LlmModelSpec", "LlmSpec", "ModelName", "ResolvedLlm", "ResolvedLlmModel"]
+__all__ = [
+    "LlmModelSpec",
+    "LlmSpec",
+    "ModelName",
+    "ResolvedLlm",
+    "ResolvedLlmModel",
+    "ResolvedLlmProfile",
+]
 
 ModelName = Annotated[
     str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$", max_length=128)
@@ -108,7 +115,22 @@ class ResolvedLlmModel(StrictModel):
     url: str
 
 
+class ResolvedLlmProfile(StrictModel):
+    """An LLM profile an agent uses (``decision_ms: profile``), self-contained.
+
+    ``profile`` and ``device`` are the files as loaded and validated, so that
+    config.resolved.yaml, and the config hash, change when one of them does.
+    """
+
+    profile: dict[str, Any]
+    device: dict[str, Any]
+    weights_bytes: int | None = None
+    """S: the profile's model.bytes, else the size of the registry's entry."""
+
+
 class ResolvedLlm(StrictModel):
     models: list[ResolvedLlmModel]
     cache: Path
     timeout_s: float = 600.0
+    profiles: dict[str, ResolvedLlmProfile] = Field(default_factory=dict)
+    """The LLM profiles of the agents, by name; empty without decision_ms: profile."""

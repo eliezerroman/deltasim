@@ -17,8 +17,11 @@ from deltasim.backends.ns3.edge_protocol import EdgeHost, EdgeSetup
 from deltasim.config.edge import ResolvedEdge
 from deltasim.edge.profiles import (
     DeviceProfile,
+    LlmProfile,
+    MeasuredLlmProfile,
     MeasuredProfile,
     RadioProfile,
+    TheoreticalLlmProfile,
     TheoreticalProfile,
     fingerprint,
 )
@@ -51,6 +54,20 @@ def profile_from_dump(data: Mapping[str, Any]) -> DeviceProfile | RadioProfile:
     if data.get("mode") == "measured":
         return MeasuredProfile.model_validate(data)
     return TheoreticalProfile.model_validate(data)
+
+
+def device_from_dump(data: Mapping[str, Any]) -> DeviceProfile:
+    """A device profile from its ``model_dump``."""
+    profile = profile_from_dump(data)
+    assert not isinstance(profile, RadioProfile), "checked by the loader"
+    return profile
+
+
+def llm_profile_from_dump(data: Mapping[str, Any]) -> LlmProfile:
+    """An LLM profile from its ``model_dump``: measured or theoretical."""
+    if data.get("mode") == "measured":
+        return MeasuredLlmProfile.model_validate(data)
+    return TheoreticalLlmProfile.model_validate(data)
 
 
 def _device(profiles: Mapping[str, DeviceProfile | RadioProfile], name: str) -> DeviceProfile:

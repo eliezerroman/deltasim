@@ -231,7 +231,7 @@ def test_a_busy_agent_skips_the_steps_that_come_while_it_decides(
         if k == 10:
             llm.push("rapp", 100, 200)  # 10 + 200 ms: until 1215 ms, past steps 11 and 12
 
-    cosim, decisions, sent, _ = run_grid(tmp_path, lambda k: [SetPlacement(1, "mec")], slow)
+    _, decisions, sent, _ = run_grid(tmp_path, lambda k: [SetPlacement(1, "mec")], slow)
     by_k = {d.k: d for d in decisions.rows}
     assert by_k[10].end_ns == 1215 * MS
     busy = [d for d in decisions.rows if d.status == "busy"]
@@ -242,7 +242,8 @@ def test_a_busy_agent_skips_the_steps_that_come_while_it_decides(
     reason = "busy with decision 10 at step 10 (t=1005 ms) until t=1215 ms"
     assert [d.reasons for d in busy] == [[reason], [reason]]
     for d in busy:
-        assert (d.calls, d.actions, d.start_ns, d.end_ns, d.decision_ns) == ((), 0, None, None, None)
+        assert (d.calls, d.actions, d.start_ns, d.end_ns) == ((), 0, None, None)
+        assert d.decision_ns is None
         row = d.row()
         assert (row["agent_wait_ms"], row["decision_ms"], row["status"]) == ("", "", "busy")
     # Free again, it decides at its next step, on that step's observation.
@@ -261,7 +262,7 @@ def test_a_busy_agent_skips_the_steps_that_come_while_it_decides(
 
 def test_a_fixed_decision_longer_than_the_period_skips_steps(tmp_path: Path) -> None:
     """The example of the time model: T = 100 ms, Δ = 250 ms, d_obs = 0."""
-    _, decisions, sent, _ = run_grid(tmp_path, lambda k: [], lambda k, llm: None, fixed_ms=250)
+    _, decisions, _, _ = run_grid(tmp_path, lambda k: [], lambda k, llm: None, fixed_ms=250)
     decided = [(d.k, d.t_dec_ns // MS, d.end_ns) for d in decisions.rows if d.status == "ok"]
     assert decided == [(k, k * 100 + 5, (k * 100 + 255) * MS) for k in (1, 4, 7, 10, 13, 16, 19)]
     skipped = [d.k for d in decisions.rows if d.status == "busy"]

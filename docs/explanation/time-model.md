@@ -32,6 +32,10 @@ t_apply = t_dec + agent delay + d_obs + Δ + d_action
 | Δ | The agent's decision time. | `decision_ms` of the agent in the experiment, or its LLM calls ([below](#the-time-of-an-llm-decision)) | `decision_ms` |
 | d_action | How long the action takes to reach the network. | `action-delay` | `action_delay_ms` |
 
+An agent that decides per task can add one more part, the agent wait: how
+long a task waited for its agent, still deciding an earlier task
+(`agent_wait_ms`; [below](#a-busy-agent)). At a step it is always 0.
+
 Δ is a fixed number, or, with `decision_ms: profile`, the time of each
 decision's LLM calls on the hardware the agent runs on
 ([below](#the-time-of-an-llm-decision)). Every decision is a row of
@@ -64,15 +68,8 @@ while the agent is idle counts as delivered for `obs-loss`. Two agents in
 one experiment can have different periods and decision times; the
 degradations are shared by all agents.
 
-An agent must finish deciding before its next observation: Δ ≤ `period_ms`.
-With a fixed `decision_ms` the validator checks it; with `decision_ms:
-profile`, a decision that starts while the agent's previous one is still
-running stops the episode, naming both. An agent still busy when the next
-observation arrives (which would have to skip or queue it) is not modelled
-yet. F3 will model it
-([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2): a busy
-agent skips the steps that arrive meanwhile and then decides on the newest
-observation.
+Δ may be longer than `period_ms`: the agent is then still deciding when its
+next step comes ([a busy agent](#a-busy-agent)).
 
 ## Deciding per task
 
@@ -85,16 +82,21 @@ arrival as t_dec, and the answer takes effect when the task leaves its UE:
 t_leave = t_arrival + agent delay + d_obs + Δ + d_action
 ```
 
+If the agent is still deciding an earlier task, the task also waits for it,
+and the agent is asked later ([a busy agent](#a-busy-agent)).
+
 d_obs is the `age_ms` of the newest observation the agents received, the one
 the agent decides on. Until t_leave the task waits on its UE, so the decision
 chain is part of the task's latency, unlike a `SetPlacement`'s, which only
 moves the instant from which the placement holds:
 
 ```text
-latency = decision + upload + queue + exec + download
+latency = agent wait + decision + upload + queue + exec + download
 ```
 
-with decision = t_leave − t_arrival (`decision_ms` in `tasks.csv`). A remote
+with decision = t_leave − t_arrival − agent wait (`decision_ms` in
+`tasks.csv`) and the agent wait 0 unless the agent was busy with an earlier
+task ([a busy agent](#a-busy-agent)). A remote
 task is sent at t_leave; a local one joins its UE's queue then, at a pause ns-3
 is woken for. The UE's idle energy while waiting for a remote result
 (`ue_wait_j`) counts from the send, not during the decision. An example, with
@@ -106,16 +108,78 @@ d_obs = 10 ms, Δ = 5 ms and d_action = 20 ms:
 | 1035 ms | t_leave: the task's upload starts. |
 
 The integration test `tests/integration/test_per_task_ns3.py` checks this
-example in ns-3: every upload starts 35 ms after its task arrived.
+example in ns-3.
 
-With a fixed `decision_ms`, each decision is independent. Δ is the time to
-decide one task, and two tasks that arrive together are decided at once,
-each with its own Δ. With `decision_ms: profile`, an agent decides one task
-at a time, so two tasks that arrive together at an agent on a host stop the
-episode; with `runs_on: device`, each UE has its own instance, and only two
-tasks of the same UE do. An agent busy with one task while another waits is
-not modelled yet. In F3, tasks will wait for a busy agent in FIFO order
-([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2).
+The agent decides one task at a time, with a fixed `decision_ms` too: of two
+tasks that arrive together, the second waits Δ for the first
+([a busy agent](#a-busy-agent)). In the example's integration test, one
+agent decides the tasks of six UEs, and every upload starts at arrival +
+agent wait + 35 ms.
+
+## A busy agent
+
+An agent decides one thing at a time, and a decision under way always
+finishes ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2).
+From t_take, when it takes up a decision, to the decision's end it is busy.
+With a fixed `decision_ms` the end is t_take + Δ; with `decision_ms:
+profile`, the end of its inference, after any wait in its node's queue.
+
+**At the steps**, an agent whose step's observation reaches it, at t_enter =
+t_dec + d_obs, before the end of its previous decision skips that step. It is
+not called and asks nothing; the step is a row of `decisions.csv` with status
+`busy`, whose reason names the decision it was busy with, and `summary.csv`
+counts the steps skipped (`skipped_steps`). The first skipped step of each
+agent and episode is also a warning on stderr. When free, the agent decides
+at its next step, on that step's observation; ns-3 is not paused for it in
+between. Queueing the steps instead would build a backlog that grows without
+bound whenever Δ is longer than the period on average. An example, with
+T = 100 ms, `period_ms` = 100, Δ = 250 ms and d_obs = 0:
+
+| Simulated time | What happens |
+| --- | --- |
+| 105 ms | Step 1: the agent is free and decides on the reports of 100 ms, busy until 355 ms. |
+| 205 ms, 305 ms | Steps 2 and 3: the agent is still deciding; both are skipped (status `busy`). |
+| 355 ms | t_apply of step 1's actions: 105 + 250 ms. |
+| 405 ms | Step 4: free again, it decides on the reports of 400 ms, busy until 655 ms. |
+
+So it decides at steps 1, 4, 7, ..., and skips two steps out of three.
+
+An agent that decides per step on a host with `runs_on` must see its
+observations within its period, d_obs < `period_ms`. Otherwise its next step
+comes before its decision has entered the host's queue, and whether it is
+busy then is not known: `deltasim validate` refuses such an `obs-delay`, and
+a custom degradation that delays the observations that long stops the
+episode.
+
+**Per task**, a task reaches its agent at t_arrival + d_obs, with the
+newest observation at its arrival and the edge as it was then. If the agent
+is busy, the task waits in its FIFO queue, and the agent takes it when free:
+
+```text
+t_take     = max(t_arrival + d_obs, t_free)
+agent wait = t_take − (t_arrival + d_obs)
+t_leave    = t_take + agent delay + Δ + d_action
+           = t_arrival + agent delay + d_obs + agent wait + Δ + d_action
+```
+
+with t_free the end of the agent's previous decision. The agent decides the
+task at t_take, so a task still waiting at the end of the episode is never
+decided. The wait goes to `agent_wait_ms` in `tasks.csv`, `actions.csv` and
+`decisions.csv`. An agent with Δ = 0 is never busy, so no task waits for it.
+With `runs_on: device`, each UE has its own instance of the agent, and its
+own queue. An example, with an agent on no node, Δ = 400 ms, d_obs = 10 ms,
+and two tasks, at UEs 1 and 2, every 100 ms from 1000 ms:
+
+| Simulated time | What happens |
+| --- | --- |
+| 1000 ms | Tasks A (UE 1) and B (UE 2) arrive; ns-3 pauses. |
+| 1010 ms | Both reach the agent. It takes A, busy until 1410 ms; B waits. |
+| 1100 ms | Two more tasks arrive; they reach the agent at 1110 ms and wait behind B. |
+| 1410 ms | A leaves its UE (t_leave = 1000 + 10 + 400 ms). The agent takes B, busy until 1810 ms: B's agent wait is 400 ms. |
+| 1810 ms | B leaves (1000 + 10 + 400 + 400 ms). The agent takes the first task of 1100 ms, after an agent wait of 700 ms. |
+| 2000 ms | The episode ends. That task would have left at 2210 ms, so it is `unfinished`; the tasks behind it were never decided. |
+
+The unit tests `tests/unit/test_decisions.py` check both examples.
 
 ## The time of an LLM decision
 
@@ -204,6 +268,9 @@ whenever both are possible.
   ([add a degradation](../how-to/add-a-degradation.md)).
 - Lost actions.
 - Different observation or action delays per agent.
-- An agent that is still deciding when its next observation arrives, or,
-  per task, when the next task arrives (a queue of decisions); planned for
-  F3 in [ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2.
+- Ending a decision under way when a newer observation or task comes, or
+  a limit on how long a task waits for its agent: designed extensions of
+  [ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 2, with
+  no code.
+- An agent on a host that decides per step on observations late by its
+  period or more ([a busy agent](#a-busy-agent)).

@@ -65,26 +65,33 @@ class ShortQueue(TaskAgent):
 
 - **What it sees.** `task` (`TaskView`): `task_id`, `imsi`, `task_class`,
   `d_in_bytes`, `d_out_bytes`, `deadline_ms` (`None` without one) and
-  `arrival_ms`. `obs`: the newest observation the agents received, with
-  `obs.edge` replaced by the edge at the task's arrival
-  ([observation](observation.md#the-edge-obsedge)). Before the first
-  observation, an empty one at t = 0.
+  `arrival_ms`. `obs`: the newest observation the agents received at the
+  task's arrival, with `obs.edge` replaced by the edge at that instant
+  ([observation](observation.md#the-edge-obsedge)), even if the agent takes
+  the task later. Before the first observation, an empty one at t = 0.
+- **One at a time.** The agent decides one task at a time, with a fixed
+  `decision_ms` too ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md),
+  decision 2). The task reaches the agent at t_arrival + d_obs; if the agent
+  is still deciding another, the task waits in its FIFO queue, and the agent
+  takes it when free, at t_take = max(t_arrival + d_obs, t_free).
+  `decide_task` is called then, at t_take: a task still waiting at the end
+  of the episode is never decided, costs no LLM call and has no row in
+  `decisions.csv`. Tasks that arrive at the same instant are taken in
+  `task_id` order. An agent with Δ = 0 is never busy, so no task waits.
 - **When the task leaves.** It waits on its UE until the decision reaches
-  it: t_leave = t_arrival + d_obs + Δ + d_action, plus the `PlaceTask`'s own
-  `delay_ms`. d_obs is the observation's `age_ms`, Δ the agent's
-  `decision_ms` and d_action what the action degradations add
-  ([time model](../explanation/time-model.md#deciding-per-task)). A remote task
+  it: t_leave = t_arrival + d_obs + agent wait + Δ + d_action, plus the
+  `PlaceTask`'s own `delay_ms`. d_obs is the observation's `age_ms`, the
+  agent wait t_take − (t_arrival + d_obs), Δ the agent's `decision_ms` and
+  d_action what the action degradations add
+  ([time model](../explanation/time-model.md#a-busy-agent)). A remote task
   is sent at t_leave; a local one joins its UE's queue then. The wait is part
-  of the task's latency (`decision_ms` in `tasks.csv`); a decision due at or
-  after the end of the episode leaves the task unfinished on its UE.
-- **One at a time.** With a fixed `decision_ms`, every decision is
-  independent: the agent is never busy with another task, and tasks
-  arriving at the same instant are decided in `task_id` order. With
-  `decision_ms: profile`, a decision that starts while the agent is still
-  deciding another stops the episode (until the busy agent of F3).
+  of the task's latency (`agent_wait_ms` and `decision_ms` in `tasks.csv`); a
+  decision due at or after the end of the episode leaves the task unfinished
+  on its UE.
 - **On every UE.** With `runs_on: device`, each UE that has tasks gets its
   own instance of the agent class, deciding only that UE's tasks, its
-  inference queued on that UE. It decides only per task: `decide(obs)` is
+  inference queued on that UE, with its own queue of tasks: a UE's tasks
+  never wait for another UE's. It decides only per task: `decide(obs)` is
   not called at the steps, since no instance is the network's. Each
   instance is reset with a seed derived from
   the episode's seed and its name, `<agent>/ue-<imsi>` (SHA-256, as a
@@ -98,7 +105,11 @@ class ShortQueue(TaskAgent):
   agents still act on the network at every step, but none may send a
   `SetPlacement`: the episode stops with an error naming both agents.
   `decide(obs)` is still called at every step of the agent's period, except
-  with `runs_on: device`; it returns nothing unless the agent overrides it.
+  with `runs_on: device` and while the agent is deciding a task; it returns
+  nothing unless the agent overrides it. A call that returns no action and
+  asks no LLM, as `greedy-latency`'s, which only learns from the
+  observation, is not a decision: it takes no time and has no row in
+  `decisions.csv`. One that does is, and keeps the agent busy like a task.
 
 `actions.csv` has one `PlaceTask` row per task, with its `task_id`, its
 delays and when it applied (t_dec is the arrival, t_applied the departure),
@@ -172,6 +183,12 @@ class AskTheModel(Agent):
   time. Each decision is a row of `decisions.csv`
   ([outputs](outputs.md#decisionscsv--one-row-per-decision)), whatever the
   agent's `decision_ms`.
+- **Busy.** An agent is busy while it decides, and Δ may be longer than its
+  period. A step that comes meanwhile is skipped: the agent is not called,
+  asks nothing, and the step is a row of `decisions.csv` with status `busy`
+  ([time model](../explanation/time-model.md#a-busy-agent)). An agent that
+  decides per task queues the tasks instead
+  ([deciding per task](#deciding-per-task)).
 
 ## greedy-latency
 

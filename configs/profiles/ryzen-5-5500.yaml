@@ -6,8 +6,9 @@ description: >-
   The author's desktop (AMD Ryzen 5 5500, 16 GB, no GPU), where the F3 spike
   measured the LLM servers. It is here for the LLM profiles fitted on it
   (qwen3-1-7b-ryzen-5-5500, qwen3-8b-ryzen-5-5500); no task class runs on it.
-  Its clock and power were not measured: they are hypotheses, to be replaced
-  by the product page and a plug power meter.
+  Its base clock and TDP are AMD's specification, as the author gave them;
+  its idle and maximum power were not measured: they are hypotheses, to be
+  replaced by a plug power meter.
 slots: 1   # hypothesis: llama.cpp runs one request at a time on every core (-np 1)
 cores:
   value: 6
@@ -18,10 +19,12 @@ cores:
 freq_hz:
   value: 3.6e+9
   source:
-    hypothesis: >-
-      the base clock AMD gives for the Ryzen 5 5500, not checked against AMD's
-      product page, which could not be reached when this file was written;
-      no task class runs on this profile, so no time depends on it
+    datasheet: AMD's specification of the Ryzen 5 5500
+    where: base clock, 3.6 GHz
+    note: >-
+      given by the author on 2026-12-26, with no URL yet (AMD's product page
+      could not be reached from the container); no task class runs on this
+      profile, so no time depends on it
 idle_power_w:
   value: 30
   source:
@@ -32,6 +35,6 @@ max_power_w:
   value: 95
   source:
     hypothesis: >-
-      the idle power plus 65 W, taken as the CPU's TDP (to be checked on AMD's
-      product page): an upper bound of what the CPU adds under full load; not
-      measured
+      the idle power plus the CPU's TDP, 65 W in AMD's specification (given by
+      the author on 2026-12-26), taken as an upper bound of what the CPU adds
+      under full load; a TDP is not a measured power, and this is not measured

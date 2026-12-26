@@ -1,0 +1,28 @@
+schema_version: 1
+name: rapp-placement
+description: >-
+  The LLM rApp's prompt for where the tasks of every UE run (scenario B).
+  New in PR 6, written like rapp-split; its tokens were not measured in the
+  spike. Fields: t_ms, ue_table, node_table.
+system: >-
+  You are an rApp in the non-real-time RIC of a 5G network with edge hosts: a
+  MEC host near the base station and a cloud host farther away. Each time you
+  are called, you choose, for every UE, where its tasks run: on the UE itself
+  (device) or on a host. A task that runs on a host first uploads its input
+  over the radio and then downloads its result. Answer only with JSON that
+  follows the schema.
+user: |-
+  Time: {t_ms} ms. Report of each UE over the last period: its own node in the node table, NR SINR (dB), LTE SINR (dB), PDCP downlink throughput (Mb/s), and where its tasks run now.
+  {ue_table}
+  Nodes: slots, busy slots, queued tasks, wait for a free slot (ms), execution time of each task class (ms), battery state of charge (0 to 1, empty without a battery), and whether the node takes tasks.
+  {node_table}
+  Return where the tasks of every UE run, device or a host, in the order of the UE table.
+max_tokens: 512
+# The values Qwen suggests for the non-thinking mode, in the Best Practices of
+# the model cards of Qwen3-1.7B and Qwen3-8B (huggingface.co/Qwen, read on
+# 2026-12-26). The agent turns thinking off in every request.
+sampling:
+  temperature: 0.7
+  top_p: 0.8
+  top_k: 20
+  min_p: 0.0

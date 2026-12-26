@@ -54,6 +54,19 @@ def test_a_server_that_is_not_there() -> None:
         ChatClient(timeout_s=5).chat(f"http://127.0.0.1:{port}", {"messages": []})
 
 
+def test_a_host_name_that_is_not_known_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unknown(*args: object, **kwargs: object) -> None:
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unknown)
+    with pytest.raises(LlmServerError) as info:
+        ChatClient(timeout_s=5).models("http://llm-agent:8080")
+    message = str(info.value)
+    assert "the host name 'llm-agent' is not known here" in message
+    assert "--set llm.models.0.url=http://127.0.0.1:8081" in message
+    assert "up -d" not in message  # the servers may well be running
+
+
 def test_a_server_that_does_not_answer_in_time() -> None:
     with socket.socket() as s:  # accepts the connection, never answers
         s.bind(("127.0.0.1", 0))

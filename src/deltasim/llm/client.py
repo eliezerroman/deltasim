@@ -9,8 +9,10 @@ proxy meant for the internet would only get in the way.
 from __future__ import annotations
 
 import json
+import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from typing import Any
@@ -70,6 +72,14 @@ class ChatClient:
             if isinstance(reason, TimeoutError):
                 raise LlmServerError(
                     f"{url}: no answer in {self.timeout_s:g} s (llm.timeout_s)"
+                ) from None
+            if isinstance(reason, socket.gaierror):
+                host = urllib.parse.urlsplit(url).hostname
+                raise LlmServerError(
+                    f"{url}: the host name {host!r} is not known here ({reason}). "
+                    "The names of docker/compose.yaml's services are known only in its "
+                    "containers; from the host, use 127.0.0.1 and the port the server "
+                    "publishes, e.g. --set llm.models.0.url=http://127.0.0.1:8081"
                 ) from None
             raise LlmServerError(
                 f"{url}: cannot connect ({reason}); start the LLM servers with {SERVERS_UP}"

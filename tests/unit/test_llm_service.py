@@ -108,7 +108,8 @@ def test_record_checks_the_servers_first(tmp_path: Path) -> None:
     message = str(info.value)
     assert "llm.models.0 ('m'): the server at" in message
     assert "runs /models/other.gguf, not fake.gguf" in message
-    assert "up -d --wait llm-agent llm-shadow" in message
+    assert "point llm.models.0.url at the server of that file" in message
+    assert "docs/how-to/record-llm-answers.md" in message
     assert not (tmp_path / "cache.jsonl").exists()  # nothing written before the check
 
 

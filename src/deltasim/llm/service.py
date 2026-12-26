@@ -20,7 +20,7 @@ from deltasim.config.llm import ResolvedLlm, ResolvedLlmModel
 from deltasim.llm.answer import LlmAnswer
 from deltasim.llm.cache import KEY_VERSION, CacheMode, LlmCache, request_key
 from deltasim.llm.client import ChatClient
-from deltasim.llm.errors import SERVERS_UP, CacheMiss, LlmServerError
+from deltasim.llm.errors import CacheMiss, LlmServerError
 from deltasim.outputs.schema import LLM_CALLS
 
 __all__ = ["SCHEMA_NAME", "AgentLlm", "Llm", "build_request", "describe_cache"]
@@ -132,14 +132,15 @@ class Llm:
             if Path(model.file).name not in names and model.name not in names:
                 problems.append(
                     f"llm.models.{i} ('{model.name}'): the server at {model.url} runs "
-                    f"{', '.join(ids) or 'no model'}, not {Path(model.file).name}"
+                    f"{', '.join(ids) or 'no model'}, not {Path(model.file).name}; "
+                    f"point llm.models.{i}.url at the server of that file"
                 )
             self.served[model.name] = ids
         if problems:
             lines = "\n".join(f"  - {p}" for p in problems)
             raise LlmServerError(
                 f"--llm-cache record needs every LLM server:\n{lines}\n"
-                f"Start them with {SERVERS_UP} (docs/how-to/record-llm-answers.md)"
+                "See docs/how-to/record-llm-answers.md"
             )
 
     # ---------------------------------------------------------- episodes

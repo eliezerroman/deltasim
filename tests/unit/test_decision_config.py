@@ -166,8 +166,28 @@ def test_bad_agent_settings_are_explained(
     assert found[0].startswith(expected), found
 
 
-def test_a_profile_agent_has_no_fixed_bound_on_its_period(configs: Path) -> None:
-    # decision_ms: profile is not compared with period_ms; an overlap stops the episode
+def test_no_agent_has_a_bound_on_its_decision_time(configs: Path) -> None:
+    # a busy agent skips steps or queues tasks (ADR-0003, decision 2)
     load(configs, "f0-noop", LLM, "agents.0.decision_ms=profile", f"agents.0.{MEASURED}")
-    found = problems(configs, "f0-noop", "agents.0.decision_ms=150")
-    assert found[0].startswith("agents.0.decision_ms: 150 ms is longer than the agent's period")
+    assert load(configs, "f0-noop", "agents.0.decision_ms=150").agents[0].decision_ms == 150
+
+
+OBS_DELAY = "degradations=[{ref: obs-delay, params: {delay_ms: %s}}]"
+
+
+def test_an_agent_on_a_host_sees_its_observations_within_its_period(configs: Path) -> None:
+    on_mec = [LLM, *PROFILE, "agents.0.runs_on=mec"]
+    load(configs, "f2-fixed-placement", *on_mec, OBS_DELAY % 99.5)
+    found = problems(configs, "f2-fixed-placement", *on_mec, OBS_DELAY % 100)
+    assert found == [
+        "agents.0.runs_on: the observations reach agent 'fixed-placement' 100 ms late "
+        "(obs-delay), not less than its period (100 ms), so its decision has not entered the "
+        "queue of 'mec' when its next step comes and whether it is busy then is not known. "
+        "Not modelled; lengthen period_ms beyond 100 ms, or shorten the delay"
+    ]
+    load(configs, "f2-fixed-placement", *on_mec, OBS_DELAY % 100, "agents.0.period_ms=200")
+    load(configs, "f2-fixed-placement", LLM, *PROFILE, OBS_DELAY % 100)  # no node
+
+
+def test_an_agent_per_task_may_see_its_observations_late(configs: Path) -> None:
+    load(configs, "f2-greedy-latency", LLM, *PROFILE, "agents.0.runs_on=mec", OBS_DELAY % 500)

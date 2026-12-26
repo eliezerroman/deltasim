@@ -7,11 +7,13 @@ time nothing happens between an observation and a decision. Every delay on
 the way is therefore added to the moment the action takes effect, which the
 ns-3 ControlBridge schedules with nanosecond resolution:
 
-    t_apply = t_dec + agent delay + d_obs + Δ + d_action
+    t_apply = t_dec + agent delay + d_obs + agent wait + Δ + d_action
 
 * agent delay: the ``delay_ms`` the agent put on the action itself;
 * d_obs: how late the observation reached the agents (``obs.age_ms``, set by
   ``obs-delay``);
+* agent wait: how long a task waited for its agent, busy with earlier
+  decisions (per-task mode only; 0 otherwise);
 * Δ: the agent's decision time: ``decision_ms`` of the agent in the
   experiment, or, with ``decision_ms: profile``, the time of its LLM calls
   on its LLM profile plus the wait in the queue of its node, for each
@@ -19,9 +21,10 @@ ns-3 ControlBridge schedules with nanosecond resolution:
 * d_action: how long the action took to reach the network (``action-delay``).
 
 An agent also has a decision period (``period_ms``, a multiple of T): it
-decides on the first observation and then every ``period_ms``. It must
-finish deciding before its next observation arrives (Δ ≤ period_ms; with
-``decision_ms: profile``, an overlap stops the episode).
+decides on the first observation and then every ``period_ms``. Δ may be
+longer than the period: an agent decides one thing at a time, so it skips
+the steps whose observation reaches it while it decides, and the tasks that
+reach it then wait in its queue (ADR-0003, decision 2; deltasim.decisions).
 
 For the network only the sum matters: an observation delay and an action
 delay of the same length change the network in the same way. They differ in
@@ -89,10 +92,17 @@ class Delays:
     observation_ms: float = 0.0
     decision_ms: float = 0.0
     action_ms: float = 0.0
+    agent_wait_ms: float = 0.0
 
     @property
     def total_ms(self) -> float:
-        return self.agent_ms + self.observation_ms + self.decision_ms + self.action_ms
+        return (
+            self.agent_ms
+            + self.observation_ms
+            + self.agent_wait_ms
+            + self.decision_ms
+            + self.action_ms
+        )
 
 
 @dataclass(frozen=True)

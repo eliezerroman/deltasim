@@ -474,6 +474,7 @@ def test_the_runner_runs_an_agent_that_decides_per_task(
     with (episode / TASKS.file).open() as fh:
         tasks = list(csv.DictReader(fh))
     assert len(actions) == len(tasks) == 20
+    waits: dict[str, list[str]] = {}
     for a, t in zip(actions, tasks, strict=True):
         assert (a["type"], a["agent"], a["target"], a["task_id"]) == (
             "PlaceTask",
@@ -481,21 +482,24 @@ def test_the_runner_runs_an_agent_that_decides_per_task(
             "mec",
             t["task_id"],
         )
-        assert (a["delay_ms"], a["obs_delay_ms"], a["decision_ms"], a["action_delay_ms"]) == (
-            "35",
-            "10",
-            "5",
-            "20",
-        )
+        # The tasks of both UEs arrive together: the agent takes the second 5 ms after it
+        # reached it, when its decision of the first ends (ADR-0003, decision 2).
+        wait = a["agent_wait_ms"]
+        waits.setdefault(t["arrival_ms"], []).append(wait)
+        assert wait in ("0", "5") and f(t, "agent_wait_ms") == int(wait)
+        assert (a["obs_delay_ms"], a["decision_ms"], a["action_delay_ms"]) == ("10", "5", "20")
+        assert a["delay_ms"] == str(35 + int(wait))
         assert a["imsi"] == a["t_obs_ms"] == ""
         assert (a["t_dec_ms"], a["status"]) == (t["arrival_ms"], "applied")
         assert a["t_apply_ms"] == a["t_applied_ms"] == t["leave_ms"]
         assert f(t, "decision_ms") == 35 and t["action_id"] == a["action_id"]
+        assert f(t, "leave_ms") == f(t, "arrival_ms") + int(wait) + 35
         # Decided on the newest observation: the step of the last grid pause before it.
         assert int(a["k"]) == (int(f(t, "arrival_ms")) - 5) // 100
     with (episode / "ns3" / "edge_transfers.csv").open() as fh:
         ups = {r["task_id"]: r for r in csv.DictReader(fh) if r["direction"] == "up"}
     assert all(int(ups[t["task_id"]]["t_start_ns"]) == f(t, "leave_ms") * MS for t in tasks)
+    assert all(w == ["0", "5"] for w in waits.values()) and len(waits) == 10
     assert len(Recorder.seen) == 20
     for task, obs in Recorder.seen:
         assert obs.edge is not None and obs.edge.t_ms == task.arrival_ms

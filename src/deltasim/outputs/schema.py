@@ -108,12 +108,29 @@ SUMMARY = TableSchema(
             "J",
             "Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`.",
         ),
-        Column("decisions", "int", "", "Decisions of every agent (`decisions.csv`)."),
+        Column(
+            "decisions",
+            "int",
+            "",
+            "Decisions of every agent (`decisions.csv`, without the skipped steps).",
+        ),
         Column(
             "decision_mean_ms",
             "float",
             "ms",
             "Mean Δ of the decisions that started (`decision_ms` of `decisions.csv`).",
+        ),
+        Column(
+            "skipped_steps",
+            "int",
+            "",
+            "Steps skipped by a busy agent (status `busy` in `decisions.csv`).",
+        ),
+        Column(
+            "invalid_answers",
+            "int",
+            "",
+            "Decisions with an invalid answer (status `invalid` in `decisions.csv`).",
         ),
         Column(
             "llm_cache_hits",
@@ -134,7 +151,7 @@ SUMMARY = TableSchema(
         "the scenario has no `OutcomeRecorder`, and for a replay, where they would\n"
         "describe the recorded network, not the agents. The five columns from `tasks`\n"
         "to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the\n"
-        "next two summarise `decisions.csv`."
+        "next four summarise `decisions.csv`."
     ),
 )
 
@@ -294,7 +311,8 @@ ACTIONS = TableSchema(
             "delay_ms",
             "float",
             "ms",
-            "Time from the decision instant to `t_apply_ms`: the sum of the next four columns.",
+            "Time from the decision instant to `t_apply_ms`: the sum of the next four "
+            "columns and `agent_wait_ms`.",
         ),
         Column("agent_delay_ms", "float", "ms", "Delay the agent put on the action itself."),
         Column(
@@ -368,6 +386,13 @@ ACTIONS = TableSchema(
             "",
             "The decision that returned it (the `decision_id` of `decisions.csv`).",
         ),
+        Column(
+            "agent_wait_ms",
+            "float",
+            "ms",
+            "`PlaceTask`: how long its task waited for the agent, busy with earlier "
+            "decisions (`agent_wait_ms` of `decisions.csv`); 0 for the other actions.",
+        ),
     ),
     intro=(
         "Every action an agent sent, joined with what the `ControlBridge` did with it\n"
@@ -433,7 +458,8 @@ TASKS = TableSchema(
         _ms_col("download_ms", "Remote: `result_ms − end_ms`."),
         _ms_col(
             "latency_ms",
-            "From arrival to result (`ok` only): `decision_ms` plus the four parts before it.",
+            "From arrival to result (`ok` only): `agent_wait_ms` and `decision_ms` plus the "
+            "four parts before it.",
         ),
         _ms_col("deadline_ms", "The class's deadline, from arrival; empty without one."),
         Column(
@@ -495,8 +521,14 @@ TASKS = TableSchema(
         ),
         _ms_col(
             "decision_ms",
-            "`leave_ms − arrival_ms`: the wait for the decision per task (d_obs + Δ + "
-            "d_action, plus the agent's own delay); 0 without such an agent.",
+            "`leave_ms − arrival_ms − agent_wait_ms`: the wait for the decision per task "
+            "(d_obs + Δ + d_action, plus the agent's own delay); 0 without such an agent.",
+        ),
+        _ms_col(
+            "agent_wait_ms",
+            "How long the task waited for the agent that decides per task, busy with earlier "
+            "decisions: from arrival + d_obs to when the agent took it. 0 without such an "
+            "agent; empty if the agent never took it (status `unfinished`).",
         ),
     ),
     intro=(
@@ -615,22 +647,27 @@ DECISIONS = TableSchema(
         _ms_col("t_obs_ms", "Instant of the observation the agent decided on (`obs.t_ms`)."),
         _ms_col(
             "t_enter_ms",
-            "When the observation reached the agent, t_dec + d_obs: its inference enters the "
-            "node's queue then.",
+            "When the observation reached the agent, t_dec + d_obs.",
+        ),
+        _ms_col(
+            "agent_wait_ms",
+            "Per task: how long the task waited for the agent, busy with earlier decisions; "
+            "the agent took it at t_take = t_enter + agent_wait, and its inference entered the "
+            "node's queue then. 0 at a step; empty for a skipped step.",
         ),
         _ms_col(
             "start_ms",
-            "When the decision started: its inference took a slot; t_enter_ms without a node.",
+            "When the decision started: its inference took a slot; t_take without a node.",
         ),
         _ms_col(
             "end_ms",
-            "When the decision ended, t_enter + Δ; empty if it never started (status "
-            "`episode_ended`).",
+            "When the decision ended, t_take + Δ; empty if it never started (status "
+            "`episode_ended` or `busy`).",
         ),
         _ms_col(
             "queue_ms",
-            "t_queue: wait for a slot of the node; 0 without a node, empty with a fixed "
-            "`decision_ms`.",
+            "t_queue: wait for a slot of the node from t_take; 0 without a node, empty with a "
+            "fixed `decision_ms`.",
         ),
         _ms_col("t0_ms", "calls × t_0 of the LLM profile (0 in the theoretical mode)."),
         _ms_col("prefill_ms", "Time of the input tokens: Σn_in / r_p, or 2·P·Σn_in / (η_F·F)."),
@@ -671,18 +708,29 @@ DECISIONS = TableSchema(
             "str",
             "",
             "`ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, "
-            "decision 7); or `episode_ended`, its observation reached the agent at or after "
-            "the end, so nothing was sent.",
+            "decision 7); `episode_ended`, its observation reached the agent at or after the "
+            "end, so nothing was sent; or `busy`, a skipped step: the agent was still deciding "
+            "when the step's observation reached it, so it was not called (ADR-0003, "
+            "decision 2).",
         ),
-        Column("reason", "str", "", "Why the status is not `ok`: `call 1: length`, ..."),
+        Column(
+            "reason",
+            "str",
+            "",
+            "Why the status is not `ok`: `call 1: length`, `busy with decision 3 at step 1 "
+            "(t=105 ms) until t=355 ms`, ...",
+        ),
         _ms_col("wall_ms", "Wall time the agent took to decide (not simulated time)."),
     ),
     intro=(
         "Every decision of every agent: each call of `decide` at a step and of\n"
-        "`decide_task` at a task's arrival. With a fixed `decision_ms`, Δ is that\n"
-        "number; with `decision_ms: profile`, Δ is the time of the tokens of the\n"
-        "decision's LLM calls on its LLM profile, plus the wait for a slot of the node\n"
-        "it runs on (`runs_on`). See the [time model](../explanation/time-model.md)."
+        "`decide_task` for a task (a per-task agent's `decide` only when it returns\n"
+        "actions or asks the LLM), and each step an agent skipped because it was still\n"
+        "deciding (status `busy`). With a fixed `decision_ms`, Δ is that number; with\n"
+        "`decision_ms: profile`, Δ is the time of the tokens of the decision's LLM\n"
+        "calls on its LLM profile, plus the wait for a slot of the node it runs on\n"
+        "(`runs_on`). A task that reaches a busy agent waits for it (`agent_wait_ms`).\n"
+        "See the [time model](../explanation/time-model.md)."
     ),
 )
 

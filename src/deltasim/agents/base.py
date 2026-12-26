@@ -78,16 +78,22 @@ class Agent(ABC):
 class TaskAgent(Agent):
     """An agent that decides where each task runs when it arrives (the per-task mode).
 
-    The environment calls :meth:`decide_task` at every task's arrival, with
-    the newest observation the agents received, whose ``edge`` is the state of
-    the edge at that instant. The task waits on its UE until the decision
-    reaches it: t_leave = arrival + d_obs + Δ + d_action, as for any action
+    The environment calls :meth:`decide_task` for every task, with the
+    newest observation the agents received at its arrival, whose ``edge`` is
+    the state of the edge at that instant. The agent decides one task at a
+    time: a task that reaches it while it decides another waits, in FIFO
+    order, and is decided when the agent takes it (ADR-0003, decision 2).
+    The task waits on its UE until the decision reaches it: t_leave =
+    arrival + d_obs + agent wait + Δ + d_action, as for any action
     (deltasim.timing). With such an agent, every task of the episode goes
     through it, and no agent may send ``SetPlacement``. An experiment has at
     most one.
 
     :meth:`decide` still runs on the agent's period, for actions on the
-    control grid such as ``SetLteSplit``; by default it returns nothing.
+    control grid such as ``SetLteSplit``, except while the agent is deciding
+    a task; by default it returns nothing. A call that returns nothing and
+    asks no LLM is not a decision: it takes no time and has no row in
+    ``decisions.csv``.
     """
 
     decision_mode: ClassVar[DecisionMode] = "per_task"

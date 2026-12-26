@@ -94,7 +94,9 @@ the work allows. When time runs short, scope is cut in the order of the
      queue, `decisions.csv` (done on 2026-12-26: `deltasim.decisions`, the
      `llm` profiles in `configs/profiles/`;
      [time model](docs/explanation/time-model.md#the-time-of-an-llm-decision));
-  5. the busy agent;
+  5. the busy agent (done on 2026-12-26: skipped steps in the policy mode,
+     a FIFO queue of tasks in the per-task mode, `agent_wait_ms`;
+     [time model](docs/explanation/time-model.md#a-busy-agent));
   6. the LLM agents: the LLM rApp, the device agent and the shadow agent in
      its two uses;
   7. scenario B and tutorial 04 (scenario B from the published cache, with

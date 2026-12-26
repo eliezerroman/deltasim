@@ -3,8 +3,9 @@
 - Status: accepted on 2026-12-22. The result of the F3 spike was added to
   the consequences on 2026-12-22, its measurement on the author's machine on
   2026-12-25, what PR 3 settled (the client and the cache) on
-  2026-12-26, and what PR 4 settled (LLM profiles and Δ from tokens) on
-  2026-12-26.
+  2026-12-26, what PR 4 settled (LLM profiles and Δ from tokens) on
+  2026-12-26, and what PR 5 settled (the busy agent, with an amendment of
+  decision 2's formula) on 2026-12-26.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -111,7 +112,8 @@ goes into simulated time. Facts checked before deciding:
    t_leave = max(t_arrival, t_free) + agent delay + d_obs + Δ + d_action
    ```
 
-   with t_free the end of the agent's previous decision; the wait goes to a
+   with t_free the end of the agent's previous decision (PR 5 amended this
+   formula: see what PR 5 settled, under Consequences); the wait goes to a
    new column `agent_wait_ms` of `tasks.csv`. The rule Δ ≤ `period_ms` leaves
    the validator. In the terms of Pazzaglia et al., the per-task mode is "job
    continued"; the policy mode lets the decision in progress continue too,
@@ -422,6 +424,53 @@ applies an action when its decision ends, at t_apply.
     outside them is marked in `decisions.csv` (`outside_fit`), counted in
     `episode.json`, and warned about once per agent and episode: its Δ is
     an extrapolation.
+- What PR 5 settled, with the busy agent (`deltasim.decisions`):
+  - **Amendment of decision 2's formula.** A task reaches its agent at
+    t_arrival + d_obs, with the newest observation at its arrival and the
+    edge as it was then, and the agent takes it at
+    t_take = max(t_arrival + d_obs, t_free), so
+
+    ```text
+    t_leave = max(t_arrival + d_obs, t_free) + agent delay + Δ + d_action
+    agent_wait = t_take − (t_arrival + d_obs)
+    ```
+
+    The formula of decision 2 added d_obs after the wait: a task that
+    found its agent busy would have waited for its observation once more,
+    after the agent was free. With the amendment, an agent with Δ = 0 never
+    makes a task wait, and t_leave = t_arrival + agent delay + d_obs +
+    agent_wait + Δ + d_action.
+  - Every agent can be busy, a fixed `decision_ms` included: a decision
+    keeps the agent busy from t_take to its end. The validator no longer
+    bounds Δ.
+  - In the policy mode, an agent is free at a step if its previous decision
+    ended at or before the step's t_enter = t_dec + d_obs. It then decides
+    on that step's observation; ns-3 is not paused for an agent that becomes
+    free between steps, so "the newest observation" of decision 2 is the
+    one of its next step. A skipped step is a row of `decisions.csv` with
+    status `busy` and a reason naming the decision under way; `summary.csv`
+    counts `skipped_steps` (and `invalid_answers`), and the first skipped
+    step of each agent and episode is a warning on stderr.
+  - In the per-task mode, `decide_task` is called at t_take, not at the
+    arrival. A task still waiting at the end of the episode is never
+    decided: no LLM call, no row in `decisions.csv`, and `unfinished` in
+    `tasks.csv` with an empty `agent_wait_ms`. With `runs_on: device`, each
+    UE's instance has its own queue.
+  - `agent_wait_ms` is a column of `decisions.csv`, `actions.csv` (where
+    `delay_ms` sums it with the four delays) and `tasks.csv` (where
+    `decision_ms` = t_leave − t_arrival − `agent_wait_ms`), so each table
+    keeps its sums.
+  - A per-task agent's `decide(obs)` at a step is a decision only if it
+    returns actions or asks an LLM; otherwise it takes no time and leaves no
+    row, and it is not called at the steps while the agent is busy with a
+    task. `greedy-latency` learns from each observation and returns nothing,
+    which would otherwise have filled `decisions.csv` with empty rows.
+  - An agent that decides per step on a host must see its observations
+    within its period, d_obs < `period_ms`: otherwise its next step comes
+    before its decision has entered the host's queue, and whether it is busy
+    then is not known. The validator refuses an `obs-delay` that long, and
+    a custom degradation that delays the observations that long stops the
+    episode. Not modelled.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

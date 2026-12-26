@@ -139,9 +139,11 @@ class TaskResult:
             battery was empty).
         t_ms: when it finished: its result reached the UE, or it was refused.
         latency_ms: from arrival to result; ``None`` if refused.
-        decision_ms, upload_ms, queue_ms, exec_ms, download_ms: the parts of
-            the latency, as in ``tasks.csv``: ``decision_ms`` is the wait on
-            the UE for a decision per task (0 without one); upload and
+        agent_wait_ms, decision_ms, upload_ms, queue_ms, exec_ms, download_ms:
+            the parts of the latency, as in ``tasks.csv``: ``agent_wait_ms``
+            is the wait for the agent that decides per task, busy with
+            earlier decisions, and ``decision_ms`` the rest of the wait on the
+            UE for that decision (both 0 without such an agent); upload and
             download are ``None`` for a local task; a part that never
             happened (a refused task's queue and execution) is ``None``.
         deadline_met: whether the result came by arrival + deadline; ``None``
@@ -155,6 +157,7 @@ class TaskResult:
     status: str
     t_ms: float
     latency_ms: float | None = None
+    agent_wait_ms: float | None = None
     decision_ms: float | None = None
     upload_ms: float | None = None
     queue_ms: float | None = None

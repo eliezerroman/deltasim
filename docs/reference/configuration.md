@@ -57,7 +57,7 @@ Each agent entry can say how often the agent decides and how long it takes
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `period_ms` | int, a multiple of `episode.control_period_ms` | the control period | The agent decides on the first observation and then every `period_ms`. |
-| `decision_ms` | number ≥ 0, at most `period_ms`, or `profile` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. With `profile`, Δ of each decision is the time of its LLM calls on `llm_profile`, plus the wait in its node's queue. |
+| `decision_ms` | number ≥ 0, or `profile` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. With `profile`, Δ of each decision is the time of its LLM calls on `llm_profile`, plus the wait in its node's queue. Δ may be longer than `period_ms`: the agent is busy while it decides, and skips the steps that come meanwhile ([a busy agent](../explanation/time-model.md#a-busy-agent)). |
 | `llm_profile` | name of a file `configs/profiles/<name>.yaml` of `type: llm` | none | With `decision_ms: profile` only, and then required. Its model must be the file of an entry of `llm.models`. |
 | `runs_on` | `device` or a host of `edge.hosts` | none | With `decision_ms: profile` only: the node whose queue the agent's inferences join. Its device profile must be the LLM profile's device. `device` needs an agent that decides per task, and runs an instance of it on each UE. Without `runs_on`, the inference waits for no node. |
 
@@ -74,8 +74,17 @@ config hash is the same as without them.
 
 For an agent that decides per task ([agents](agents.md#deciding-per-task)),
 `decision_ms` is the time to decide one task: each task waits that long on
-its UE, plus the delays, before it leaves. At most one such agent per
-experiment, and only with an `edge` section.
+its UE, plus the delays, before it leaves. The agent decides one task at a
+time, so a task that reaches it while it decides another also waits for it
+(`agent_wait_ms`). At most one such agent per experiment, and only with an
+`edge` section.
+
+An agent that decides per step on a host (`runs_on`, not `device`) must see
+its observations within its period: `deltasim validate` refuses an
+`obs-delay` of `period_ms` or more, because the agent's next step would come
+before its decision had entered the host's queue, and whether it is busy then
+is not modelled. A custom degradation that delays the observations that long
+stops the episode with the same reason.
 
 An agent that takes its decision time from an LLM profile of the author's
 machine, on no node (with `runs_on: mec`, `edge.hosts.mec` would have to be

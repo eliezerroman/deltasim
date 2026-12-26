@@ -80,6 +80,20 @@ break compatibility; configs and outputs carry their own `schema_version`.
   `edge_state.csv` gains `inference_utilization` and `inference_energy_j`;
   `episode.json` gains `decisions_outside_fit`; the manifest's `llm` section
   gains the fingerprint of each LLM profile.
+- The busy agent (F3 step 5, ADR-0003 decision 2): an agent decides one
+  thing at a time, and Δ may be longer than its period. A step whose
+  observation reaches the agent while it is still deciding is skipped: the
+  agent is not called, the step is a row of `decisions.csv` with status
+  `busy` and a reason naming the decision under way, and the first skipped
+  step of each agent and episode is a warning on stderr. A task that
+  reaches a busy per-task agent waits in its FIFO queue (one per UE with
+  `runs_on: device`) and is decided when the agent takes it, at
+  max(arrival + d_obs, the end of the agent's last decision), on the
+  observation and the edge of its arrival; a task still waiting at the end
+  is never decided. The wait is the new column `agent_wait_ms` of
+  `decisions.csv`, `actions.csv` and `tasks.csv` (last in the two tables of
+  v0.3.0); `summary.csv` gains `skipped_steps` and `invalid_answers`, and
+  `TaskResult` gains `agent_wait_ms`.
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -96,6 +110,29 @@ break compatibility; configs and outputs carry their own `schema_version`.
   with `profile`, `decision_ms` in `actions.csv` and `tasks.csv` varies per
   decision. A `SetPlacement` decided late (d_obs > 0 on a node) is taken by
   the edge model at t_dec + d_obs, and its `t_apply` is unchanged.
+- `deltasim validate` no longer requires an agent's `decision_ms` to be at
+  most its `period_ms` (a busy agent skips steps instead). It refuses an
+  `obs-delay` of `period_ms` or more for an agent that decides per step on a
+  host, whose next step would come before its decision had entered the
+  host's queue; a custom degradation that delays the observations that long
+  stops the episode.
+- A per-task agent with a fixed `decision_ms` decides one task at a time, as
+  an LLM agent does: of two tasks that arrive together, the second now waits
+  Δ for the first, and `delay_ms` in `actions.csv` and the latency in
+  `tasks.csv` include that wait (`agent_wait_ms`). `decision_ms` in
+  `tasks.csv` is now `leave_ms − arrival_ms − agent_wait_ms`. Before, every
+  decision was independent.
+- A per-task agent's `decide(obs)` at a step is a decision only if it
+  returns actions or asks an LLM; one that only looks, such as
+  `greedy-latency`'s, leaves no row in `decisions.csv`. It is not called at
+  the steps while the agent is deciding a task.
+- ADR-0003: the formula of decision 2 is amended to t_leave =
+  max(t_arrival + d_obs, t_free) + agent delay + Δ + d_action, so that a
+  task does not wait for its observation once more after a busy agent is
+  free; what PR 5 settled is in its consequences.
+- The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
+  are AMD's specification, as the author gave them; the idle and maximum
+  power stay hypotheses, with no power meter.
 - Roadmap: F3 is in progress, with its order of work, its cut list and the
   checks of G3. ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7)
   note the amendments of ADR-0003; the time model and the architecture point

@@ -57,11 +57,21 @@ fitted_n_out: [1, 10]
 2 + n_in + 10·n_out ms."""
 
 
+SLOW = (
+    PROFILE.replace("name: fake-on-pi", "name: fake-slow-on-pi")
+    .replace("prefill_tokens_per_s: {value: 1000.0", "prefill_tokens_per_s: {value: 100.0")
+    .replace("decode_tokens_per_s: {value: 100.0", "decode_tokens_per_s: {value: 10.0")
+    .replace("fitted_n_in: [10, 100]\nfitted_n_out: [1, 10]\n", "")
+)
+"""Ten times slower: a call takes 2 + 10·n_in + 100·n_out ms, longer than a 100 ms period."""
+
+
 def write_configs(tmp_path: Path, url: str, agent: str = "{ref: llm-test}") -> Path:
     configs = tmp_path / "configs"
     for sub in ("experiments", "scenarios", "agents", "profiles"):
         (configs / sub).mkdir(parents=True)
     (configs / "profiles" / "fake-on-pi.yaml").write_text(PROFILE)
+    (configs / "profiles" / "fake-slow-on-pi.yaml").write_text(SLOW)
     device = (CONFIGS / "profiles" / "raspberry-pi-4-fp32.yaml").read_text()
     (configs / "profiles" / "raspberry-pi-4-fp32.yaml").write_text(device)
     scenario = (CONFIGS / "scenarios" / "scenario-a.yaml").read_text()
@@ -242,3 +252,37 @@ def test_the_decision_time_comes_from_the_tokens_and_replays(tmp_path: Path) -> 
     assert summary["llm_cache_misses"] == str(len(lines))
     manifest = json.loads((recorded / "manifest.json").read_text())
     assert list(manifest["llm"]["profiles"]) == ["fake-on-pi"]
+
+
+def test_a_busy_agent_skips_steps_and_replays(tmp_path: Path) -> None:
+    """Δ longer than the period: the steps that come while the agent decides are skipped."""
+    agent = "{ref: llm-test, decision_ms: profile, llm_profile: fake-slow-on-pi}"
+    with fake_server() as server:
+        exp = write_configs(tmp_path, server.url, agent)
+        recorded = run(exp, "--llm-cache", "record")
+    replayed = run(exp)
+    assert_same(recorded, replayed)
+
+    with (recorded / "seed-0001" / "decisions.csv").open() as fh:
+        decisions = list(csv.DictReader(fh))
+    busy = [d for d in decisions if d["status"] == "busy"]
+    decided = [d for d in decisions if d["status"] != "busy"]
+    assert busy and decided
+    assert [int(d["k"]) for d in decisions] == list(range(1, len(decisions) + 1))  # every step
+    last = None
+    for d in decisions:
+        if d["status"] == "busy":
+            assert last is not None and float(d["t_enter_ms"]) < float(last["end_ms"])
+            assert d["reason"].startswith(f"busy with decision {last['decision_id']} at step ")
+            assert (d["calls"], d["actions"], d["end_ms"], d["agent_wait_ms"]) == ("0", "0", "", "")
+        else:
+            if last is not None:  # free again: it decides at its next step
+                assert float(d["t_enter_ms"]) >= float(last["end_ms"])
+            assert float(d["decision_ms"]) > 100 and d["calls"] == "1"
+            last = d
+    lines = [json.loads(x) for x in (recorded / "seed-0001" / "llm_calls.jsonl").open()]
+    assert len(lines) == len(decided)  # a skipped step asks nothing
+    with (recorded / "summary.csv").open() as fh:
+        (summary,) = list(csv.DictReader(fh))
+    assert (summary["decisions"], summary["skipped_steps"]) == (str(len(decided)), str(len(busy)))
+    assert summary["invalid_answers"] == "0"

@@ -18,13 +18,15 @@ arrival (``Wake``). At every pause, in this order:
 3. the local tasks whose decision reached their UE now are queued on it;
 4. what was scheduled for this instant runs (:meth:`EdgeCoSim.schedule`):
    the decisions of an agent that runs on a node and gets its observation
-   late, whose inference enters the node's queue now, t_dec + d_obs (F3);
+   late, whose inference enters the node's queue now, t_dec + d_obs, and the
+   tasks a busy agent takes from its queue now (F3);
 5. the tasks arriving at this instant go where the placement table says, or,
    with an agent that decides per task, where it answers (``PlaceTask``):
    onto the UE's own node (``device``), or to a host over TCP (``Send``).
    With a decision per task, the task leaves its UE only when the decision
-   reaches it, t_leave = arrival + the decision's delay: a remote task is
-   sent at t_leave, and a local one is queued then (ns-3 pauses there);
+   reaches it, t_leave = arrival + the decision's delay (with the wait for a
+   busy agent): a remote task is sent at t_leave, and a local one is queued
+   then (ns-3 pauses there);
 6. ns-3 is asked to pause at the next arrival, and at every instant
    scheduled since the last pause.
 
@@ -96,6 +98,7 @@ class _Trace:
     action_id: int | None  # the SetPlacement or PlaceTask that chose the target
     node: str  # where it runs: ue-<imsi> or a host
     leave_ns: int  # when it left its UE's queue of decisions: for a remote task, the send
+    agent_wait_ns: int = 0  # of the time before it left, the wait for a busy agent
     refused: bool = False
     refused_ns: int | None = None
     send_ns: int | None = None
@@ -400,6 +403,7 @@ class EdgeCoSim:
         assert isinstance(sent.action, PlaceTask), "checked by the decider"
         action_id = sent.action_id
         t_leave = task.arrival_ns + delay_ns(sent.action.delay_ms)
+        wait = delay_ns(sent.delays.agent_wait_ms)
         if t_leave < now:
             raise ValueError(f"task {task.task_id} would leave at {t_leave} ns, before now")
         left = t_leave < self.end_ns
@@ -410,13 +414,20 @@ class EdgeCoSim:
             t_leave if left else None,
             "applied" if left else "episode_ended",
         )
-        return self._place_task(task, sent.action.target, action_id, t_leave, now)
+        return self._place_task(task, sent.action.target, action_id, t_leave, now, wait)
 
     def _place_task(
-        self, task: Task, target: str, action_id: int | None, t_leave: int, now: int
+        self,
+        task: Task,
+        target: str,
+        action_id: int | None,
+        t_leave: int,
+        now: int,
+        agent_wait_ns: int = 0,
     ) -> list[Request]:
         node = ue_node(task.ue) if target == DEVICE else target
-        trace = self._traces[task.task_id] = _Trace(task, target, action_id, node, t_leave)
+        trace = _Trace(task, target, action_id, node, t_leave, agent_wait_ns)
+        self._traces[task.task_id] = trace
         if t_leave >= self.end_ns:
             return []  # the decision came too late: the task never left its UE
         if target == DEVICE:
@@ -490,7 +501,8 @@ class EdgeCoSim:
             status="refused" if t.refused else "ok",
             t_ms=t_ns / NS_PER_MS,
             latency_ms=_ms_or_none(latency),
-            decision_ms=(t.leave_ns - task.arrival_ns) / NS_PER_MS,
+            agent_wait_ms=t.agent_wait_ns / NS_PER_MS,
+            decision_ms=(t.leave_ns - task.arrival_ns - t.agent_wait_ns) / NS_PER_MS,
             **{k: _ms_or_none(v) for k, v in parts.items()},
             deadline_met=None if deadline is None else (not t.refused and t_ns <= deadline),
         )
@@ -740,7 +752,10 @@ class EdgeCoSim:
             "down_lte_tb_bytes": down.tb_bytes["lte"] if down else "",
             **{k: "" if v is None else _num(v) for k, v in energy.items()},
             "leave_ms": _ms(leave),
-            "decision_ms": _ms(_span(task.arrival_ns, leave)),
+            "decision_ms": _ms(
+                None if leave is None else leave - task.arrival_ns - t.agent_wait_ns
+            ),
+            "agent_wait_ms": _ms(t.agent_wait_ns),
         }
 
     def _undecided_row(self, task: Task) -> dict[str, object]:

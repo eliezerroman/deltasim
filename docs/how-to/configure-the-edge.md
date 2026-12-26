@@ -299,6 +299,9 @@ The rules of the per-task mode:
 - The task leaves its UE at t_arrival + d_obs + Δ + d_action
   ([time model](../explanation/time-model.md#deciding-per-task)); a decision
   due at or after the end of the episode leaves it unfinished.
+- The agent decides one task at a time: a task that reaches it while it
+  decides another waits for it, in FIFO order (`agent_wait_ms` in
+  `tasks.csv`; [a busy agent](../explanation/time-model.md#a-busy-agent)).
 - At most one agent decides per task, and then no agent may send a
   `SetPlacement`. The other agents still act on the network.
 - `actions.csv` has one `PlaceTask` row per task, with its `task_id`.

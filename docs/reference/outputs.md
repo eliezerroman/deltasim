@@ -48,8 +48,10 @@ experiment with an `llm` section writes `llm_calls.jsonl`.
 | latency_mean_ms | float | ms | Mean latency of the `ok` tasks. |
 | deadline_met_share | float | | Share of the tasks with a known `deadline_met` that met it (0–1). |
 | ue_energy_j | float | J | Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`. |
-| decisions | int | | Decisions of every agent (`decisions.csv`). |
+| decisions | int | | Decisions of every agent (`decisions.csv`, without the skipped steps). |
 | decision_mean_ms | float | ms | Mean Δ of the decisions that started (`decision_ms` of `decisions.csv`). |
+| skipped_steps | int | | Steps skipped by a busy agent (status `busy` in `decisions.csv`). |
+| invalid_answers | int | | Decisions with an invalid answer (status `invalid` in `decisions.csv`). |
 | llm_cache_hits | int | | LLM calls answered from the cache; empty without an `llm` section. |
 | llm_cache_misses | int | | LLM calls asked of a server (`--llm-cache record`); empty without an `llm` section. |
 
@@ -58,7 +60,7 @@ The three `dl_` columns are the outcome of the episode, measured at the UEs
 the scenario has no `OutcomeRecorder`, and for a replay, where they would
 describe the recorded network, not the agents. The five columns from `tasks`
 to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the
-next two summarise `decisions.csv`.
+next four summarise `decisions.csv`.
 
 ## steps.csv · one row per control step
 
@@ -153,7 +155,7 @@ the episode fails; so it does if an action was scheduled at another time than
 | type | str | | Action type: `SetLteSplit`, `SetPlacement` or `PlaceTask`. |
 | imsi | int | | UE the action applies to; empty for `PlaceTask`. |
 | lte_fraction | float | | `SetLteSplit`: share of the UE's downlink packets sent over LTE. |
-| delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
+| delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns and `agent_wait_ms`. |
 | agent_delay_ms | float | ms | Delay the agent put on the action itself. |
 | obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
 | decision_ms | float | ms | Δ: the time of the decision that returned it (`decision_ms` of `decisions.csv`). |
@@ -167,14 +169,18 @@ the episode fails; so it does if an action was scheduled at another time than
 | task_class | str | | `SetPlacement`: the task class it applies to; empty for all of the UE's tasks. |
 | task_id | int | | `PlaceTask`: the task it places (the `task_id` of `tasks.csv`). |
 | decision_id | int | | The decision that returned it (the `decision_id` of `decisions.csv`). |
+| agent_wait_ms | float | ms | `PlaceTask`: how long its task waited for the agent, busy with earlier decisions (`agent_wait_ms` of `decisions.csv`); 0 for the other actions. |
 
 ## decisions.csv · one row per decision
 
 Every decision of every agent: each call of `decide` at a step and of
-`decide_task` at a task's arrival. With a fixed `decision_ms`, Δ is that
-number; with `decision_ms: profile`, Δ is the time of the tokens of the
-decision's LLM calls on its LLM profile, plus the wait for a slot of the node
-it runs on (`runs_on`). See the [time model](../explanation/time-model.md).
+`decide_task` for a task (a per-task agent's `decide` only when it returns
+actions or asks the LLM), and each step an agent skipped because it was still
+deciding (status `busy`). With a fixed `decision_ms`, Δ is that number; with
+`decision_ms: profile`, Δ is the time of the tokens of the decision's LLM
+calls on its LLM profile, plus the wait for a slot of the node it runs on
+(`runs_on`). A task that reaches a busy agent waits for it (`agent_wait_ms`).
+See the [time model](../explanation/time-model.md).
 
 | Column | Type | Unit | Meaning |
 | --- | --- | --- | --- |
@@ -186,10 +192,11 @@ it runs on (`runs_on`). See the [time model](../explanation/time-model.md).
 | node | str | | Node the agent runs on (`runs_on`): a host, or `ue-<imsi>`; empty for none. |
 | t_dec_ms | float | ms | Decision instant: k × T + 5 ms, or the task's arrival. |
 | t_obs_ms | float | ms | Instant of the observation the agent decided on (`obs.t_ms`). |
-| t_enter_ms | float | ms | When the observation reached the agent, t_dec + d_obs: its inference enters the node's queue then. |
-| start_ms | float | ms | When the decision started: its inference took a slot; t_enter_ms without a node. |
-| end_ms | float | ms | When the decision ended, t_enter + Δ; empty if it never started (status `episode_ended`). |
-| queue_ms | float | ms | t_queue: wait for a slot of the node; 0 without a node, empty with a fixed `decision_ms`. |
+| t_enter_ms | float | ms | When the observation reached the agent, t_dec + d_obs. |
+| agent_wait_ms | float | ms | Per task: how long the task waited for the agent, busy with earlier decisions; the agent took it at t_take = t_enter + agent_wait, and its inference entered the node's queue then. 0 at a step; empty for a skipped step. |
+| start_ms | float | ms | When the decision started: its inference took a slot; t_take without a node. |
+| end_ms | float | ms | When the decision ended, t_take + Δ; empty if it never started (status `episode_ended` or `busy`). |
+| queue_ms | float | ms | t_queue: wait for a slot of the node from t_take; 0 without a node, empty with a fixed `decision_ms`. |
 | t0_ms | float | ms | calls × t_0 of the LLM profile (0 in the theoretical mode). |
 | prefill_ms | float | ms | Time of the input tokens: Σn_in / r_p, or 2·P·Σn_in / (η_F·F). |
 | decode_ms | float | ms | Time of the output tokens: Σn_out / r_d, or Σn_out·S / (η_B·B). |
@@ -203,8 +210,8 @@ it runs on (`runs_on`). See the [time model](../explanation/time-model.md).
 | obs_age_ms | float | ms | Age of the observation when the decision ends, end − t_obs: as old as it is when the decision's actions take effect, unless they carry their own delays (their `t_apply_ms` is in `actions.csv`). |
 | outside_fit | bool | | A call's tokens are outside the range a measured LLM profile was fitted on (`fitted_n_in`, `fitted_n_out`): Δ is extrapolated. Empty with a fixed `decision_ms`. |
 | actions | int | | Actions the decision sent. |
-| status | str | | `ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, decision 7); or `episode_ended`, its observation reached the agent at or after the end, so nothing was sent. |
-| reason | str | | Why the status is not `ok`: `call 1: length`, ... |
+| status | str | | `ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, decision 7); `episode_ended`, its observation reached the agent at or after the end, so nothing was sent; or `busy`, a skipped step: the agent was still deciding when the step's observation reached it, so it was not called (ADR-0003, decision 2). |
+| reason | str | | Why the status is not `ok`: `call 1: length`, `busy with decision 3 at step 1 (t=105 ms) until t=355 ms`, ... |
 | wall_ms | float | ms | Wall time the agent took to decide (not simulated time). |
 
 ## tasks.csv · one row per task
@@ -232,7 +239,7 @@ in [edge models](edge-models.md).
 | queue_ms | float | ms | Time waiting for a free slot of the node: `start_ms −` the arrival at the node (`leave_ms` on the device, `upload_end_ms` on a host). |
 | exec_ms | float | ms | `end_ms − start_ms`. |
 | download_ms | float | ms | Remote: `result_ms − end_ms`. |
-| latency_ms | float | ms | From arrival to result (`ok` only): `decision_ms` plus the four parts before it. |
+| latency_ms | float | ms | From arrival to result (`ok` only): `agent_wait_ms` and `decision_ms` plus the four parts before it. |
 | deadline_ms | float | ms | The class's deadline, from arrival; empty without one. |
 | deadline_met | bool | | `true` if the result came by the deadline. `false` also for a refused task and for an unfinished one whose deadline passed before the end; empty otherwise. |
 | d_in_bytes | int | B | Bytes of the task (without its 16-byte header). |
@@ -249,7 +256,8 @@ in [edge models](edge-models.md).
 | ue_total_j | float | J | Sum of the five UE columns before it. |
 | host_incremental_j | float | J | Remote: energy the task added to its host above the host's idle power. |
 | leave_ms | float | ms | When the task left the UE's wait for a decision: it was sent (remote) or queued on the UE (device). The arrival, unless an agent decides per task; then the arrival plus the decision's delay. |
-| decision_ms | float | ms | `leave_ms − arrival_ms`: the wait for the decision per task (d_obs + Δ + d_action, plus the agent's own delay); 0 without such an agent. |
+| decision_ms | float | ms | `leave_ms − arrival_ms − agent_wait_ms`: the wait for the decision per task (d_obs + Δ + d_action, plus the agent's own delay); 0 without such an agent. |
+| agent_wait_ms | float | ms | How long the task waited for the agent that decides per task, busy with earlier decisions: from arrival + d_obs to when the agent took it. 0 without such an agent; empty if the agent never took it (status `unfinished`). |
 
 ## edge_state.csv · one row per node per control step
 

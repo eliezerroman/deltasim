@@ -206,8 +206,9 @@ then the latest action id). A task already on its way keeps its target.
 ([agents](agents.md#deciding-per-task)), the table is not used: at its
 arrival the task is handed to the agent, with the edge's state at that
 instant (`obs.edge`), and waits on its UE until the decision reaches it,
-t_leave = arrival + d_obs + Δ + d_action
-([time model](../explanation/time-model.md#deciding-per-task)). It then leaves
+t_leave = arrival + d_obs + agent wait + Δ + d_action, the agent wait being 0
+unless the agent is still deciding an earlier task
+([time model](../explanation/time-model.md#a-busy-agent)). It then leaves
 for the target the agent chose. A decision due at or after the end of the
 episode leaves the task on its UE, `unfinished`.
 
@@ -346,11 +347,12 @@ hypotheses.
 battery, every value a hypothesis: copy it to start a profile.
 
 `ryzen-5-5500` is the author's desktop, the machine the F3 spike measured
-LLMs on: 6 cores from the spike's `machine.json`, and a linear power model
-whose clock (3.6 GHz), idle power (30 W) and maximum power (95 W, the idle
-power plus a TDP of 65 W) are hypotheses, not yet checked against AMD's
-specification. It has no `ops_per_cycle`, so it runs LLM profiles only, not
-the task classes.
+LLMs on: 6 cores from the spike's `machine.json`, the base clock (3.6 GHz)
+of AMD's specification, as the author gave it on 2026-12-26, and a linear
+power model whose idle power (30 W) and maximum power (95 W, the idle power
+plus the specified TDP of 65 W) are hypotheses: no power meter measured
+them. It has no `ops_per_cycle`, so it runs LLM profiles only, not the task
+classes.
 
 ### LLM profiles
 

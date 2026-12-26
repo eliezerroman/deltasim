@@ -15,12 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from deltasim.agents import Agent, TaskAgent, registry
+from deltasim.agents import Agent, AsksLlm, TaskAgent, registry
 from deltasim.backends.base import Backend
 from deltasim.backends.ns3.edge_protocol import PauseHandler
 from deltasim.backends.ns3.tree import tree_info
 from deltasim.config.edge import DEVICE
-from deltasim.config.schema import ResolvedExperiment
+from deltasim.config.schema import ResolvedAgent, ResolvedExperiment
 from deltasim.decisions import DecisionCost, Decisions, instance_seed, write_decisions
 from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
 from deltasim.degradations import registry as degradation_registry
@@ -45,9 +45,11 @@ from deltasim.outputs.schema import (
     LLM_CALLS,
     OBSERVATIONS,
     OUTCOME,
+    SHADOWS,
     STEPS,
     SUMMARY,
 )
+from deltasim.shadows import NO_SHADOWS, Shadows, write_shadows
 from deltasim.timing import ScheduledAgent, SentAction
 from deltasim.types import (
     Action,
@@ -176,15 +178,22 @@ def make_agents(resolved: ResolvedExperiment) -> list[ScheduledAgent]:
         if not isinstance(a.decision_ms, float):
             assert a.llm_profile is not None, "checked by the loader"
             cost = DecisionCost(profiles[a.llm_profile])
-        instances = {imsi: cls(a.name, a.params) for imsi in ues} if a.runs_on == DEVICE else {}
+
+        def make(cls: type[Agent] = cls, a: ResolvedAgent = a) -> Agent:
+            if issubclass(cls, AsksLlm):
+                return cls(a.name, a.params, a.prompt)
+            return cls(a.name, a.params)
+
+        instances = {imsi: make() for imsi in ues} if a.runs_on == DEVICE else {}
         agents.append(
             ScheduledAgent(
-                cls(a.name, a.params),
+                make(),
                 every=a.period_ms // resolved.control_period_ms,
                 decision_ms=a.decision_ms if isinstance(a.decision_ms, float) else 0.0,
                 cost=cost,
                 runs_on=a.runs_on,
                 instances=instances,
+                shadows=tuple(a.shadows),
             )
         )
     return agents
@@ -341,7 +350,7 @@ class TaskDecisions:
         if scheduled.decision_ms != self.decision_ms:
             scheduled = replace(scheduled, decision_ms=self.decision_ms)
 
-        def ask() -> tuple[PlaceTask, float]:
+        def ask() -> tuple[PlaceTask, float, Agent]:
             return self._ask(agent, task, obs, k)
 
         sent = self.decisions.arrive(k, obs, scheduled, task, ask)
@@ -351,8 +360,9 @@ class TaskDecisions:
 
     def _ask(
         self, agent: TaskAgent, task: TaskView, obs: Observation, k: int
-    ) -> tuple[PlaceTask, float]:
-        """Call ``decide_task`` and check its answer; return it and the wall time it took."""
+    ) -> tuple[PlaceTask, float, Agent]:
+        """Call ``decide_task`` and check its answer; return it, the wall time it took
+        and the agent (or the UE's instance) that decided."""
         name = agent.name
         where = f"for task {task.task_id} at t={task.arrival_ms:g} ms"
         if self.llm is not None:
@@ -385,7 +395,7 @@ class TaskDecisions:
         if problem:
             raise ActionError(f"agent '{name}' returned {answer!r} {where}: {problem}")
         self.count += 1
-        return answer, wall
+        return answer, wall, agent
 
 
 def run_episode(
@@ -396,12 +406,14 @@ def run_episode(
     period_ms: int,
     n_ues: int | None = None,
     llm: Llm | None = None,
+    sim_time_ms: int | None = None,
 ) -> dict[str, Any]:
     """One seed. Returns the row written to summary.csv and episode.json.
 
     A plain :class:`Agent` decides at every step and takes no time. With
     ``llm`` (the run's LLM service), every agent gets it before its reset, and
-    the episode's calls go to llm_calls.jsonl.
+    the episode's calls go to llm_calls.jsonl. ``sim_time_ms``, the length of
+    the episode, is needed only by the shadows of LLM agents (shadows.csv).
     """
     scheduled = [a if isinstance(a, ScheduledAgent) else ScheduledAgent(a) for a in agents]
     if llm is not None:
@@ -417,7 +429,12 @@ def run_episode(
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
     sent: list[SentAction] = []
-    decisions = Decisions(env, sent, llm, period_ms)
+    shadows = None
+    if any(s.shadows for s in scheduled):
+        if llm is None or sim_time_ms is None:
+            raise ValueError("shadows need the run's LLM service and the episode's length")
+        shadows = Shadows(env, llm, scheduled, period_ms, sim_time_ms)
+    decisions = Decisions(env, sent, llm, period_ms, shadows)
     per_task = [s for s in scheduled if s.agent.decision_mode == "per_task"]
     if len(per_task) > 1:
         raise ValueError("at most one agent may decide per task (checked by the loader)")
@@ -442,6 +459,8 @@ def run_episode(
                     tasks.observe(k, delivered)
                 if llm is not None:
                     llm.at(k, delivered.t_ms)
+                if shadows is not None:
+                    shadows.observe(k, obs)  # the truth, for the shadows of use observation
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:
@@ -484,9 +503,13 @@ def run_episode(
             print(f"seed {seed}: {error}", file=sys.stderr)
         finally:
             info = env.close()
+            if shadows is not None:
+                shadows.finish()
             llm_counts = llm.end_episode() if llm is not None else None
     wall = time.perf_counter() - t_start
     write_decisions(decisions.rows, episode_dir / DECISIONS.file)
+    if shadows is not None:
+        write_shadows(shadows.rows, episode_dir / SHADOWS.file)
     # Open loop (replay): the actions changed nothing, and the recording's
     # applied.csv and outcome belong to the recorded run, not to these agents.
     edge = env.edge
@@ -528,6 +551,7 @@ def run_episode(
         "dl_delivery": None,
         **edge_summary,
         **decisions.summary(),
+        **(shadows.summary() if shadows is not None else NO_SHADOWS),
         "llm_cache_hits": llm_counts["cache_hits"] if llm_counts is not None else None,
         "llm_cache_misses": llm_counts["cache_misses"] if llm_counts is not None else None,
     }
@@ -603,6 +627,7 @@ def run_experiment(
                 resolved.control_period_ms,
                 scenario_ues(resolved),
                 llm,
+                resolved.sim_time_ms,
             )
         )
     with (run_dir / SUMMARY.file).open("w", newline="") as fh:

@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-from deltasim.config.schema import ResolvedExperiment
+from deltasim.config.schema import ResolvedAgent, ResolvedExperiment
 from deltasim.outputs.schema import OUTPUT_SCHEMA_VERSION
 
 
@@ -34,9 +34,9 @@ def canonical_config(resolved: ResolvedExperiment) -> str:
 
     ``replay``, ``degradations``, ``edge``, ``llm`` and ``llm.profiles`` are
     left out when empty, and an agent's ``period_ms``, ``decision_ms``,
-    ``llm_profile`` and ``runs_on`` when they are the defaults (every control
-    period, 0, none, none), so that experiments keep the hash they had before
-    these existed.
+    ``llm_profile``, ``runs_on``, ``prompt`` and ``shadows`` when they are the
+    defaults (every control period, 0, none, none, none, none), so that
+    experiments keep the hash they had before these existed.
     """
     data = resolved.model_dump(mode="json")
     for key in ("replay", "edge", "llm"):
@@ -51,9 +51,11 @@ def canonical_config(resolved: ResolvedExperiment) -> str:
             agent.pop("period_ms")
         if agent.get("decision_ms") == 0:
             agent.pop("decision_ms")
-        for key in ("llm_profile", "runs_on"):
+        for key in ("llm_profile", "runs_on", "prompt"):
             if agent.get(key) is None:
                 agent.pop(key, None)
+        if not agent.get("shadows"):
+            agent.pop("shadows", None)
     return yaml.safe_dump(data, sort_keys=True)
 
 
@@ -140,7 +142,7 @@ def build_manifest(
         "replay": resolved.replay.model_dump(mode="json") if resolved.replay else None,
         "edge": _edge(resolved),
         "llm": llm,
-        "agents": [a.model_dump(mode="json") for a in resolved.agents],
+        "agents": [_agent(a) for a in resolved.agents],
         "degradations": [d.model_dump(mode="json") for d in resolved.degradations],
         "config_sha256": config_sha256(resolved),
         "lock_sha256": sha256_file(lock) if lock and lock.is_file() else None,
@@ -151,6 +153,18 @@ def build_manifest(
         "episodes": episodes,
         "files": files,
     }
+
+
+def _agent(agent: ResolvedAgent) -> dict[str, Any]:
+    """An agent of the manifest: an LLM agent's prompt by name and SHA-256 (the text
+    is in config.resolved.yaml), and its shadows; neither for other agents."""
+    data = agent.model_dump(mode="json")
+    prompt = data.pop("prompt", None)
+    if prompt is not None:
+        data["prompt"] = {"name": prompt["name"], "sha256": prompt["sha256"]}
+    if not data.get("shadows"):
+        data.pop("shadows", None)
+    return data
 
 
 def _edge(resolved: ResolvedExperiment) -> dict[str, Any] | None:

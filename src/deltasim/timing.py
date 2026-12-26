@@ -34,7 +34,7 @@ what the agent knows: only d_obs shows in ``obs.age_ms``.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -42,6 +42,7 @@ from deltasim.agents import Agent
 from deltasim.types import Action
 
 if TYPE_CHECKING:
+    from deltasim.config.schema import ResolvedShadow
     from deltasim.decisions import DecisionCost
 
 DECISION_OFFSET_MS = 5
@@ -64,6 +65,8 @@ class ScheduledAgent:
         instances: with ``runs_on: device``, an instance of the agent per UE
             (by IMSI), each deciding the tasks of its UE; ``agent`` is then
             only their template.
+        shadows: an LLM agent's shadows (deltasim.shadows), which ask its
+            questions again and never act.
     """
 
     agent: Agent
@@ -72,6 +75,7 @@ class ScheduledAgent:
     cost: DecisionCost | None = None
     runs_on: str | None = None
     instances: Mapping[int, Agent] = field(default_factory=dict)
+    shadows: Sequence[ResolvedShadow] = ()
 
     def __post_init__(self) -> None:
         if isinstance(self.every, bool) or not isinstance(self.every, int) or self.every < 1:

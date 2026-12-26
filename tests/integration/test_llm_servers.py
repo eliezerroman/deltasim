@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Against the real LLM servers of docker/compose.yaml: record, record again, replay.
+"""Against the real LLM servers of docker/compose.yaml: record, record again, replay;
+and Δ of each decision from the real tokens, on the author's measured profiles.
 
 Not in CI (marker ``llm``). Start the servers, then run the test::
 
@@ -15,6 +16,7 @@ DELTASIM_LLM_SHADOW_URL=http://llm-shadow:8080 (the defaults are the host's
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import shutil
@@ -42,11 +44,18 @@ def servers() -> None:
             pytest.fail(f"{exc}\n(-m llm needs both LLM servers)")
 
 
-def write_configs(tmp_path: Path, cache: Path) -> Path:
+MEASURED = {"small": "qwen3-1-7b-ryzen-5-5500", "large": "qwen3-8b-ryzen-5-5500"}
+"""The LLM profiles of the author's machine, by agent."""
+
+
+def write_configs(tmp_path: Path, cache: Path, timing: str = "") -> Path:
+    """``timing``: what each agent entry adds, with ``{profile}`` for its LLM profile."""
     configs = tmp_path / "configs"
-    for sub in ("experiments", "scenarios", "agents"):
+    for sub in ("experiments", "scenarios", "agents", "profiles"):
         (configs / sub).mkdir(parents=True)
     shutil.copy(CONFIGS / "scenarios" / "scenario-a.yaml", configs / "scenarios")
+    for name in (*MEASURED.values(), "ryzen-5-5500"):
+        shutil.copy(CONFIGS / "profiles" / f"{name}.yaml", configs / "profiles")
     for name, model in (("small", "qwen3-1.7b"), ("large", "qwen3-8b")):
         (configs / "agents" / f"{name}.yaml").write_text(
             f"schema_version: 1\nname: {name}\nkind: tests.llm_agent:LlmTestAgent\n"
@@ -62,7 +71,9 @@ name: llm-real
 backend: replay
 replay: {{run: {RECORDING}}}
 scenario: {{ref: scenario-a, params: {{sim_time_s: 1}}}}
-agents: [{{ref: small}}, {{ref: large}}]
+agents:
+  - {{ref: small{timing.format(profile=MEASURED["small"])}}}
+  - {{ref: large{timing.format(profile=MEASURED["large"])}}}
 llm:
   models:
     - {{name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "{AGENT_URL}"}}
@@ -122,3 +133,30 @@ def test_real_servers_record_and_replay(tmp_path: Path) -> None:
     }
     entry = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[0])
     assert entry["response"]["system_fingerprint"] == "b13597-cbaade73f"
+
+
+def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
+    """In 1 s, each agent decides once, at step 1: Δ = t_0 + n_in/r_p + n_out/r_d.
+
+    With the 8B model a decision takes about 4 s, so a shorter period would
+    stop the episode: the agent would still be deciding at its next step.
+    """
+    timing = ", period_ms: 1000, decision_ms: profile, llm_profile: {profile}"
+    exp = write_configs(tmp_path, tmp_path / "c.jsonl", timing)
+    run_dir = run(exp, "--llm-cache", "record")
+    with (run_dir / "seed-0001" / "decisions.csv").open() as fh:
+        decisions = [d for d in csv.DictReader(fh) if d["calls"] == "1"]
+    lines = calls(run_dir)
+    assert [d["agent"] for d in decisions] == [c["agent"] for c in lines] == ["small", "large"]
+    rates = {"small": (1.722, 224.0, 27.81), "large": (1.659, 49.34, 6.945)}
+    for d, c in zip(decisions, lines, strict=True):
+        t0, r_p, r_d = rates[d["agent"]]
+        n_in, n_out = c["usage"]["prompt_tokens"], c["usage"]["completion_tokens"]
+        expected = t0 + 1000 * n_in / r_p + 1000 * n_out / r_d
+        assert float(d["decision_ms"]) == pytest.approx(expected, abs=1e-5)
+        assert (d["node"], d["queue_ms"]) == ("", "0.000000")
+        fitted = 128 <= n_in <= 512 and 16 <= n_out <= 128
+        assert d["outside_fit"] == str(not fitted).lower()
+    replayed = run(exp)
+    for name in ("seed-0001/decisions.csv", "seed-0001/actions.csv", "summary.csv"):
+        assert comparable(run_dir / name) == comparable(replayed / name), name

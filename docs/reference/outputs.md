@@ -305,30 +305,35 @@ entry with the same `key`.
 
 `schema_version`, `deltasim_version`, `experiment`, `git` (commit, dirty),
 `upstream` (commits from `ns3/upstream.lock`, nsoran version), `ns3_tree`
-(path and commits of the ns-3 tree the run really used, and `matches_lock`), `container`
-(image, digest), `python`, `platform`, `config_sha256`, `lock_sha256`, `seeds`,
-`started_utc`, `finished_utc`, `status`, `episodes`, `files` (SHA-256 of every
-output file except the raw `ns3/` folders), `backend`, `closed_loop` (false for
-a replay), `replay` (the recording's `run` and `config_sha256`; null for
-ns-3), `agents` (each one's `name`, `kind`, `params`, `period_ms` and
-`decision_ms`) and `degradations` (each one's `name`, `kind`, `params` and
-`labels`; empty without degradations). `episode.json` also has `backend`,
-`closed_loop`, `degradations` (each degradation's counters, by name; see
-the [degradations reference](degradations.md#what-a-run-records)), and
-`task_decisions` and `wall_task_decisions_s` (how many tasks an agent that
-decides per task placed, and the wall time it took; null without one), and
-`llm` (the episode's LLM `calls`, `cache_hits` and `cache_misses`; null
-without an `llm` section); a replay adds `replay_of` and
-`actions_not_applied`, and its `ns3_workdir` is the recording's.
+(path and commits of the ns-3 tree the run really used, and `matches_lock`),
+`container` (image, digest), `python`, `platform`, `config_sha256`,
+`lock_sha256`, `seeds`, `started_utc`, `finished_utc`, `status`, `episodes`,
+`files` (SHA-256 of every output file except the raw `ns3/` folders),
+`backend`, `closed_loop` (false for a replay), `replay` (the recording's `run`
+and `config_sha256`; null for ns-3), `agents` (each one's `name`, `kind`,
+`params`, `period_ms`, `decision_ms`, `llm_profile` and `runs_on`) and
+`degradations` (each one's `name`, `kind`, `params` and `labels`; empty
+without degradations). `episode.json` also has `backend`, `closed_loop`,
+`degradations` (each degradation's counters, by name; see the [degradations
+reference](degradations.md#what-a-run-records)), and `task_decisions` and
+`wall_task_decisions_s` (how many tasks an agent that decides per task placed,
+and the wall time it took; null without one), and `llm` (the episode's LLM
+`calls`, `cache_hits` and `cache_misses`; null without an `llm` section), and
+`decisions_outside_fit` (decisions with a call outside the token ranges of a
+measured LLM profile); a replay adds `replay_of` and `actions_not_applied`,
+and its `ns3_workdir` is the recording's.
 
 With an `llm` section, the manifest's `llm` holds `cache_mode` (`record` or
 `replay`, from `--llm-cache`), `key_version`, `cache` (its `path`, the
 `sha256` and `bytes` of the file at the `start` and at the `end` of the run,
 null if it did not exist, and its number of entries then), `calls`,
 `cache_hits`, `cache_misses`, and `models` (each one's `name`, `file`,
-`sha256`, `url`, and `served`: the ids its server listed when recording,
-null in a replay). Without the section it is null. A recording and its replay
-have the same `config_sha256`: the cache mode is not configuration.
+`sha256`, `url`, and `served`: the ids its server listed when recording, null
+in a replay), and `profiles` (each LLM profile an agent uses, by name: its
+`fingerprint`, its `device` and the device's `device_fingerprint`, and
+`weights_bytes`, S from the registry). Without the section it is null. A
+recording and its replay have the same `config_sha256`: the cache mode is not
+configuration.
 
 ## Raw ns-O-RAN KPM files
 

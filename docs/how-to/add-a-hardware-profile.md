@@ -52,8 +52,9 @@ EOF
 
 Every number is written `{value, source}`, with its unit in the key. The
 source is a paper (`doi` and `where`), a datasheet (`datasheet` and
-`where`), a `hypothesis` saying why you chose the value, or `derived` with the
-computation. A value with no source is refused. A profile made only of
+`where`), a `hypothesis` saying why you chose the value, `derived` with the
+computation, or a `study` of the repository and the place of the value in
+its JSON file (`where`, a JSON pointer). A value with no source is refused. A profile made only of
 hypotheses is valid: the hypotheses stay in the file, and in the
 `config.resolved.yaml` of every run that uses it. When you measure the board,
 replace each value and its source. A `doi` must also be in
@@ -93,7 +94,7 @@ ds validate configs/profiles/my-board.yaml
 
 ```text
 configuration error in configs/profiles/my-board.yaml:
-  - idle_power_w has no source: add {doi, where}, {datasheet, where}, {hypothesis} or {derived}
+  - idle_power_w has no source: add {doi, where}, {datasheet, where}, {hypothesis}, {derived} or {study, where}
   - task_classes.mobilenetv2-224.exec_time_ms.value: Input should be greater than 0
   - slot: Extra inputs are not permitted; did you mean 'slots'?
 ```
@@ -151,3 +152,72 @@ for 120 ms, 54 times.
 A host's profile is chosen the same way, for example
 `--set edge.hosts.mec=my-server`; a host needs `type: device` too, since
 it runs tasks like one.
+
+## 5. Give it an LLM profile
+
+An agent that asks an LLM can take its decision time from the hardware it
+runs on: Δ of each decision follows from the tokens of its calls
+([time model](../explanation/time-model.md#the-time-of-an-llm-decision)).
+An LLM profile ties a model to a device profile. For Qwen3-1.7B on your
+board:
+
+```bash
+cat > configs/profiles/qwen3-1-7b-my-board.yaml <<'EOF'
+schema_version: 1
+name: qwen3-1-7b-my-board
+type: llm
+mode: measured
+description: Qwen3-1.7B on my board, before measuring it; every value is a hypothesis.
+model: {file: models/Qwen3-1.7B-Q4_K_M.gguf}
+device: my-board
+power_w:
+  value: 5.0
+  source: {hypothesis: "the board under load, as for a task"}
+t0_ms:
+  value: 5
+  source: {hypothesis: "a guess"}
+prefill_tokens_per_s:
+  value: 40
+  source: {hypothesis: "a guess, a fifth of the author's desktop"}
+decode_tokens_per_s:
+  value: 5
+  source: {hypothesis: "a guess, a fifth of the author's desktop"}
+EOF
+```
+
+```bash
+ds validate configs/profiles/qwen3-1-7b-my-board.yaml
+```
+
+```text
+configs/profiles/qwen3-1-7b-my-board.yaml: ok (measured LLM profile of models/Qwen3-1.7B-Q4_K_M.gguf on my-board: t_0 5 ms, prefill 40 tokens/s, decode 5 tokens/s; a call of 400 tokens in and 50 out takes 20 s at 3 W above idle, fingerprint e6b598a56886)
+  DOIs not checked: there is no docs/references.bib above this file
+```
+
+A call about the size of an rApp's takes 20 s on these guesses: 10 s for
+the 400 tokens in and 10 s for the 50 out, plus t_0, at 3 W above the
+board's idle power. `model.file` must be an entry of `data/registry.toml`, and `device` a device
+profile of `configs/profiles/`. Your board is a measured device, whose power
+is given per task class, so the profile gives the board's power during an
+inference, `power_w`; on a theoretical device the power model gives it. The
+fields of both modes, measured and theoretical (a roofline), are in the
+[configuration reference](../reference/configuration.md#llm-profile--configsprofilesnameyaml).
+
+To measure the board, run the F3 spike's `measure` and `fit` on it
+([studies/f3-spike](../../studies/f3-spike/README.md#running-it)), with a
+folder of your own, and copy the fitted values. Committed to the
+repository, the study's file can be the source of each value, which
+`deltasim validate` then checks against the file:
+
+```yaml
+prefill_tokens_per_s:
+  value: 224.0
+  source:
+    study: studies/f3-spike/results/author-machine/fit-128-512.json
+    where: /qwen3-1.7b/r_p
+```
+
+An experiment uses the profile in an agent entry, with `decision_ms:
+profile`, `llm_profile: qwen3-1-7b-my-board` and, for the inference to wait
+in your board's queue, `runs_on: device` and `edge.ue_profile: my-board`
+([configuration](../reference/configuration.md#agent-timing)).

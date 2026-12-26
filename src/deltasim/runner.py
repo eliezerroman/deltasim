@@ -432,8 +432,8 @@ def run_episode(
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:
-                    if not s.due(k):
-                        continue
+                    if not s.due(k) or s.runs_on == DEVICE:
+                        continue  # an agent on every UE decides only the tasks of its UE
                     decisions.begin(s.agent.name)
                     t0 = time.perf_counter()
                     decided = decide(s.agent, delivered, n_ues, env.edge, per_task_name)

@@ -2,7 +2,8 @@
 
 - Status: accepted on 2026-12-22. The result of the F3 spike was added to
   the consequences on 2026-12-22, its measurement on the author's machine on
-  2026-12-25, and what PR 3 settled (the client and the cache) on
+  2026-12-25, what PR 3 settled (the client and the cache) on
+  2026-12-26, and what PR 4 settled (LLM profiles and Δ from tokens) on
   2026-12-26.
 - Date: 2026-12-22
 - Deciders: Eliezer
@@ -373,6 +374,54 @@ applies an action when its decision ends, at t_apply.
     the same tokens and logprobs after three different requests. Each
     request then processes its whole prompt, which is what the spike's fit
     measured and what Δ charges.
+- What PR 4 settled, with LLM profiles and Δ from tokens
+  (`deltasim.decisions`):
+  - An agent with `decision_ms: profile` and no `runs_on` runs on no node:
+    t_queue = 0, and the energy of its inferences is only in
+    `decisions.csv`, not in any node's. Its profile still names a device,
+    for the power.
+  - The inference of an agent on a node enters the node's queue at
+    t_enter = t_dec + d_obs, when the observation reaches the agent, not at
+    t_dec. With d_obs > 0, ns-3 is woken at t_enter, the job is queued there,
+    and the decision's actions are sent from that pause with the same
+    t_apply as before. A task that reaches the node between t_dec and
+    t_enter is ahead of the inference in the queue. A `SetLteSplit` decided
+    this way stops the episode: the `ControlBridge` takes the actions of a
+    step only at that step's pause, and taking them later needs a change in
+    ns-3's C++ (a designed extension).
+  - A decision is one job, however many calls it makes: Δ_inf sums the
+    calls, with t_0 counted once per call. A decision with no call takes no
+    time and queues no job.
+  - The measured mode has profiles of Qwen3-1.7B and Qwen3-8B on the
+    author's machine, fitted by the spike; the theoretical mode has an
+    example on a made-up device, every device value a hypothesis. The
+    profiles of scenario B come with it (PR 7).
+  - A fifth kind of source, `{study, where}`: a value copied from a JSON
+    file of a study in the repository, at a JSON pointer. `deltasim
+    validate` checks that the value is within 0.1% of the file's, so a
+    profile cannot drift from the study that measured it.
+  - The power of an inference above idle is the theoretical device's power
+    model with one slot busy, or, for a measured device, whose power is
+    given per task class, the profile's `power_w`. Joules per token, which
+    decision 5 allowed, is a designed extension.
+  - `runs_on: device` gives each UE with tasks its own instance of the
+    per-task agent, with its own queue (its UE) and a seed derived from the
+    episode's seed and the instance's name (`<agent>/ue-<imsi>`).
+  - Until the busy agent (PR 5), an agent still deciding when its next
+    decision starts stops the episode, with the agent, the two decisions and
+    the instants in the message.
+  - `decisions.csv` is written for every run, with a row per decision of
+    any agent, a fixed `decision_ms` included. Its statuses are `ok`,
+    `invalid` and `episode_ended` (an observation that reaches the agent at
+    or after the end). Its `obs_age_ms` is the observation's age when the
+    decision ends, end − t_obs: the age at t_apply for actions without an
+    agent or action delay. A decision can send several actions with
+    different delays, so the age at each action's t_apply is its
+    `t_apply_ms` in `actions.csv` less the decision's `t_obs_ms`.
+  - A measured profile records the token ranges it was fitted on. A call
+    outside them is marked in `decisions.csv` (`outside_fit`), counted in
+    `episode.json`, and warned about once per agent and episode: its Δ is
+    an extrapolation.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

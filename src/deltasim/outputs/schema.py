@@ -588,8 +588,9 @@ LLM_CALLS = TableSchema(
             "server_timings",
             "object",
             "",
-            "llama.cpp's `timings` (prompt and decode ms), when the server sent them; "
-            "recorded for reference and never used.",
+            "llama.cpp's `timings`, when the server sent them: prompt and decode ms, and "
+            "`prompt_n`, the prompt tokens it processed, which leaves out the `cache_n` its "
+            "slot reused. Recorded for reference and never used.",
         ),
         Column(
             "wall_ms",

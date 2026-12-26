@@ -5,7 +5,7 @@ from __future__ import annotations
 
 __all__ = ["CacheFileError", "CacheMiss", "LlmError", "LlmServerError"]
 
-SERVERS_UP = "docker compose -f docker/compose.yaml --profile llm up -d --wait"
+SERVERS_UP = "docker compose -f docker/compose.yaml up -d --wait llm-agent llm-shadow"
 """How the reference servers are started (docker/compose.yaml)."""
 
 

@@ -50,7 +50,7 @@ def test_a_server_that_is_not_there() -> None:
     with socket.socket() as s:  # a port nobody listens on
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    with pytest.raises(LlmServerError, match=r"cannot connect .*--profile llm up -d --wait"):
+    with pytest.raises(LlmServerError, match=r"cannot connect .*up -d --wait llm-agent llm-shadow"):
         ChatClient(timeout_s=5).chat(f"http://127.0.0.1:{port}", {"messages": []})
 
 

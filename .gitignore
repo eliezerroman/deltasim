@@ -11,8 +11,10 @@ build/
 # DeltaSim outputs and downloaded data
 runs/*
 !runs/.gitkeep
-data/cache/
-# GGUF files of the F3 spike (studies/f3-spike/models.yaml)
+# The folder is kept, so that the container's writable mount of it is yours
+data/cache/*
+!data/cache/.gitkeep
+# GGUF files of the LLM servers (data/registry.toml)
 data/models/
 # Editors / OS
 .idea/

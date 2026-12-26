@@ -99,8 +99,6 @@ def test_period_and_decision_time_come_from_the_experiment() -> None:
         (["agents.0.period_ms=150"], "agents.0.period_ms: 150 is not a multiple of "
          "episode.control_period_ms (100 ms); use 100 or 200"),
         (["agents.0.period_ms=50"], "use 100"),
-        (["agents.0.decision_ms=101"], "agents.0.decision_ms: 101 ms is longer than the "
-         "agent's period (100 ms)"),
         (["agents.0.decision_ms=-1"], "agents.0.decision_ms: Input should be greater than "
          "or equal to 0"),
         (["agents.0.period_ms=0"], "agents.0.period_ms: Input should be greater than 0"),
@@ -112,9 +110,10 @@ def test_timing_errors_name_the_field(overrides: list[str], message: str) -> Non
     assert message in str(err.value)
 
 
-def test_a_decision_time_equal_to_the_period_is_allowed() -> None:
-    resolved = load_experiment(REPLAY_A, ["agents.0.period_ms=200", "agents.0.decision_ms=200"])
-    assert resolved.agents[0].decision_ms == 200
+def test_a_decision_time_longer_than_the_period_is_allowed() -> None:
+    # a busy agent skips the steps that come while it decides (deltasim.decisions)
+    resolved = load_experiment(REPLAY_A, ["agents.0.period_ms=200", "agents.0.decision_ms=250"])
+    assert resolved.agents[0].decision_ms == 250
 
 
 def test_default_timing_keeps_the_config_hash() -> None:

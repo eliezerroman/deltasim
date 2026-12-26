@@ -112,6 +112,7 @@ def load_experiment(
         else None
     )
     _check_decision_modes(agents, edge is not None, path)
+    _check_obs_delay(agents, degradations, path)
     llm = _resolve_llm(exp.llm, configs_dir.parent / "data", path) if exp.llm else None
     profiles = _resolve_llm_profiles(agents, edge, llm, configs_dir, path)
     if llm is not None and profiles:
@@ -329,7 +330,11 @@ def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> 
 
 
 def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Path) -> None:
-    """A period is a whole number of control periods, and Δ fits in it."""
+    """A period is a whole number of control periods.
+
+    Δ may be longer than the period: a busy agent skips the steps that come
+    while it decides (ADR-0003, decision 2; deltasim.decisions).
+    """
     problems = []
     for i, ref in enumerate(agents):
         period = ref.period_ms or control_period_ms
@@ -340,12 +345,40 @@ def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Pa
                 f"agents.{i}.period_ms: {period} is not a multiple of "
                 f"episode.control_period_ms ({control_period_ms} ms); use {nearest}"
             )
-        elif isinstance(ref.decision_ms, float) and ref.decision_ms > period:
-            problems.append(
-                f"agents.{i}.decision_ms: {ref.decision_ms:g} ms is longer than the agent's "
-                f"period ({period} ms); an agent still deciding when its next observation "
-                "arrives is not modelled, so lengthen period_ms or shorten decision_ms"
-            )
+    if problems:
+        raise ConfigError(path, problems)
+
+
+def _check_obs_delay(
+    agents: list[ResolvedAgent], degradations: list[ResolvedDegradation], path: Path
+) -> None:
+    """d_obs is shorter than the period of an agent that decides per step on a host.
+
+    Otherwise its decision would not yet have entered the node's queue when
+    its next step comes, so whether it is busy then is not known. The run
+    checks the same for degradations of other kinds (deltasim.decisions).
+    """
+    from deltasim.agents import registry
+    from deltasim.config.edge import DEVICE
+    from deltasim.degradations import registry as degradation_registry
+    from deltasim.degradations.delay import ObsDelay
+
+    d_obs = sum(
+        float(d.params["delay_ms"])
+        for d in degradations
+        if issubclass(degradation_registry.get(d.kind), ObsDelay)
+    )
+    problems = [
+        f"agents.{i}.runs_on: the observations reach agent '{a.name}' {d_obs:g} ms late "
+        f"(obs-delay), not less than its period ({a.period_ms} ms), so its decision has not "
+        f"entered the queue of '{a.runs_on}' when its next step comes and whether it is busy "
+        f"then is not known. Not modelled; lengthen period_ms beyond {d_obs:g} ms, or "
+        "shorten the delay"
+        for i, a in enumerate(agents)
+        if a.runs_on not in (None, DEVICE)
+        and registry.get(a.kind).decision_mode != "per_task"
+        and d_obs >= a.period_ms
+    ]
     if problems:
         raise ConfigError(path, problems)
 

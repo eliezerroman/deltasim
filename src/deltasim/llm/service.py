@@ -5,7 +5,9 @@ The runner makes one :class:`Llm` per run, shared by every seed, so that an
 answer recorded in one episode is a hit in the next. Before each episode it
 gives every agent an :class:`AgentLlm` (``Agent.use_llm``) and tells the
 service which step is deciding (:meth:`Llm.at`). Every call is a line of the
-episode's llm_calls.jsonl (deltasim.outputs.schema.LLM_CALLS).
+episode's llm_calls.jsonl (deltasim.outputs.schema.LLM_CALLS), and is kept
+for the runner until it takes the calls of the decision (:meth:`Llm.take_calls`),
+whose Δ their tokens give (deltasim.decisions).
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
@@ -23,7 +26,7 @@ from deltasim.llm.client import ChatClient
 from deltasim.llm.errors import CacheMiss, LlmServerError
 from deltasim.outputs.schema import LLM_CALLS
 
-__all__ = ["SCHEMA_NAME", "AgentLlm", "Llm", "build_request", "describe_cache"]
+__all__ = ["SCHEMA_NAME", "AgentLlm", "Llm", "LlmCall", "build_request", "describe_cache"]
 
 SCHEMA_NAME = "answer"
 """The name of the JSON schema in ``response_format`` (part of the request)."""
@@ -89,6 +92,27 @@ def build_request(
     return result
 
 
+@dataclass(frozen=True)
+class LlmCall:
+    """One call of a decision, as its Δ needs it.
+
+    Attributes:
+        model: the name in ``llm.models``.
+        file: that model's file (its registry entry).
+        n_in, n_out: ``usage.prompt_tokens`` and ``usage.completion_tokens``
+            of the answer; None if the server sent no usage.
+        hit: the answer came from the cache.
+        invalid: why the answer is invalid (``length``, ``json``), or None.
+    """
+
+    model: str
+    file: str
+    n_in: int | None
+    n_out: int | None
+    hit: bool
+    invalid: str | None
+
+
 def _file_state(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
@@ -127,6 +151,7 @@ class Llm:
         self._log: IO[str] | None = None
         self._episode = {"calls": 0, "cache_hits": 0, "cache_misses": 0}
         self._step: tuple[int, float, int | None] = (0, 0.0, None)
+        self._calls: dict[str, list[LlmCall]] = {}
 
     def check_servers(self) -> None:
         """Each server answers and serves its model's file (GET /v1/models)."""
@@ -160,6 +185,7 @@ class Llm:
         self._log = calls_file.open("w", encoding="utf-8")
         self._episode = {"calls": 0, "cache_hits": 0, "cache_misses": 0}
         self._step = (0, 0.0, None)
+        self._calls = {}
 
     def at(self, step: int, t_ms: float, task_id: int | None = None) -> None:
         """The step deciding now, for the calls that follow (and a cache miss's message)."""
@@ -174,6 +200,10 @@ class Llm:
 
     def for_agent(self, name: str) -> AgentLlm:
         return AgentLlm(self, name)
+
+    def take_calls(self, agent: str) -> list[LlmCall]:
+        """The calls ``agent`` made since the last time they were taken, in order."""
+        return self._calls.pop(agent, [])
 
     # ---------------------------------------------------------- calls
 
@@ -244,6 +274,16 @@ class Llm:
             self.misses += 1
             self._episode["cache_misses"] += 1
         self._write(agent, body, answer, wall_ms)
+        self._calls.setdefault(agent, []).append(
+            LlmCall(
+                model,
+                spec.file,
+                answer.prompt_tokens,
+                answer.completion_tokens,
+                hit,
+                answer.invalid,
+            )
+        )
         return answer
 
     def _write(self, agent: str, body: dict[str, Any], answer: LlmAnswer, wall_ms: float) -> None:
@@ -294,6 +334,22 @@ class Llm:
                 {**m.model_dump(mode="json"), "served": self.served.get(m.name)}
                 for m in self.spec.models
             ],
+            "profiles": self._profiles(),
+        }
+
+    def _profiles(self) -> dict[str, dict[str, Any]]:
+        """The fingerprint of each LLM profile an agent uses, and of its device."""
+        from deltasim.edge.profiles import fingerprint
+        from deltasim.edge.resolved import device_from_dump, llm_profile_from_dump
+
+        return {
+            name: {
+                "fingerprint": fingerprint(llm_profile_from_dump(p.profile)),
+                "device": p.device["name"],
+                "device_fingerprint": fingerprint(device_from_dump(p.device)),
+                "weights_bytes": p.weights_bytes,
+            }
+            for name, p in self.spec.profiles.items()
         }
 
 

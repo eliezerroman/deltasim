@@ -19,7 +19,9 @@ from deltasim.agents import Agent, TaskAgent, registry
 from deltasim.backends.base import Backend
 from deltasim.backends.ns3.edge_protocol import PauseHandler
 from deltasim.backends.ns3.tree import tree_info
+from deltasim.config.edge import DEVICE
 from deltasim.config.schema import ResolvedExperiment
+from deltasim.decisions import DecisionCost, Decisions, instance_seed, write_decisions
 from deltasim.degradations import ActionDegradation, Degradation, ObservationDegradation
 from deltasim.degradations import registry as degradation_registry
 from deltasim.env import EdgeAgenticEnv, EdgeModel
@@ -38,6 +40,7 @@ from deltasim.outputs.manifest import (
 from deltasim.outputs.observations import ObservationLog
 from deltasim.outputs.schema import (
     ACTIONS,
+    DECISIONS,
     EDGE_SUMMARY_COLUMNS,
     LLM_CALLS,
     OBSERVATIONS,
@@ -132,6 +135,7 @@ def make_backend(
             resolved.control_period_ms,
             edge=edge,
             pause_handler=pause_handler,
+            pending=getattr(pause_handler, "pending", None),
         )
     from deltasim.backends.replay import ReplayBackend
 
@@ -156,15 +160,34 @@ def scenario_ues(resolved: ResolvedExperiment) -> int | None:
 
 
 def make_agents(resolved: ResolvedExperiment) -> list[ScheduledAgent]:
-    """The experiment's agents, each with its period and decision time."""
-    return [
-        ScheduledAgent(
-            registry.get(a.kind)(a.name, a.params),
-            every=a.period_ms // resolved.control_period_ms,
-            decision_ms=a.decision_ms,
+    """The experiment's agents, each with its period, decision time and node.
+
+    An agent with ``decision_ms: profile`` gets the cost model of its LLM
+    profile; one with ``runs_on: device`` gets an instance per UE that has
+    tasks, each deciding the tasks of its UE.
+    """
+    profiles = resolved.llm.profiles if resolved.llm is not None else {}
+    edge = resolved.edge
+    ues = sorted({ue for t in edge.tasks for ue in t.ues}) if edge is not None else []
+    agents = []
+    for a in resolved.agents:
+        cls = registry.get(a.kind)
+        cost = None
+        if not isinstance(a.decision_ms, float):
+            assert a.llm_profile is not None, "checked by the loader"
+            cost = DecisionCost(profiles[a.llm_profile])
+        instances = {imsi: cls(a.name, a.params) for imsi in ues} if a.runs_on == DEVICE else {}
+        agents.append(
+            ScheduledAgent(
+                cls(a.name, a.params),
+                every=a.period_ms // resolved.control_period_ms,
+                decision_ms=a.decision_ms if isinstance(a.decision_ms, float) else 0.0,
+                cost=cost,
+                runs_on=a.runs_on,
+                instances=instances,
+            )
         )
-        for a in resolved.agents
-    ]
+    return agents
 
 
 def make_degradations(resolved: ResolvedExperiment) -> list[Degradation]:
@@ -258,7 +281,10 @@ class TaskDecisions:
     agents received, with ``edge`` replaced by that snapshot; before the first
     one, on an empty observation at t = 0. Its ``PlaceTask`` is checked, then
     sent through :meth:`EdgeAgenticEnv.dispatch`, which adds d_obs, Δ and
-    d_action to its delay (deltasim.timing).
+    d_action to its delay (deltasim.timing). With ``runs_on: device`` the
+    instance of the task's UE decides. Δ comes from ``decisions``
+    (deltasim.decisions); a decision whose inference enters its node after
+    the arrival (d_obs > 0) is sent from there, and this returns None.
 
     Args:
         env: the episode's environment.
@@ -266,6 +292,7 @@ class TaskDecisions:
         sent: the episode's list of sent actions; each ``PlaceTask`` is added.
         llm: the run's LLM service, told which task is being decided; None
             without an ``llm`` section.
+        decisions: the episode's decisions; a new log when None.
     """
 
     def __init__(
@@ -274,6 +301,7 @@ class TaskDecisions:
         scheduled: ScheduledAgent,
         sent: list[SentAction],
         llm: Llm | None = None,
+        decisions: Decisions | None = None,
     ) -> None:
         if env.edge is None:
             raise ValueError("an agent that decides per task needs the edge")
@@ -282,12 +310,17 @@ class TaskDecisions:
                 f"agent '{scheduled.agent.name}' decides per task, so it must derive from "
                 "TaskAgent (deltasim.agents)"
             )
+        for instance in scheduled.instances.values():
+            if not isinstance(instance, TaskAgent):
+                raise TypeError(f"agent '{instance.name}': every instance must be a TaskAgent")
         self.env = env
         self.targets = env.edge.targets
+        self.scheduled = scheduled
         self.agent = scheduled.agent
         self.decision_ms = scheduled.decision_ms
         self.sent = sent
         self.llm = llm
+        self.decisions = decisions if decisions is not None else Decisions(env, sent, llm, 0)
         self.k = 0
         self.delivered = Observation(t_ms=0, kpm={})
         self.count = 0
@@ -297,21 +330,25 @@ class TaskDecisions:
         """The observation the agents got at step ``k``."""
         self.k, self.delivered = k, delivered
 
-    def __call__(self, task: TaskView, view: EdgeView) -> SentAction:
+    def __call__(self, task: TaskView, view: EdgeView) -> SentAction | None:
         obs = replace(self.delivered, edge=view)
-        name = self.agent.name
+        agent = self.scheduled.instances.get(task.imsi, self.agent)
+        assert isinstance(agent, TaskAgent), "checked in __init__"
+        name = agent.name
         where = f"for task {task.task_id} at t={task.arrival_ms:g} ms"
         if self.llm is not None:
             self.llm.at(self.k, task.arrival_ms, task.task_id)
+        self.decisions.begin(name)
         t0 = time.perf_counter()
         try:
-            answer = self.agent.decide_task(task, obs)
+            answer = agent.decide_task(task, obs)
         except LlmError:
             raise
         except Exception as exc:
             raise ActionError(f"agent '{name}' failed {where}: {exc}") from exc
         finally:
-            self.wall_s += time.perf_counter() - t0
+            wall = time.perf_counter() - t0
+            self.wall_s += wall
         if not isinstance(answer, PlaceTask):
             raise ActionError(
                 f"agent '{name}' returned {answer!r} {where}, which is not a PlaceTask; "
@@ -328,8 +365,12 @@ class TaskDecisions:
             )
         if problem:
             raise ActionError(f"agent '{name}' returned {answer!r} {where}: {problem}")
-        (sent,) = self.env.dispatch(self.k, obs, name, self.decision_ms, [answer])
-        self.sent.append(sent)
+        scheduled = self.scheduled
+        if scheduled.decision_ms != self.decision_ms:
+            scheduled = replace(scheduled, decision_ms=self.decision_ms)
+        sent = self.decisions.task(self.k, obs, scheduled, answer, task, wall)
+        if sent is not None:
+            self.sent.append(sent)
         self.count += 1
         return sent
 
@@ -353,17 +394,21 @@ def run_episode(
     if llm is not None:
         llm.begin_episode(episode_dir / LLM_CALLS.file)
         for s in scheduled:
-            s.agent.use_llm(llm.for_agent(s.agent.name))
+            for agent in (s.agent, *s.instances.values()):
+                agent.use_llm(llm.for_agent(s.agent.name))
     for s in scheduled:
         s.agent.reset(seed)
+        for imsi, instance in s.instances.items():
+            instance.reset(instance_seed(seed, s.agent.name, imsi))
     t_start = time.perf_counter()
     steps_path = episode_dir / STEPS.file
     status, error, k, kpm_t_ms = "ok", None, 0, 0
     sent: list[SentAction] = []
+    decisions = Decisions(env, sent, llm, period_ms)
     per_task = [s for s in scheduled if s.agent.decision_mode == "per_task"]
     if len(per_task) > 1:
         raise ValueError("at most one agent may decide per task (checked by the loader)")
-    tasks = TaskDecisions(env, per_task[0], sent, llm) if per_task else None
+    tasks = TaskDecisions(env, per_task[0], sent, llm, decisions) if per_task else None
     per_task_name = per_task[0].agent.name if per_task else None
     if env.edge is not None:
         env.edge.decide_per_task(tasks)
@@ -387,13 +432,15 @@ def run_episode(
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:
-                    if not s.due(k):
-                        continue
+                    if not s.due(k) or s.runs_on == DEVICE:
+                        continue  # an agent on every UE decides only the tasks of its UE
+                    decisions.begin(s.agent.name)
                     t0 = time.perf_counter()
                     decided = decide(s.agent, delivered, n_ues, env.edge, per_task_name)
-                    wall_agents += time.perf_counter() - t0
-                    # Action degradations and the time model: when each takes effect.
-                    batch += env.dispatch(k, delivered, s.agent.name, s.decision_ms, decided)
+                    wall = time.perf_counter() - t0
+                    wall_agents += wall
+                    # Δ, the action degradations and the time model: when each takes effect.
+                    batch += decisions.grid(k, delivered, s, decided, wall)
                 sent.extend(batch)
                 wall_tasks = tasks.wall_s if tasks is not None else 0.0
                 result = env.step(batch)
@@ -424,6 +471,7 @@ def run_episode(
             info = env.close()
             llm_counts = llm.end_episode() if llm is not None else None
     wall = time.perf_counter() - t_start
+    write_decisions(decisions.rows, episode_dir / DECISIONS.file)
     # Open loop (replay): the actions changed nothing, and the recording's
     # applied.csv and outcome belong to the recorded run, not to these agents.
     edge = env.edge
@@ -464,6 +512,9 @@ def run_episode(
         "dl_delay_ms": None,
         "dl_delivery": None,
         **edge_summary,
+        **decisions.summary(),
+        "llm_cache_hits": llm_counts["cache_hits"] if llm_counts is not None else None,
+        "llm_cache_misses": llm_counts["cache_misses"] if llm_counts is not None else None,
     }
     if info.closed_loop and info.workdir and has_outcome(info.workdir):
         outcome = write_outcome(info.workdir, period_ms, episode_dir / OUTCOME.file)
@@ -482,6 +533,7 @@ def run_episode(
             "kpm_files_sha256": digests,
             "degradations": env.degradation_summary(),
             "task_decisions": tasks.count if tasks is not None else None,
+            "decisions_outside_fit": decisions.outside_fit,
             "wall_task_decisions_s": round(tasks.wall_s, 6) if tasks is not None else None,
             "llm": llm_counts,
             **{k: v for k, v in info.extra.items()},

@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deltasim.backends.base import BackendInfo
-from deltasim.backends.ns3.edge_protocol import EdgeSetup, PauseHandler
+from deltasim.backends.ns3.edge_protocol import EdgeSetup, PauseHandler, Request
 from deltasim.types import Action, Observation, StepResult
 
 if TYPE_CHECKING:
@@ -42,6 +42,11 @@ class Ns3Backend:
             pauses included; what it returns is sent to ns-3 before it goes
             on (see ``edge_protocol.py``). ``start`` and ``step`` still
             return at grid pauses only.
+        pending: with the edge on, what the edge model asked for after the
+            handler returned at a grid pause (the pauses an agent's late
+            decisions need, F3); ``step`` writes it while ns-3 is still
+            paused there, before the actions. No change to ns-3: it reads
+            ``edge_requests.csv`` when it is released, as after a handler.
     """
 
     def __init__(
@@ -53,8 +58,9 @@ class Ns3Backend:
         *,
         edge: EdgeSetup | None = None,
         pause_handler: PauseHandler | None = None,
+        pending: Callable[[], Sequence[Request]] | None = None,
     ) -> None:
-        if pause_handler is not None and edge is None:
+        if (pause_handler is not None or pending is not None) and edge is None:
             raise ValueError("a pause handler needs the edge (edge=EdgeSetup(...))")
         self.ns3_path = ns3_path
         self.program = program
@@ -62,6 +68,7 @@ class Ns3Backend:
         self.period_ms = control_period_ms
         self.edge = edge
         self.pause_handler = pause_handler
+        self.pending = pending
         self._env: LockstepEnv | None = None
         self._k = 0
         self._next_action_id = 1
@@ -102,6 +109,10 @@ class Ns3Backend:
         if len(action_ids) != len(actions):
             raise ValueError(f"{len(actions)} actions but {len(action_ids)} action ids")
         numbered = list(zip(action_ids, actions, strict=True))
+        link = getattr(self._env, "edge_link", None)
+        if self.pending is not None and link is not None:
+            # ns-3 is still paused on the grid: these join the handler's requests.
+            link.write(Path(self._env.sim_path), self.pending())
         kpm, _reward, terminated, truncated, _ = self._env.step(numbered)
         self._check_process()
         self._k += 1

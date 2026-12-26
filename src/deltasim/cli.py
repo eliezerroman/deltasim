@@ -23,9 +23,9 @@ import sys
 from pathlib import Path
 
 from deltasim.config import ConfigError, load_experiment
-from deltasim.config.edge import ResolvedEdge
+from deltasim.config.edge import DEVICE, ResolvedEdge
 from deltasim.config.llm import ResolvedLlm
-from deltasim.config.schema import Experiment
+from deltasim.config.schema import PROFILE, Experiment, ResolvedAgent
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -128,10 +128,10 @@ def main(argv: list[str] | None = None) -> int:
             steps = resolved.sim_time_ms // resolved.control_period_ms - 1
             print(f"{args.config}: ok ({len(resolved.seeds)} seed(s), {steps} control steps each)")
             period = resolved.control_period_ms
-            if any(a.period_ms != period or a.decision_ms for a in resolved.agents):
+            if any(a.period_ms != period or a.decision_ms or a.runs_on for a in resolved.agents):
                 print("agents, when they decide:")
                 for a in resolved.agents:
-                    print(f"  {a.name}: every {a.period_ms} ms, taking {a.decision_ms:g} ms")
+                    print(f"  {a.name}: every {a.period_ms} ms, {_decision_time(a)}")
             from deltasim.agents import registry as agent_registry
 
             for a in resolved.agents:
@@ -265,13 +265,39 @@ def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:
     return 0
 
 
+def _decision_time(agent: ResolvedAgent) -> str:
+    """How long the agent takes to decide, for validate."""
+    if agent.decision_ms != PROFILE:
+        return f"taking {agent.decision_ms:g} ms"
+    where = {None: "on no node (no queue)", DEVICE: "on the UE of each task"}.get(
+        agent.runs_on, f"on host {agent.runs_on}, queued with its tasks"
+    )
+    return f"taking the time of its LLM calls on profile {agent.llm_profile}, {where}"
+
+
 def _print_llm(llm: ResolvedLlm) -> None:
+    from deltasim.edge.inference import model_bytes, rates
+    from deltasim.edge.loader import EXAMPLE_CALL
+    from deltasim.edge.profiles import fingerprint
+    from deltasim.edge.resolved import llm_profile_from_dump
     from deltasim.llm.service import describe_cache
 
     print("llm models:")
     for m in llm.models:
         print(f"  {m.name}: {m.file} (SHA-256 {m.sha256[:12]}...) at {m.url}")
     print(f"llm cache: {describe_cache(llm)}")
+    if llm.profiles:
+        print("llm profiles:")
+    for name, resolved in llm.profiles.items():
+        profile = llm_profile_from_dump(resolved.profile)
+        t0_s, prefill, decode = rates(profile, model_bytes(profile, resolved.weights_bytes))
+        n_in, n_out = EXAMPLE_CALL
+        call_s = t0_s + n_in / prefill + n_out / decode
+        print(
+            f"  {name}: {profile.mode}, {profile.model.file} on {profile.device}, "
+            f"{call_s:.3g} s for {n_in} tokens in and {n_out} out "
+            f"(fingerprint {fingerprint(profile)[:12]})"
+        )
 
 
 def _print_edge(edge: ResolvedEdge) -> None:
@@ -319,13 +345,15 @@ def _validate_edge_file(args: argparse.Namespace) -> int:
     if bib is not None and not bib.is_file():
         bib = None
     try:
-        check = check_edge_file(args.config, args.configs_dir, bib)
+        check = check_edge_file(args.config, args.configs_dir, bib, root=repo)
     except ConfigError as exc:
         print(f"configuration error in {exc}", file=sys.stderr)
         return 2
     print(f"{args.config}: ok ({check.summary})")
     if bib is None:
         print("  DOIs not checked: there is no docs/references.bib above this file")
+    if repo is None:
+        print("  study values not checked: this file is not inside the repository")
     for warning in check.warnings:
         print(f"warning in {args.config}: {warning}", file=sys.stderr)
     return 0

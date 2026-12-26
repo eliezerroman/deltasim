@@ -2,7 +2,10 @@
 """The agent interface.
 
 An agent is the smallest extension point of DeltaSim: one method that maps an
-observation to zero or more actions, plus where the agent runs. See
+observation to zero or more actions. Where it runs and how long it takes to
+decide belong to the experiment (``runs_on``, ``decision_ms``), not to the
+class, so the same class can run on a device in one experiment and at the MEC
+in another (ADR-0003, decision 4). See
 docs/how-to/add-an-agent.md (F1) for a complete minimal example.
 """
 
@@ -13,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from deltasim.plugins import Registry
-from deltasim.types import Action, Observation, Placement, PlaceTask, TaskView
+from deltasim.types import Action, Observation, PlaceTask, TaskView
 
 if TYPE_CHECKING:
     from deltasim.llm import AgentLlm
@@ -24,13 +27,12 @@ DecisionMode = Literal["policy", "per_task"]
 class Agent(ABC):
     """Base class for every agent.
 
-    Subclasses declare ``placement`` and implement :meth:`decide`. Parameters
+    Subclasses implement :meth:`decide`. Parameters
     come from the ``params`` mapping of the agent's YAML file. An agent that
     decides where each task runs, one task at a time, derives from
     :class:`TaskAgent` instead.
     """
 
-    placement: ClassVar[Placement] = Placement.MEC
     decision_mode: ClassVar[DecisionMode] = "policy"
 
     def __init__(self, name: str, params: Mapping[str, Any]) -> None:

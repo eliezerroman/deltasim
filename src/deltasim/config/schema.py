@@ -7,10 +7,12 @@ starts, with the file and the key path in the message.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PlainValidator, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from deltasim.config.base import ParamValue, Slug, StrictModel
 from deltasim.config.edge import EdgeSpec, ResolvedEdge, ScenarioEdge
@@ -19,9 +21,11 @@ from deltasim.config.llm import LlmSpec, ResolvedLlm
 SCHEMA_VERSION = 1
 
 __all__ = [
+    "PROFILE",
     "SCHEMA_VERSION",
     "AgentRef",
     "AgentSpec",
+    "DecisionMs",
     "DegradationRef",
     "DegradationSpec",
     "EpisodeSpec",
@@ -119,18 +123,51 @@ class PluginRef(StrictModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+PROFILE = "profile"
+"""``decision_ms: profile``: Δ from the tokens of the agent's LLM calls (F3)."""
+
+
+def _decision_ms(value: Any) -> float | str:
+    """A number of ms >= 0, or ``profile``; one message for either."""
+    if value == PROFILE:
+        return PROFILE
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise PydanticCustomError(
+            "decision_ms", "Input should be a number of ms >= 0, or 'profile'"
+        )
+    if not math.isfinite(value) or value < 0:
+        raise PydanticCustomError("decision_ms", "Input should be greater than or equal to 0")
+    return float(value)
+
+
+DecisionMs = Annotated[
+    float | Literal["profile"], PlainValidator(_decision_ms, json_schema_input_type=float | str)
+]
+
+
 class AgentRef(PluginRef):
-    """An agent used by an experiment, and when it decides (deltasim.timing)."""
+    """An agent used by an experiment, when it decides and where it runs (deltasim.timing)."""
 
     period_ms: Annotated[int, Field(gt=0)] | None = Field(
         default=None,
         description="Decision period: it decides on the first observation and then every "
         "period_ms. A multiple of episode.control_period_ms; default: every control period.",
     )
-    decision_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)] = Field(
+    decision_ms: DecisionMs = Field(
         default=0.0,
         description="Decision time Δ in simulated ms, added to the delay of every action "
-        "it returns. At most period_ms.",
+        "it returns; a number of at most period_ms, or 'profile': the time of the tokens of "
+        "its LLM calls on its llm_profile, plus the wait in the queue of the node it runs on.",
+    )
+    llm_profile: Slug | None = Field(
+        default=None,
+        description="configs/profiles/<name>.yaml of type llm, for decision_ms: profile.",
+    )
+    runs_on: str | None = Field(
+        default=None,
+        description="Where the agent runs with decision_ms: profile: 'device' (one instance "
+        "per UE, for agents that decide per task) or a host of edge.hosts. Its inferences "
+        "queue on that node with the tasks. Default: on no node (no queue).",
     )
 
 
@@ -196,7 +233,9 @@ class ResolvedAgent(StrictModel):
     kind: str
     params: dict[str, Any]
     period_ms: int
-    decision_ms: float = 0.0
+    decision_ms: float | Literal["profile"] = 0.0
+    llm_profile: str | None = None
+    runs_on: str | None = None
 
 
 class ResolvedDegradation(StrictModel):

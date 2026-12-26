@@ -22,15 +22,48 @@ from tests.conftest import CONFIGS, REPO
 from tests.llm_server import fake_server
 
 RECORDING = REPO / "data" / "recordings" / "scenario-a-noop"
-WALL_COLUMNS = {"wall_time_s", "wall_per_sim_s", "wall_backend_s", "wall_agents_s"}
-DIFFER = {"cache", "wall_ms", "wall_time_s", "wall_per_sim_s", "wall_task_decisions_s", "llm"}
+WALL_COLUMNS = {"wall_time_s", "wall_per_sim_s", "wall_backend_s", "wall_agents_s", "wall_ms"}
+CACHE_COLUMNS = {"cache_hits", "cache_misses", "llm_cache_hits", "llm_cache_misses"}
+"""Columns of the CSV files that differ between a recording and its replay, with the walls."""
+DIFFER = {
+    "cache",
+    "wall_ms",
+    "wall_time_s",
+    "wall_per_sim_s",
+    "wall_task_decisions_s",
+    "llm",
+    "llm_cache_hits",
+    "llm_cache_misses",
+}
 """Fields of the JSON files that differ between a recording and its replay."""
 
 
-def write_configs(tmp_path: Path, url: str) -> Path:
+PROFILE = """\
+schema_version: 1
+name: fake-on-pi
+type: llm
+mode: measured
+description: Test profile of the fake model, with round rates.
+model: {file: models/fake.gguf}
+device: raspberry-pi-4-fp32
+power_w: {value: 6.0, source: {hypothesis: a test value}}
+t0_ms: {value: 2.0, source: {hypothesis: a test value}}
+prefill_tokens_per_s: {value: 1000.0, source: {hypothesis: a test value}}
+decode_tokens_per_s: {value: 100.0, source: {hypothesis: a test value}}
+fitted_n_in: [10, 100]
+fitted_n_out: [1, 10]
+"""
+"""A measured profile of the fake model: a call of n_in and n_out tokens takes
+2 + n_in + 10·n_out ms."""
+
+
+def write_configs(tmp_path: Path, url: str, agent: str = "{ref: llm-test}") -> Path:
     configs = tmp_path / "configs"
-    for sub in ("experiments", "scenarios", "agents"):
+    for sub in ("experiments", "scenarios", "agents", "profiles"):
         (configs / sub).mkdir(parents=True)
+    (configs / "profiles" / "fake-on-pi.yaml").write_text(PROFILE)
+    device = (CONFIGS / "profiles" / "raspberry-pi-4-fp32.yaml").read_text()
+    (configs / "profiles" / "raspberry-pi-4-fp32.yaml").write_text(device)
     scenario = (CONFIGS / "scenarios" / "scenario-a.yaml").read_text()
     (configs / "scenarios" / "scenario-a.yaml").write_text(scenario)
     (configs / "agents" / "llm-test.yaml").write_text(
@@ -49,7 +82,7 @@ name: llm-test
 backend: replay
 replay: {{run: {RECORDING}}}
 scenario: {{ref: scenario-a, params: {{sim_time_s: 3}}}}
-agents: [{{ref: llm-test}}]
+agents: [{agent}]
 llm:
   models: [{{name: m, file: models/fake.gguf, url: "{url}"}}]
   cache: {tmp_path / "cache" / "llm.jsonl"}
@@ -67,12 +100,23 @@ def run(exp: Path, *args: str) -> Path:
     return run_dir
 
 
+def assert_same(recorded: Path, replayed: Path) -> None:
+    files = sorted(p.relative_to(recorded) for p in recorded.rglob("*") if p.is_file())
+    assert files == sorted(p.relative_to(replayed) for p in replayed.rglob("*") if p.is_file())
+    for name in files:
+        if name.name != "manifest.json":
+            assert comparable(recorded / name) == comparable(replayed / name), name
+    assert (recorded / "config.resolved.yaml").read_text() == (
+        replayed / "config.resolved.yaml"
+    ).read_text()
+
+
 def comparable(path: Path) -> Any:
     """The file's content without what differs between a recording and its replay."""
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".csv":
         rows = list(csv.DictReader(io.StringIO(text)))
-        return [{k: v for k, v in r.items() if k not in WALL_COLUMNS} for r in rows]
+        return [{k: v for k, v in r.items() if k not in WALL_COLUMNS | CACHE_COLUMNS} for r in rows]
     if path.suffix == ".jsonl":
         lines = [json.loads(line) for line in text.splitlines()]
         return [{k: v for k, v in line.items() if k not in DIFFER} for line in lines]
@@ -91,15 +135,8 @@ def test_a_replay_reproduces_the_recording(tmp_path: Path) -> None:
     assert calls == 29  # one per decision with UEs in 3 s of the recording
     replayed = run(exp)  # --llm-cache replay is the default; no server now
 
-    files = sorted(p.relative_to(recorded) for p in recorded.rglob("*") if p.is_file())
-    assert Path("seed-0001/llm_calls.jsonl") in files
-    assert files == sorted(p.relative_to(replayed) for p in replayed.rglob("*") if p.is_file())
-    for name in files:
-        if name.name != "manifest.json":
-            assert comparable(recorded / name) == comparable(replayed / name), name
-    assert (recorded / "config.resolved.yaml").read_text() == (
-        replayed / "config.resolved.yaml"
-    ).read_text()
+    assert (recorded / "seed-0001" / "llm_calls.jsonl").is_file()
+    assert_same(recorded, replayed)
 
     lines = [json.loads(x) for x in (recorded / "seed-0001" / "llm_calls.jsonl").open()]
     assert [x["cache"] for x in lines] == ["miss"] * calls
@@ -169,3 +206,39 @@ def test_an_agent_without_llm_section_gets_a_clear_error(tmp_path: Path) -> None
 
     with pytest.raises(RuntimeError, match="asks an LLM, but the experiment has no llm section"):
         _ = LlmTestAgent("x", {}).llm
+
+
+def test_the_decision_time_comes_from_the_tokens_and_replays(tmp_path: Path) -> None:
+    """decision_ms: profile without runs_on: Δ = Σ(t_0 + n_in/r_p + n_out/r_d), no queue."""
+    agent = "{ref: llm-test, period_ms: 300, decision_ms: profile, llm_profile: fake-on-pi}"
+    with fake_server() as server:
+        exp = write_configs(tmp_path, server.url, agent)
+        recorded = run(exp, "--llm-cache", "record")
+    replayed = run(exp)
+    assert_same(recorded, replayed)
+
+    with (recorded / "seed-0001" / "decisions.csv").open() as fh:
+        decisions = list(csv.DictReader(fh))
+    lines = [json.loads(x) for x in (recorded / "seed-0001" / "llm_calls.jsonl").open()]
+    asked = [d for d in decisions if d["calls"] == "1"]
+    assert len(asked) == len(lines) > 0
+    for d, call in zip(asked, lines, strict=True):
+        n_in, n_out = call["usage"]["prompt_tokens"], call["usage"]["completion_tokens"]
+        assert (int(d["n_in"]), int(d["n_out"])) == (n_in, n_out)
+        assert float(d["decision_ms"]) == pytest.approx(2 + n_in + 10 * n_out, abs=1e-6)
+        assert (d["node"], d["queue_ms"], d["t_enter_ms"]) == ("", "0.000000", d["t_dec_ms"])
+        assert float(d["energy_j"]) == pytest.approx((6.0 - 2.643) * float(d["decision_ms"]) / 1000)
+    # each action carries the Δ of its decision
+    with (recorded / "seed-0001" / "actions.csv").open() as fh:
+        actions = list(csv.DictReader(fh))
+    by_id = {d["decision_id"]: d for d in decisions}
+    assert actions and all(
+        float(a["decision_ms"]) == pytest.approx(float(by_id[a["decision_id"]]["decision_ms"]))
+        for a in actions
+    )
+    with (recorded / "summary.csv").open() as fh:
+        (summary,) = list(csv.DictReader(fh))
+    assert int(summary["decisions"]) == len(decisions)
+    assert summary["llm_cache_misses"] == str(len(lines))
+    manifest = json.loads((recorded / "manifest.json").read_text())
+    assert list(manifest["llm"]["profiles"]) == ["fake-on-pi"]

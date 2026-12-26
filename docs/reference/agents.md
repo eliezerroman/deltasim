@@ -77,9 +77,19 @@ class ShortQueue(TaskAgent):
   is sent at t_leave; a local one joins its UE's queue then. The wait is part
   of the task's latency (`decision_ms` in `tasks.csv`); a decision due at or
   after the end of the episode leaves the task unfinished on its UE.
-- **One at a time.** Every decision is independent: the agent is never busy
-  with another task, and tasks arriving at the same instant are decided in
-  `task_id` order.
+- **One at a time.** With a fixed `decision_ms`, every decision is
+  independent: the agent is never busy with another task, and tasks
+  arriving at the same instant are decided in `task_id` order. With
+  `decision_ms: profile`, a decision that starts while the agent is still
+  deciding another stops the episode (until the busy agent of F3).
+- **On every UE.** With `runs_on: device`, each UE that has tasks gets its
+  own instance of the agent class, deciding only that UE's tasks, its
+  inference queued on that UE. It decides only per task: `decide(obs)` is
+  not called at the steps, since no instance is the network's. Each
+  instance is reset with a seed derived from
+  the episode's seed and its name, `<agent>/ue-<imsi>` (SHA-256, as a
+  degradation's seed, kept below 2³¹): instances draw apart from each
+  other, and the same in every run.
 - **Checks.** The answer must be a `PlaceTask` for the same `task_id`, with
   `device` or a host of `edge.hosts` as target; anything else stops the
   episode with an error naming the agent, the task and the instant.
@@ -87,8 +97,8 @@ class ShortQueue(TaskAgent):
   and only with an `edge:` section (`deltasim validate` says so). The other
   agents still act on the network at every step, but none may send a
   `SetPlacement`: the episode stops with an error naming both agents.
-  `decide(obs)` is still called at every step of the agent's period; it
-  returns nothing unless the agent overrides it.
+  `decide(obs)` is still called at every step of the agent's period, except
+  with `runs_on: device`; it returns nothing unless the agent overrides it.
 
 `actions.csv` has one `PlaceTask` row per task, with its `task_id`, its
 delays and when it applied (t_dec is the arrival, t_applied the departure),
@@ -152,8 +162,16 @@ class AskTheModel(Agent):
   server that fails stops it with an `LlmServerError`; the answers recorded
   so far stay in the cache.
 - **Logged.** Every call is a line of the episode's `llm_calls.jsonl`
-  ([outputs](outputs.md#llm_callsjsonl--one-line-per-llm-call)). Δ is still
-  the agent's `decision_ms`: Δ from the tokens comes in F3.
+  ([outputs](outputs.md#llm_callsjsonl--one-line-per-llm-call)).
+- **Δ from the tokens.** With `decision_ms: profile` and an `llm_profile`
+  ([configuration](configuration.md#agent-timing)), the calls an agent
+  makes while deciding are its decision's: their `usage` gives Δ on the
+  profile's hardware ([time model](../explanation/time-model.md#the-time-of-an-llm-decision)).
+  Every call must ask the profile's model, and its answer must carry
+  `usage`; the episode stops otherwise. A decision with no call takes no
+  time. Each decision is a row of `decisions.csv`
+  ([outputs](outputs.md#decisionscsv--one-row-per-decision)), whatever the
+  agent's `decision_ms`.
 
 ## greedy-latency
 

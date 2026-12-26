@@ -108,13 +108,33 @@ SUMMARY = TableSchema(
             "J",
             "Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`.",
         ),
+        Column("decisions", "int", "", "Decisions of every agent (`decisions.csv`)."),
+        Column(
+            "decision_mean_ms",
+            "float",
+            "ms",
+            "Mean Δ of the decisions that started (`decision_ms` of `decisions.csv`).",
+        ),
+        Column(
+            "llm_cache_hits",
+            "int",
+            "",
+            "LLM calls answered from the cache; empty without an `llm` section.",
+        ),
+        Column(
+            "llm_cache_misses",
+            "int",
+            "",
+            "LLM calls asked of a server (`--llm-cache record`); empty without an `llm` section.",
+        ),
     ),
     notes=(
         "The three `dl_` columns are the outcome of the episode, measured at the UEs\n"
         "(see `outcome.csv`); they are what agents are compared by. They are empty when\n"
         "the scenario has no `OutcomeRecorder`, and for a replay, where they would\n"
-        "describe the recorded network, not the agents. The last five columns summarise\n"
-        "`tasks.csv` and are empty with the edge off."
+        "describe the recorded network, not the agents. The five columns from `tasks`\n"
+        "to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the\n"
+        "next two summarise `decisions.csv`."
     ),
 )
 
@@ -283,7 +303,12 @@ ACTIONS = TableSchema(
             "ms",
             "d_obs: how late the observation reached the agent (its `age_ms`).",
         ),
-        Column("decision_ms", "float", "ms", "Δ: the agent's decision time."),
+        Column(
+            "decision_ms",
+            "float",
+            "ms",
+            "Δ: the time of the decision that returned it (`decision_ms` of `decisions.csv`).",
+        ),
         Column(
             "action_delay_ms",
             "float",
@@ -336,6 +361,12 @@ ACTIONS = TableSchema(
             "int",
             "",
             "`PlaceTask`: the task it places (the `task_id` of `tasks.csv`).",
+        ),
+        Column(
+            "decision_id",
+            "int",
+            "",
+            "The decision that returned it (the `decision_id` of `decisions.csv`).",
         ),
     ),
     intro=(
@@ -488,21 +519,36 @@ EDGE_STATE = TableSchema(
         Column("node_kind", "str", "", "`ue` (a UE's own node) or `host`."),
         Column("node", "str", "", "`ue-<imsi>` or the host's name."),
         Column("slots", "int", "", "Tasks the node runs at once (c)."),
-        Column("busy_slots", "int", "", "Slots running a task at this instant."),
-        Column("queued", "int", "", "Tasks waiting for a slot at this instant."),
+        Column(
+            "busy_slots",
+            "int",
+            "",
+            "Slots running a task, or an agent's inference, at this instant.",
+        ),
+        Column(
+            "queued",
+            "int",
+            "",
+            "Tasks and inferences waiting for a slot at this instant.",
+        ),
         Column(
             "utilization",
             "float",
             "",
-            "Mean share of busy slots since the previous row (busy time / (c·Δt)).",
+            "Mean share of busy slots since the previous row (busy time / (c·Δt)), "
+            "inferences included.",
         ),
         Column(
             "in_system_mean",
             "float",
             "",
-            "Mean number of tasks on the node, running or waiting, since the previous row.",
+            "Mean number of tasks and inferences on the node, running or waiting, since the "
+            "previous row.",
         ),
-        _j_col("energy_j", "Energy of the node since time 0: idle power plus every task's."),
+        _j_col(
+            "energy_j",
+            "Energy of the node since time 0: idle power plus every task's and inference's.",
+        ),
         Column(
             "soc",
             "float",
@@ -511,16 +557,136 @@ EDGE_STATE = TableSchema(
             "empty without a battery.",
         ),
         Column("available", "bool", "", "`false` once the battery is at its minimum."),
+        Column(
+            "inference_utilization",
+            "float",
+            "",
+            "The part of `utilization` that is the inference of an agent that runs on the "
+            "node (`runs_on`); 0 without one.",
+        ),
+        _j_col(
+            "inference_energy_j",
+            "Energy above idle of the inferences on the node since time 0 (part of `energy_j`).",
+        ),
     ),
     intro=(
         "Written with the edge on. The state of every node of the edge model (the UEs\n"
         "that generate tasks, and the hosts) sampled at every decision instant. The\n"
         "two means cover the period since the previous row, so over an episode\n"
-        "`in_system_mean` and `tasks.csv` agree by Little's law."
+        "`in_system_mean` and `tasks.csv` agree by Little's law when no agent runs on\n"
+        "the node. An agent that runs on a node (`runs_on`) queues the inference of\n"
+        "each decision there, in the same queue as the tasks (`decisions.csv`)."
     ),
 )
 
-TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, TASKS, EDGE_STATE)
+DECISIONS = TableSchema(
+    file="decisions.csv",
+    level="episode",
+    title="one row per decision",
+    layout="every decision of every agent and its Δ",
+    columns=(
+        Column(
+            "decision_id",
+            "int",
+            "",
+            "1, 2, ... in the order the decisions were made; `decision_id` in `actions.csv`.",
+        ),
+        Column("agent", "str", "", "Name of the agent."),
+        Column(
+            "k",
+            "int",
+            "",
+            "Control step of the decision, or, per task, of the newest observation the agent had.",
+        ),
+        Column("task_id", "int", "", "The task decided (`tasks.csv`); empty at a step."),
+        Column(
+            "imsi",
+            "int",
+            "",
+            "The task's UE; with `runs_on: device`, the instance that decided. Empty at a step.",
+        ),
+        Column(
+            "node",
+            "str",
+            "",
+            "Node the agent runs on (`runs_on`): a host, or `ue-<imsi>`; empty for none.",
+        ),
+        _ms_col("t_dec_ms", "Decision instant: k × T + 5 ms, or the task's arrival."),
+        _ms_col("t_obs_ms", "Instant of the observation the agent decided on (`obs.t_ms`)."),
+        _ms_col(
+            "t_enter_ms",
+            "When the observation reached the agent, t_dec + d_obs: its inference enters the "
+            "node's queue then.",
+        ),
+        _ms_col(
+            "start_ms",
+            "When the decision started: its inference took a slot; t_enter_ms without a node.",
+        ),
+        _ms_col(
+            "end_ms",
+            "When the decision ended, t_enter + Δ; empty if it never started (status "
+            "`episode_ended`).",
+        ),
+        _ms_col(
+            "queue_ms",
+            "t_queue: wait for a slot of the node; 0 without a node, empty with a fixed "
+            "`decision_ms`.",
+        ),
+        _ms_col("t0_ms", "calls × t_0 of the LLM profile (0 in the theoretical mode)."),
+        _ms_col("prefill_ms", "Time of the input tokens: Σn_in / r_p, or 2·P·Σn_in / (η_F·F)."),
+        _ms_col("decode_ms", "Time of the output tokens: Σn_out / r_d, or Σn_out·S / (η_B·B)."),
+        _ms_col(
+            "decision_ms",
+            "Δ: the fixed `decision_ms`, or queue + t0 + prefill + decode, each part rounded "
+            "to the nanosecond. `decision_ms` of each of its actions in `actions.csv`.",
+        ),
+        Column("calls", "int", "", "LLM calls the agent made during the decision."),
+        Column("n_in", "int", "tokens", "Σ `usage.prompt_tokens` of its calls."),
+        Column("n_out", "int", "tokens", "Σ `usage.completion_tokens` of its calls."),
+        Column("cache_hits", "int", "", "Calls answered from the cache."),
+        Column("cache_misses", "int", "", "Calls asked of a server (`--llm-cache record`)."),
+        _j_col(
+            "energy_j",
+            "Energy of the inference above the idle power of its device: p_i × Δ_inf. In the "
+            "node's energy (`edge_state.csv`) when the agent runs on one. Empty with a fixed "
+            "`decision_ms`.",
+        ),
+        _ms_col(
+            "obs_age_ms",
+            "Age of the observation when the decision ends, end − t_obs: as old as it is when "
+            "the decision's actions take effect, unless they carry their own delays (their "
+            "`t_apply_ms` is in `actions.csv`).",
+        ),
+        Column(
+            "outside_fit",
+            "bool",
+            "",
+            "A call's tokens are outside the range a measured LLM profile was fitted on "
+            "(`fitted_n_in`, `fitted_n_out`): Δ is extrapolated. Empty with a fixed "
+            "`decision_ms`.",
+        ),
+        Column("actions", "int", "", "Actions the decision sent."),
+        Column(
+            "status",
+            "str",
+            "",
+            "`ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, "
+            "decision 7); or `episode_ended`, its observation reached the agent at or after "
+            "the end, so nothing was sent.",
+        ),
+        Column("reason", "str", "", "Why the status is not `ok`: `call 1: length`, ..."),
+        _ms_col("wall_ms", "Wall time the agent took to decide (not simulated time)."),
+    ),
+    intro=(
+        "Every decision of every agent: each call of `decide` at a step and of\n"
+        "`decide_task` at a task's arrival. With a fixed `decision_ms`, Δ is that\n"
+        "number; with `decision_ms: profile`, Δ is the time of the tokens of the\n"
+        "decision's LLM calls on its LLM profile, plus the wait for a slot of the node\n"
+        "it runs on (`runs_on`). See the [time model](../explanation/time-model.md)."
+    ),
+)
+
+TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, DECISIONS, TASKS, EDGE_STATE)
 """Every table, in the order of the reference page."""
 
 LLM_CALLS = TableSchema(

@@ -18,7 +18,11 @@ resolved config would claim a network the replay does not deliver.
 
 An ``llm:`` section names each model's file by its entry in
 ``data/registry.toml``, next to ``configs/``; the resolved config copies the
-entry's SHA-256, so the hash of a run covers the model it asked.
+entry's SHA-256, so the hash of a run covers the model it asked. An agent
+with ``decision_ms: profile`` names an LLM profile (configs/profiles/, type
+``llm``) for one of those models, and may run on a node of the edge
+(``runs_on``); the resolved config keeps a copy of each profile and its
+device.
 """
 
 from __future__ import annotations
@@ -33,8 +37,9 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from deltasim.config.edge import ResolvedEdge, ResolvedHost, ResolvedTaskSource
-from deltasim.config.llm import LlmSpec, ResolvedLlm, ResolvedLlmModel
+from deltasim.config.llm import LlmSpec, ResolvedLlm, ResolvedLlmModel, ResolvedLlmProfile
 from deltasim.config.schema import (
+    PROFILE,
     AgentRef,
     AgentSpec,
     DegradationRef,
@@ -108,6 +113,9 @@ def load_experiment(
     )
     _check_decision_modes(agents, edge is not None, path)
     llm = _resolve_llm(exp.llm, configs_dir.parent / "data", path) if exp.llm else None
+    profiles = _resolve_llm_profiles(agents, edge, llm, configs_dir, path)
+    if llm is not None and profiles:
+        llm = llm.model_copy(update={"profiles": profiles})
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -315,6 +323,8 @@ def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> 
         params=params,
         period_ms=ref.period_ms or control_period_ms,
         decision_ms=ref.decision_ms,
+        llm_profile=ref.llm_profile,
+        runs_on=ref.runs_on,
     )
 
 
@@ -330,7 +340,7 @@ def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Pa
                 f"agents.{i}.period_ms: {period} is not a multiple of "
                 f"episode.control_period_ms ({control_period_ms} ms); use {nearest}"
             )
-        elif ref.decision_ms > period:
+        elif isinstance(ref.decision_ms, float) and ref.decision_ms > period:
             problems.append(
                 f"agents.{i}.decision_ms: {ref.decision_ms:g} ms is longer than the agent's "
                 f"period ({period} ms); an agent still deciding when its next observation "
@@ -361,6 +371,111 @@ def _check_decision_modes(agents: list[ResolvedAgent], has_edge: bool, path: Pat
         )
     if problems:
         raise ConfigError(path, problems)
+
+
+def _resolve_llm_profiles(
+    agents: list[ResolvedAgent],
+    edge: ResolvedEdge | None,
+    llm: ResolvedLlm | None,
+    configs_dir: Path,
+    path: Path,
+) -> dict[str, ResolvedLlmProfile]:
+    """Check each agent's decision_ms, llm_profile and runs_on; load the LLM profiles.
+
+    An LLM profile must be for a model of ``llm.models`` and run on the device
+    profile of the node the agent runs on. Every problem is reported at once;
+    a profile file that does not validate raises its own error.
+    """
+    from deltasim.agents import registry
+    from deltasim.config.edge import DEVICE
+    from deltasim.edge.inference import llm_profile_problems, model_bytes
+    from deltasim.edge.loader import (
+        PROFILES_DIR,
+        load_device_profile,
+        load_llm_profile,
+        registry_size,
+    )
+
+    problems: list[str] = []
+    profiles: dict[str, ResolvedLlmProfile] = {}
+    hosts = {h.name: h.profile for h in edge.hosts} if edge is not None else {}
+    files = {m.file for m in llm.models} if llm is not None else set()
+    for i, a in enumerate(agents):
+        where = f"agents.{i}"
+        profile_mode = a.decision_ms == PROFILE
+        if profile_mode and a.llm_profile is None:
+            problems.append(
+                f"{where}.llm_profile: decision_ms: profile needs the agent's LLM profile "
+                "(configs/profiles/<name>.yaml of type llm)"
+            )
+        if profile_mode and llm is None:
+            problems.append(
+                f"{where}.decision_ms: profile needs an llm section, with the model the agent asks"
+            )
+        if not profile_mode and a.llm_profile is not None:
+            problems.append(f"{where}.llm_profile: used only with decision_ms: profile")
+        node_device: str | None = None
+        if a.runs_on is not None:
+            if not profile_mode:
+                problems.append(
+                    f"{where}.runs_on: needs decision_ms: profile; a fixed decision_ms "
+                    "does not occupy a node"
+                )
+            if edge is None:
+                problems.append(f"{where}.runs_on: needs an edge section, with its nodes")
+            elif a.runs_on == DEVICE:
+                node_device = edge.ue_profile
+                if registry.get(a.kind).decision_mode != "per_task":
+                    problems.append(
+                        f"{where}.runs_on: device runs one instance of the agent per UE, "
+                        f"each deciding the tasks of its UE, so '{a.name}' must decide per "
+                        "task (TaskAgent)"
+                    )
+            elif a.runs_on in hosts:
+                node_device = hosts[a.runs_on]
+            else:
+                problems.append(
+                    f"{where}.runs_on: '{a.runs_on}' is neither 'device' nor a host of "
+                    f"edge.hosts ({', '.join(hosts)})"
+                )
+        if not profile_mode or a.llm_profile is None or llm is None:
+            continue
+        file = configs_dir / PROFILES_DIR / f"{a.llm_profile}.yaml"
+        if not file.is_file():
+            problems.append(f"{where}.llm_profile: there is no file {file}")
+            continue
+        profile = load_llm_profile(file)
+        named = f"{where}.llm_profile: profile '{profile.name}'"
+        if profile.model.file not in files:
+            problems.append(
+                f"{named} is for {profile.model.file}, which no entry of llm.models names "
+                f"({', '.join(sorted(files))})"
+            )
+        if node_device is not None and profile.device != node_device:
+            node = (
+                "every UE (edge.ue_profile)"
+                if a.runs_on == DEVICE
+                else f"host '{a.runs_on}' (edge.hosts.{a.runs_on})"
+            )
+            problems.append(
+                f"{named} runs on device profile '{profile.device}', but {node} is '{node_device}'"
+            )
+        device_file = configs_dir / PROFILES_DIR / f"{profile.device}.yaml"
+        if not device_file.is_file():
+            problems.append(f"{named}: there is no device profile file {device_file}")
+            continue
+        device = load_device_profile(device_file)
+        size, problem = registry_size(configs_dir.parent / "data", profile.model.file)
+        found = llm_profile_problems(profile, device, size)
+        problems += [f"{named}: {p}" for p in ([problem] if problem else []) + found]
+        profiles[profile.name] = ResolvedLlmProfile(
+            profile=profile.model_dump(mode="json"),
+            device=device.model_dump(mode="json"),
+            weights_bytes=model_bytes(profile, size),
+        )
+    if problems:
+        raise ConfigError(path, problems)
+    return profiles
 
 
 def _resolve_degradation(configs_dir: Path, ref: DegradationRef) -> ResolvedDegradation:

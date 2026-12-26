@@ -10,19 +10,10 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from typing import Literal
 
 KpmRow = Mapping[str, str]
 """One row of an ns-O-RAN KPM CSV file, as read (all values are strings)."""
-
-
-class Placement(StrEnum):
-    """Where an agent runs. Used by the edge cost model from F2 on."""
-
-    DEVICE = "device"
-    MEC = "mec"
-    CLOUD = "cloud"
 
 
 Rat = Literal["lte", "nr"]

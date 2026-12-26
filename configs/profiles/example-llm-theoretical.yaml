@@ -1,0 +1,30 @@
+schema_version: 1
+name: example-llm-theoretical
+type: llm
+mode: theoretical
+description: >-
+  Qwen3-1.7B on the made-up device example-theoretical, to show the
+  theoretical mode (a roofline). Every value of the device's side is a
+  hypothesis: copy this file to start a profile, and replace each value and
+  its source.
+model:
+  file: models/Qwen3-1.7B-Q4_K_M.gguf
+  params:
+    value: 1.4e+9
+    source:
+      datasheet: "https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/README.md"
+      where: "Model Overview, Number of Paramaters (Non-Embedding): 1.4B"
+      note: "accessed on 2026-12-26; S, the bytes of the weights, is the registry's size"
+device: example-theoretical
+peak_flops:
+  value: 2.4e+10
+  source: {derived: "4 cores x 1.5 GHz x 4 FLOP per cycle, the values of example-theoretical"}
+memory_bandwidth_bytes_per_s:
+  value: 1.7e+10
+  source: {hypothesis: "a phone's LPDDR4X memory"}
+efficiency_flops:
+  value: 0.5
+  source: {hypothesis: "half the peak compute in prefill"}
+efficiency_bandwidth:
+  value: 0.6
+  source: {hypothesis: "60 % of the memory bandwidth in decode"}

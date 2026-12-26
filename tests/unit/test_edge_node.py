@@ -178,3 +178,73 @@ def test_a_node_without_battery_is_always_available() -> None:
     sim.add_node("n", measured())
     state = sim.state()["n"]
     assert (state.soc, state.available) == (None, True)
+
+
+# ---------------------------------------------------------------- inference jobs (F3)
+
+
+def test_jobs_and_tasks_share_one_fifo_queue() -> None:
+    sim = EdgeSim()
+    sim.add_node("n", measured(slots=1, exec_ms=10, energy_j=0.05, idle_w=1.0))
+    job = sim.submit_job("n", 7, 30 * MS, power_w=4.0)
+    task = sim.submit("n", Task(0, 1, task_class(), 0))
+    sim.advance(5 * MS)
+    second = sim.submit_job("n", 8, 2 * MS, power_w=4.0)
+    assert (job.start_ns, job.end_ns) == (0, 30 * MS)
+    assert (task.start_ns, task.end_ns) == (30 * MS, 40 * MS)  # behind the job
+    assert (second.start_ns, second.end_ns) == (40 * MS, 42 * MS)
+    assert job.cost is None and job.task_id == 7
+    sim.advance(100 * MS)
+    jobs = {r.job_id: r for r in sim.nodes["n"].inferences}
+    assert [(r.start_ns, r.end_ns) for r in jobs.values()] == [(0, 30 * MS), (40 * MS, 42 * MS)]
+    assert [r.task_id for r in sim.pop_completed()] == [0]  # jobs are not tasks
+    assert jobs[7].incremental_energy_j == pytest.approx(4.0 * 0.030)
+
+
+def test_the_end_known_at_submission_is_the_end_simpy_gives_with_jobs() -> None:
+    sim = EdgeSim()
+    sim.add_node("n", measured(slots=2, exec_ms=23.7, energy_j=0.164, idle_w=1.391))
+    predicted = {}
+    for i, task in enumerate(_poisson_tasks(rate_hz=60, seconds=20)):
+        sim.advance(task.arrival_ns)
+        if i % 3 == 0:
+            a = sim.submit_job("n", i, (5 + i % 7) * MS, power_w=2.0)
+            predicted[("job", i)] = (a.start_ns, a.end_ns)
+        a = sim.submit("n", task)
+        predicted[("task", task.task_id)] = (a.start_ns, a.end_ns)
+    sim.advance(10**15)
+    ran = {("task", r.task_id): (r.start_ns, r.end_ns) for r in sim.pop_completed()}
+    ran |= {("job", r.job_id): (r.start_ns, r.end_ns) for r in sim.nodes["n"].inferences}
+    assert ran == predicted
+    assert any(start > 0 for start, _ in predicted.values())
+
+
+def test_the_inference_share_of_utilization_and_energy() -> None:
+    sim = EdgeSim()
+    sim.add_node("n", measured(slots=2, exec_ms=10, energy_j=0.05, idle_w=1.0))
+    before = sim.state()["n"]
+    sim.submit_job("n", 1, 20 * MS, power_w=3.0)
+    sim.submit("n", Task(0, 1, task_class(), 0))
+    sim.advance(5 * MS)
+    middle = sim.state()["n"]
+    assert (middle.busy_slots, middle.queued) == (2, 0)
+    assert middle.inference_energy_j == pytest.approx(3.0 * 0.005)
+    sim.advance(40 * MS)
+    after = sim.state()["n"]
+    assert after.inference_busy_slot_ns == 20 * MS
+    assert after.mean_inference_utilization(before) == pytest.approx(20 / (2 * 40))
+    assert after.mean_utilization(before) == pytest.approx(30 / (2 * 40))
+    assert after.inference_energy_j == pytest.approx(3.0 * 0.020)
+    # the task adds (0.05 J - 1 W x 10 ms / 2 slots) above idle: its measured energy
+    task_j = sim.nodes["n"].cost(task_class()).incremental_energy_j
+    assert after.energy_j == pytest.approx(1.0 * 0.040 + 3.0 * 0.020 + task_j)
+
+
+def test_a_spent_battery_refuses_a_job() -> None:
+    data = theoretical_data(cores=1, slots=1, freq_hz=1e9, idle_w=3.6, max_w=7.2)
+    data["battery"] = {"capacity_wh": v(0.01), "initial_soc": v(1.0), "min_soc": v(0.5)}
+    sim = EdgeSim()
+    sim.add_node("n", TheoreticalProfile.model_validate(data))
+    sim.advance(6 * S)  # idle drains 10 % per second: below 50 % after 5 s
+    refused = sim.submit_job("n", 3, MS, power_w=1.0)
+    assert (refused.accepted, refused.reason, refused.start_ns) == (False, "battery", None)

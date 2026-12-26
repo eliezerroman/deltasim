@@ -91,7 +91,9 @@ the work allows. When time runs short, scope is cut in the order of the
      `deltasim data fetch` and the servers in `docker/compose.yaml`;
      [how-to](docs/how-to/record-llm-answers.md));
   4. LLM profiles and Δ from tokens, `runs_on`, inference in the node's
-     queue, `decisions.csv`;
+     queue, `decisions.csv` (done on 2026-12-26: `deltasim.decisions`, the
+     `llm` profiles in `configs/profiles/`;
+     [time model](docs/explanation/time-model.md#the-time-of-an-llm-decision));
   5. the busy agent;
   6. the LLM agents: the LLM rApp, the device agent and the shadow agent in
      its two uses;

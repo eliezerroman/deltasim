@@ -145,6 +145,7 @@ def write_actions(
                     target,
                     task_class,
                     task_id,
+                    "" if s.decision_id is None else s.decision_id,
                 ]
             )
     to_ns3 = {s.action_id for s in sent if not isinstance(s.action, EDGE_ACTIONS)}

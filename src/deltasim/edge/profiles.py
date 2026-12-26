@@ -14,6 +14,20 @@ A radio profile has the power of the UE's radio while it transfers,
 P = α_u·R_u + α_d·R_d + β, and the promotion and tail of its RRC states
 (``huang2012close``, ``narayanan2021variegated``).
 
+An LLM profile (F3, ADR-0003 decision 5) ties a model file to a device
+profile and says how long one inference takes there, in two modes:
+
+- **measured**: a fixed time t_0, a prefill rate r_p and a decode rate r_d,
+  Δ_inf = t_0 + n_in/r_p + n_out/r_d;
+- **theoretical**: a roofline, Δ_inf = 2·P·n_in/(η_F·F) + n_out·S/(η_B·B),
+  with P the parameters outside the embeddings (``kaplan2020scaling``), S the
+  bytes of the weights, F and B the device's peak compute and memory
+  bandwidth, and η_F, η_B the shares of them reached.
+
+The power of an inference is the device's: its power model when the device
+is theoretical, or ``power_w`` when it is measured. The formulas are in
+:mod:`deltasim.edge.inference`.
+
 Every number has a source (:mod:`deltasim.edge.sources`). The formulas are in
 ``docs/reference/edge-models.md``.
 """
@@ -22,12 +36,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from deltasim.config.base import Slug, StrictModel
 from deltasim.edge.sources import Fraction, NonNegative, Positive, PositiveInt, Sourced
+
+Efficiency = Annotated[float, Field(gt=0, le=1)]
 
 
 class BatterySpec(StrictModel):
@@ -159,6 +175,86 @@ class RadioProfile(StrictModel):
     promotion_ms: Sourced[NonNegative]
     tail_power_mw: Sourced[NonNegative]
     tail_ms: Sourced[NonNegative]
+
+
+class LlmModelRef(StrictModel):
+    """The model an LLM profile is for."""
+
+    file: str = Field(
+        description="Entry of data/registry.toml, e.g. models/Qwen3-1.7B-Q4_K_M.gguf: the "
+        "file the agent's llm.models entry must name."
+    )
+    params: Sourced[Positive] | None = Field(
+        default=None,
+        description="P, the parameters outside the embeddings; needed by the theoretical mode.",
+    )
+    bytes: Sourced[PositiveInt] | None = Field(
+        default=None,
+        description="S, the bytes of the weights; default: the size of the registry's entry.",
+    )
+
+
+class _LlmProfile(StrictModel):
+    schema_version: Literal[1]
+    name: Slug
+    type: Literal["llm"]
+    description: str = ""
+    model: LlmModelRef
+    device: Slug = Field(description="The device profile it runs on: slots and power.")
+    power_w: Sourced[Positive] | None = Field(
+        default=None,
+        description="Average power of the whole device during an inference; required when "
+        "the device is measured (its measurements are per task class), refused when it is "
+        "theoretical (its power model gives it).",
+    )
+
+
+TokenRange = Annotated[tuple[PositiveInt, PositiveInt], Field(description="[lowest, highest]")]
+
+
+class MeasuredLlmProfile(_LlmProfile):
+    """Δ_inf = t_0 + n_in/r_p + n_out/r_d, fitted to measured calls."""
+
+    mode: Literal["measured"]
+    t0_ms: Sourced[NonNegative]
+    prefill_tokens_per_s: Sourced[Positive] = Field(description="r_p.")
+    decode_tokens_per_s: Sourced[Positive] = Field(description="r_d.")
+    fitted_n_in: TokenRange | None = Field(
+        default=None, description="Input sizes of the calls it was fitted on."
+    )
+    fitted_n_out: TokenRange | None = Field(
+        default=None, description="Output sizes of the calls it was fitted on."
+    )
+
+    @model_validator(mode="after")
+    def _ranges(self) -> MeasuredLlmProfile:
+        for name in ("fitted_n_in", "fitted_n_out"):
+            bounds = getattr(self, name)
+            if bounds is not None and bounds[0] > bounds[1]:
+                raise ValueError(f"{name}: [{bounds[0]}, {bounds[1]}] is not [lowest, highest]")
+        return self
+
+
+class TheoreticalLlmProfile(_LlmProfile):
+    """A roofline: prefill bound by compute, decode by memory bandwidth."""
+
+    mode: Literal["theoretical"]
+    peak_flops: Sourced[Positive] = Field(description="F, FLOP/s.")
+    memory_bandwidth_bytes_per_s: Sourced[Positive] = Field(description="B.")
+    efficiency_flops: Sourced[Efficiency] = Field(description="η_F, the share of F reached.")
+    efficiency_bandwidth: Sourced[Efficiency] = Field(description="η_B, the share of B reached.")
+
+    @model_validator(mode="after")
+    def _needs_params(self) -> TheoreticalLlmProfile:
+        if self.model.params is None:
+            raise ValueError(
+                "model.params: the theoretical mode needs P, the parameters outside the "
+                "embeddings (the model card's non-embedding count)"
+            )
+        return self
+
+
+LlmProfile = MeasuredLlmProfile | TheoreticalLlmProfile
 
 
 def fingerprint(model: BaseModel) -> str:

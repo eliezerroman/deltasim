@@ -16,13 +16,17 @@ arrival (``Wake``). At every pause, in this order:
    at the instant its execution ends (``Return``); when a result reaches its
    UE (``ResultEnd``) the task is done;
 3. the local tasks whose decision reached their UE now are queued on it;
-4. the tasks arriving at this instant go where the placement table says, or,
+4. what was scheduled for this instant runs (:meth:`EdgeCoSim.schedule`):
+   the decisions of an agent that runs on a node and gets its observation
+   late, whose inference enters the node's queue now, t_dec + d_obs (F3);
+5. the tasks arriving at this instant go where the placement table says, or,
    with an agent that decides per task, where it answers (``PlaceTask``):
    onto the UE's own node (``device``), or to a host over TCP (``Send``).
    With a decision per task, the task leaves its UE only when the decision
    reaches it, t_leave = arrival + the decision's delay: a remote task is
    sent at t_leave, and a local one is queued then (ns-3 pauses there);
-5. ns-3 is asked to pause at the next arrival.
+6. ns-3 is asked to pause at the next arrival, and at every instant
+   scheduled since the last pause.
 
 At grid pauses the state of every node is sampled for ``edge_state.csv``, and
 :meth:`EdgeCoSim.view` takes the snapshot the agents get as ``obs.edge``.
@@ -68,9 +72,14 @@ from deltasim.types import ActionError, EdgeView, NodeView, PlaceTask, TaskResul
 
 __all__ = ["EdgeCoSim", "EdgeOutcome", "TaskDecider", "ue_node"]
 
-TaskDecider = Callable[[TaskView, EdgeView], SentAction]
+TaskDecider = Callable[[TaskView, EdgeView], SentAction | None]
 """Where a task runs, decided per task: given the task and the edge at its arrival,
-the ``PlaceTask`` as the environment sends it (``EdgeAgenticEnv.dispatch``)."""
+the ``PlaceTask`` as the environment sends it (``EdgeAgenticEnv.dispatch``), or
+None when the decision is sent later: then the decider calls
+:meth:`EdgeCoSim.decided` with it, from a callback it scheduled."""
+
+Scheduled = Callable[[], Sequence[Request]]
+"""What runs at a scheduled instant, in the pause handler; returns requests for ns-3."""
 
 
 def ue_node(imsi: int) -> str:
@@ -108,6 +117,7 @@ class _Sample:
     state: NodeState
     utilization: float
     in_system_mean: float
+    inference_utilization: float
 
 
 @dataclass(frozen=True)
@@ -199,6 +209,10 @@ class EdgeCoSim:
         self._window_from = 0  # index in _finished of the first since the last grid pause
         self._local_ends: list[tuple[int, int]] = []  # heap of (end, task id), local tasks
         self._grid_view: EdgeView | None = None
+        self._scheduled: list[tuple[int, int, Scheduled]] = []  # heap of (instant, seq, fn)
+        self._seq = 0
+        self._new_wakes: list[int] = []  # instants scheduled since ns-3 was last told
+        self._undecided: dict[int, Task] = {}  # arrived, decision not sent yet
 
     def decide_per_task(self, decider: TaskDecider | None) -> None:
         """Ask ``decider`` where each task runs, at its arrival, instead of the table.
@@ -207,8 +221,12 @@ class EdgeCoSim:
         """
         self._decider = decider
 
-    def place(self, sent: Sequence[SentAction]) -> None:
-        """Take the ``SetPlacement`` actions decided at the last grid pause."""
+    def place(self, sent: Sequence[SentAction], t_dec_ns: int | None = None) -> None:
+        """Take ``SetPlacement`` actions decided at ``t_dec_ns`` (default: the last grid pause).
+
+        An agent whose observation came late sends its actions after its
+        grid pause, at t_dec + d_obs; their delay still counts from t_dec.
+        """
         if self._decider is not None:
             raise ActionError(
                 f"agent '{sent[0].agent}' sent {sent[0].action!r}, but an agent decides "
@@ -216,7 +234,67 @@ class EdgeCoSim:
             )
         if self._last_grid_ns is None:
             raise RuntimeError("placements arrive after a grid pause; ns-3 has not paused yet")
-        self.placements.add(sent, t_dec_ns=self._last_grid_ns)
+        self.placements.add(sent, t_dec_ns=self._last_grid_ns if t_dec_ns is None else t_dec_ns)
+
+    @property
+    def last_grid_ns(self) -> int | None:
+        """The instant of the last grid pause: the decision instant t_dec of its step."""
+        return self._last_grid_ns
+
+    @property
+    def now_ns(self) -> int:
+        """The edge's clock: the instant ns-3 is paused at."""
+        return self.sim.now_ns
+
+    # -- decisions of agents that run on a node (F3) ------------------------------------
+
+    def submit_inference(self, node: str, job_id: int, exec_ns: int, power_w: float) -> Admission:
+        """Queue the inference of a decision on ``node`` now (deltasim.edge.node)."""
+        if node not in self.sim.nodes:
+            raise ValueError(f"no node '{node}' in the edge model")
+        return self.sim.submit_job(node, job_id, exec_ns, power_w)
+
+    def schedule(self, t_ns: int, fn: Scheduled) -> bool:
+        """Run ``fn`` in the pause handler at ``t_ns``, asking ns-3 to pause then.
+
+        Returns False, and schedules nothing, when ``t_ns`` is at or after the
+        end of the episode. At a pause, what is scheduled runs after the
+        local tasks leave their UEs and before the arrivals, in the order it
+        was scheduled.
+        """
+        if t_ns < self.sim.now_ns:
+            raise ValueError(f"cannot schedule at {t_ns} ns, before now ({self.sim.now_ns} ns)")
+        if t_ns >= self.end_ns:
+            return False
+        heapq.heappush(self._scheduled, (t_ns, self._seq, fn))
+        self._seq += 1
+        if t_ns > self.sim.now_ns:
+            self._new_wakes.append(t_ns)
+        return True
+
+    def pending(self) -> list[Request]:
+        """The pauses asked for outside the handler (by :meth:`schedule` after a grid pause).
+
+        The ns-3 backend writes them while ns-3 is still paused on the grid,
+        before it releases it.
+        """
+        return self._drain_wakes()
+
+    def _drain_wakes(self) -> list[Request]:
+        wakes, self._new_wakes = self._new_wakes, []
+        return [r for t in wakes for r in self._wake(t)]
+
+    def _run_scheduled(self, now: int) -> list[Request]:
+        requests: list[Request] = []
+        while self._scheduled and self._scheduled[0][0] <= now:
+            t_ns, _, fn = heapq.heappop(self._scheduled)
+            if t_ns < now:
+                raise EdgeProtocolError(
+                    f"a decision was scheduled at {t_ns} ns, but ns-3 did not pause then "
+                    f"(next pause at {now} ns)"
+                )
+            requests += fn()
+        return requests
 
     def applied_actions(self) -> dict[int, AppliedAction]:
         """What became of each ``SetPlacement`` and ``PlaceTask``, by action id."""
@@ -273,6 +351,7 @@ class EdgeCoSim:
                 )
             trace = self._traces[task_id]
             self._admit(trace, self.sim.submit(trace.node, trace.task))
+        requests += self._run_scheduled(now)
         while self._next < len(self.tasks) and self.tasks[self._next].arrival_ns <= now:
             task = self.tasks[self._next]
             self._next += 1
@@ -284,6 +363,7 @@ class EdgeCoSim:
             requests += self._arrive(task, now)
         if self._next < len(self.tasks):
             requests += self._wake(self.tasks[self._next].arrival_ns)
+        requests += self._drain_wakes()
         if pause.reason == "grid":
             self._grid_pauses += 1
             self._last_grid_ns = now
@@ -302,20 +382,39 @@ class EdgeCoSim:
     def _arrive(self, task: Task, now: int) -> list[Request]:
         if self._decider is None:
             target, action_id = self.placements.target(task.ue, task.task_class.name, now)
-            t_leave = now
-        else:
-            sent = self._decider(task_view(task), self.view())
-            assert isinstance(sent.action, PlaceTask), "checked by the decider"
-            target, action_id = sent.action.target, sent.action_id
-            t_leave = now + delay_ns(sent.action.delay_ms)
-            left = t_leave < self.end_ns
-            self._decisions[action_id] = AppliedAction(
-                action_id,
-                now,
-                t_leave,
-                t_leave if left else None,
-                "applied" if left else "episode_ended",
-            )
+            return self._place_task(task, target, action_id, now, now)
+        sent = self._decider(task_view(task), self.view())
+        if sent is None:  # sent later, through decided()
+            self._undecided[task.task_id] = task
+            return []
+        return self._decided(task, sent, now)
+
+    def decided(self, task_id: int, sent: SentAction) -> list[Request]:
+        """The ``PlaceTask`` of a task whose decision was sent after its arrival (now)."""
+        task = self._undecided.pop(task_id, None)
+        if task is None:
+            raise ValueError(f"task {task_id} is not waiting for its decision")
+        return self._decided(task, sent, self.sim.now_ns)
+
+    def _decided(self, task: Task, sent: SentAction, now: int) -> list[Request]:
+        assert isinstance(sent.action, PlaceTask), "checked by the decider"
+        action_id = sent.action_id
+        t_leave = task.arrival_ns + delay_ns(sent.action.delay_ms)
+        if t_leave < now:
+            raise ValueError(f"task {task.task_id} would leave at {t_leave} ns, before now")
+        left = t_leave < self.end_ns
+        self._decisions[action_id] = AppliedAction(
+            action_id,
+            task.arrival_ns,
+            t_leave,
+            t_leave if left else None,
+            "applied" if left else "episode_ended",
+        )
+        return self._place_task(task, sent.action.target, action_id, t_leave, now)
+
+    def _place_task(
+        self, task: Task, target: str, action_id: int | None, t_leave: int, now: int
+    ) -> list[Request]:
         node = ue_node(task.ue) if target == DEVICE else target
         trace = self._traces[task.task_id] = _Trace(task, target, action_id, node, t_leave)
         if t_leave >= self.end_ns:
@@ -407,7 +506,13 @@ class EdgeCoSim:
                 else s.busy_slots + s.queued
             )
             self._samples.append(
-                _Sample(self._grid_pauses, s, s.mean_utilization(before), in_system)
+                _Sample(
+                    self._grid_pauses,
+                    s,
+                    s.mean_utilization(before),
+                    in_system,
+                    s.mean_inference_utilization(before),
+                )
             )
         self._previous = state
 
@@ -436,8 +541,9 @@ class EdgeCoSim:
             )
         transfers = self._read_transfers(workdir, problems)
         radio = self._radio(transfers, problems)
-        # Ids follow arrivals (draw_tasks), and traces are made at arrival: in id order.
         rows = [self._row(trace, transfers, radio) for trace in self._traces.values()]
+        rows += [self._undecided_row(task) for task in self._undecided.values()]
+        rows.sort(key=lambda r: int(str(r["task_id"])))  # ids follow arrivals (draw_tasks)
         with (episode_dir / TASKS.file).open("w", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=TASKS.header)
             writer.writeheader()
@@ -637,6 +743,24 @@ class EdgeCoSim:
             "decision_ms": _ms(_span(task.arrival_ns, leave)),
         }
 
+    def _undecided_row(self, task: Task) -> dict[str, object]:
+        """A task whose decision was not sent before the end of the episode."""
+        cls = task.task_class
+        deadline_ns = task.deadline_ns
+        row: dict[str, object] = dict.fromkeys(TASKS.header, "")
+        row.update(
+            task_id=task.task_id,
+            imsi=task.ue,
+            task_class=cls.name,
+            status="unfinished",
+            arrival_ms=_ms(task.arrival_ns),
+            deadline_ms=_num(cls.deadline_ms.value) if cls.deadline_ms is not None else "",
+            deadline_met="false" if deadline_ns is not None and deadline_ns < self.end_ns else "",
+            d_in_bytes=cls.d_in_bytes.value,
+            d_out_bytes=cls.d_out_bytes.value,
+        )
+        return row
+
     def _write_state(self, path: Path) -> None:
         with path.open("w", newline="") as fh:
             writer = csv.writer(fh)
@@ -657,6 +781,8 @@ class EdgeCoSim:
                         _num(st.energy_j),
                         "" if st.soc is None else f"{st.soc:.6f}",
                         str(st.available).lower(),
+                        f"{s.inference_utilization:.6f}",
+                        _num(st.inference_energy_j),
                     ]
                 )
 

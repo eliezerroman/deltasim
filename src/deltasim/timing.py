@@ -12,13 +12,16 @@ ns-3 ControlBridge schedules with nanosecond resolution:
 * agent delay: the ``delay_ms`` the agent put on the action itself;
 * d_obs: how late the observation reached the agents (``obs.age_ms``, set by
   ``obs-delay``);
-* Δ: the agent's decision time (``decision_ms`` of the agent in the
-  experiment);
+* Δ: the agent's decision time: ``decision_ms`` of the agent in the
+  experiment, or, with ``decision_ms: profile``, the time of its LLM calls
+  on its LLM profile plus the wait in the queue of its node, for each
+  decision (deltasim.decisions);
 * d_action: how long the action took to reach the network (``action-delay``).
 
 An agent also has a decision period (``period_ms``, a multiple of T): it
 decides on the first observation and then every ``period_ms``. It must
-finish deciding before its next observation arrives (Δ ≤ period_ms).
+finish deciding before its next observation arrives (Δ ≤ period_ms; with
+``decision_ms: profile``, an overlap stops the episode).
 
 For the network only the sum matters: an observation delay and an action
 delay of the same length change the network in the same way. They differ in
@@ -28,10 +31,19 @@ what the agent knows: only d_obs shows in ``obs.age_ms``.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from deltasim.agents import Agent
 from deltasim.types import Action
+
+if TYPE_CHECKING:
+    from deltasim.decisions import DecisionCost
+
+DECISION_OFFSET_MS = 5
+"""t_dec - t_k: ns-O-RAN's margin for the reports to be written, the default of
+the ns-3 ControlBridge (``control-bridge.cc``, ``MilliSeconds(5)``)."""
 
 
 @dataclass(frozen=True)
@@ -42,12 +54,21 @@ class ScheduledAgent:
         agent: the agent.
         every: it decides at control steps 1, 1 + every, 1 + 2·every, ...
             (``period_ms`` / T).
-        decision_ms: Δ, its decision time in simulated ms.
+        decision_ms: Δ, its decision time in simulated ms, when it is fixed.
+        cost: with ``decision_ms: profile``, how long each decision takes
+            (its LLM profile); then ``decision_ms`` is not used.
+        runs_on: the node it runs on: ``device`` or a host; None for none.
+        instances: with ``runs_on: device``, an instance of the agent per UE
+            (by IMSI), each deciding the tasks of its UE; ``agent`` is then
+            only their template.
     """
 
     agent: Agent
     every: int = 1
     decision_ms: float = 0.0
+    cost: DecisionCost | None = None
+    runs_on: str | None = None
+    instances: Mapping[int, Agent] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if isinstance(self.every, bool) or not isinstance(self.every, int) or self.every < 1:
@@ -88,6 +109,7 @@ class SentAction:
             the episode. The ns-3 ``ControlBridge`` (``applied.csv``) and the
             edge model record each action under it, so ``actions.csv`` can
             join them.
+        decision_id: the decision that returned it (``decisions.csv``).
     """
 
     k: int
@@ -95,6 +117,7 @@ class SentAction:
     action: Action
     delays: Delays
     action_id: int
+    decision_id: int | None = None
 
     def __post_init__(self) -> None:
         if (

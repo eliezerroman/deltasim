@@ -1,0 +1,29 @@
+schema_version: 1
+name: qwen3-1-7b-ryzen-5-5500
+type: llm
+mode: measured
+description: >-
+  Qwen3-1.7B in Q4_K_M on the author's desktop, fitted by the F3 spike to the server's
+  timings of calls of 128 and 512 tokens in and 16 to 128 out (llama.cpp
+  b13597 on CPU, one request at a time, every request with cache_prompt
+  false). Gives the same Δ for the same tokens on any machine.
+model:
+  file: models/Qwen3-1.7B-Q4_K_M.gguf
+device: ryzen-5-5500
+t0_ms:
+  value: 1.722
+  source:
+    study: studies/f3-spike/results/author-machine/fit-128-512.json
+    where: /qwen3-1.7b/t0_ms
+prefill_tokens_per_s:
+  value: 224.0
+  source:
+    study: studies/f3-spike/results/author-machine/fit-128-512.json
+    where: /qwen3-1.7b/r_p
+decode_tokens_per_s:
+  value: 27.81
+  source:
+    study: studies/f3-spike/results/author-machine/fit-128-512.json
+    where: /qwen3-1.7b/r_d
+fitted_n_in: [128, 512]
+fitted_n_out: [16, 128]

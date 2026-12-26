@@ -13,12 +13,14 @@ from deltasim.config import ConfigError
 from deltasim.edge.compute import ceiling_warnings
 from deltasim.edge.loader import check_edge_file, load_device_profile, load_profile
 from deltasim.edge.profiles import (
+    MeasuredLlmProfile,
     MeasuredProfile,
     RadioProfile,
+    TheoreticalLlmProfile,
     TheoreticalProfile,
     fingerprint,
 )
-from tests.conftest import CONFIGS
+from tests.conftest import CONFIGS, REPO
 from tests.unit.edge_helpers import measured_data, theoretical_data, v, write_config
 
 LIBRARY = {
@@ -32,6 +34,10 @@ LIBRARY = {
     "xeon-e5507": TheoreticalProfile,
     "xeon-e5645": TheoreticalProfile,
     "example-theoretical": TheoreticalProfile,
+    "ryzen-5-5500": TheoreticalProfile,
+    "qwen3-1-7b-ryzen-5-5500": MeasuredLlmProfile,
+    "qwen3-8b-ryzen-5-5500": MeasuredLlmProfile,
+    "example-llm-theoretical": TheoreticalLlmProfile,
     "lte-huang2012": RadioProfile,
     "nr-mmwave-narayanan2021": RadioProfile,
 }
@@ -40,7 +46,7 @@ LIBRARY = {
 @pytest.mark.parametrize(("name", "kind"), LIBRARY.items())
 def test_the_library_loads_without_warnings(name: str, kind: type) -> None:
     path = CONFIGS / "profiles" / f"{name}.yaml"
-    check = check_edge_file(path)
+    check = check_edge_file(path, root=REPO)  # study values checked against their files
     assert isinstance(check.model, kind)
     assert check.warnings == []
 
@@ -98,7 +104,7 @@ def test_theoretical_profiles_must_be_consistent(
 def test_type_and_mode_are_checked(tmp_path: Path) -> None:
     data = measured_data()
     data["type"] = "gpu"
-    assert _problems(tmp_path, data) == ["type: must be device or radio, not 'gpu'"]
+    assert _problems(tmp_path, data) == ["type: must be device, radio or llm, not 'gpu'"]
     data = measured_data()
     data["mode"] = "estimated"
     assert _problems(tmp_path, data) == ["mode: must be measured or theoretical, not 'estimated'"]

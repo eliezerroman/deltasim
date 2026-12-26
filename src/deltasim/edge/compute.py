@@ -87,7 +87,7 @@ def task_power_w(profile: DeviceProfile, task_class: TaskClass) -> float:
     """p_i: the power one task of the class adds to the node while it runs."""
     if isinstance(profile, MeasuredProfile):
         return _measurement(profile, task_class).task_power_w() - profile.idle_power_w.value
-    return _theoretical_task_power(profile)
+    return theoretical_task_power(profile)
 
 
 def task_cost(profile: DeviceProfile, task_class: TaskClass) -> TaskCost:
@@ -111,7 +111,7 @@ def full_load_power_w(profile: DeviceProfile, task_class: TaskClass | None = Non
             raise TypeError("a measured profile needs the task class")
         p_i = task_power_w(profile, task_class)
     else:
-        p_i = _theoretical_task_power(profile)
+        p_i = theoretical_task_power(profile)
     return profile.idle_power_w.value + profile.slots * p_i
 
 
@@ -153,7 +153,8 @@ def _measurement(profile: MeasuredProfile, task_class: TaskClass) -> Measurement
     return m
 
 
-def _theoretical_task_power(profile: TheoreticalProfile) -> float:
+def theoretical_task_power(profile: TheoreticalProfile) -> float:
+    """p_i of a theoretical device: κ·n_t·f³ (CMOS), or (P_max − P_idle)/c (linear)."""
     if profile.kappa is not None:
         return profile.kappa.value * profile.cores_per_task * profile.freq_hz.value**3
     assert profile.max_power_w is not None

@@ -22,7 +22,7 @@ from deltasim.llm.answer import LlmAnswer
 from deltasim.llm.cache import CACHE_MODES, KEY_VERSION, CacheMode, LlmCache, request_key
 from deltasim.llm.client import ChatClient
 from deltasim.llm.errors import CacheFileError, CacheMiss, LlmError, LlmServerError
-from deltasim.llm.service import AgentLlm, Llm
+from deltasim.llm.service import AgentLlm, Llm, LlmCall
 
 __all__ = [
     "CACHE_MODES",
@@ -35,6 +35,7 @@ __all__ = [
     "Llm",
     "LlmAnswer",
     "LlmCache",
+    "LlmCall",
     "LlmError",
     "LlmServerError",
     "request_key",

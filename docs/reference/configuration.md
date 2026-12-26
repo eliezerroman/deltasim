@@ -18,7 +18,7 @@ for the [LLM section](#llm), and `src/deltasim/edge/` for the
 | `scenario.ref` | slug | required | File `configs/scenarios/<ref>.yaml`. |
 | `scenario.params` | mapping | `{}` | Overrides of the scenario's parameters, checked against its limits. |
 | `episode.control_period_ms` | int, 1–10000 | `100` | T. Passed to ns-3 as the E2 period. |
-| `agents` | list of `{ref, params, period_ms, decision_ms}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. `period_ms` and `decision_ms` say when the agent decides; see [Agent timing](#agent-timing). |
+| `agents` | list of `{ref, params, period_ms, decision_ms, llm_profile, runs_on}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. The other fields say when the agent decides, how long it takes and where it runs; see [Agent timing](#agent-timing). |
 | `degradations` | list of `{ref, params, name, labels}` | `[]` | Files `configs/degradations/<ref>.yaml`; `params` override theirs, `labels` are merged over theirs, `name` replaces the file's name. See [Degradations](#degradations). |
 | `edge` | mapping | none | Tasks at the UEs and the hosts they can run on (F2); see [Edge](#edge). Without it the edge is off. Only with `backend: ns3`. |
 | `llm` | mapping | none | The LLM models agents ask and the file of their answers (F3); see [LLM](#llm). |
@@ -57,7 +57,9 @@ Each agent entry can say how often the agent decides and how long it takes
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `period_ms` | int, a multiple of `episode.control_period_ms` | the control period | The agent decides on the first observation and then every `period_ms`. |
-| `decision_ms` | number ≥ 0, at most `period_ms` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. |
+| `decision_ms` | number ≥ 0, at most `period_ms`, or `profile` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. With `profile`, Δ of each decision is the time of its LLM calls on `llm_profile`, plus the wait in its node's queue. |
+| `llm_profile` | name of a file `configs/profiles/<name>.yaml` of `type: llm` | none | With `decision_ms: profile` only, and then required. Its model must be the file of an entry of `llm.models`. |
+| `runs_on` | `device` or a host of `edge.hosts` | none | With `decision_ms: profile` only: the node whose queue the agent's inferences join. Its device profile must be the LLM profile's device. `device` needs an agent that decides per task, and runs an instance of it on each UE. Without `runs_on`, the inference waits for no node. |
 
 ```yaml
 agents:
@@ -74,6 +76,27 @@ For an agent that decides per task ([agents](agents.md#deciding-per-task)),
 `decision_ms` is the time to decide one task: each task waits that long on
 its UE, plus the delays, before it leaves. At most one such agent per
 experiment, and only with an `edge` section.
+
+An agent that takes its decision time from an LLM profile of the author's
+machine, on no node (with `runs_on: mec`, `edge.hosts.mec` would have to be
+the profile's device, `ryzen-5-5500`):
+
+```yaml
+agents:
+  - ref: my-llm-rapp
+    period_ms: 5000
+    decision_ms: profile
+    llm_profile: qwen3-1-7b-ryzen-5-5500
+llm:
+  models:
+    - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+  cache: data/cache/llm/my-experiment.jsonl
+```
+
+`deltasim validate` checks the profile, its device and its model, and prints
+how long a call of 400 tokens in and 50 out takes on it. How Δ follows from
+the tokens, and what `runs_on` changes, is in the
+[time model](../explanation/time-model.md#the-time-of-an-llm-decision).
 
 ### Degradations
 
@@ -233,12 +256,14 @@ source.
 
 ## Edge files
 
-Profiles and task classes of the edge model (F2). `deltasim validate <file>`
-checks one, by its folder: `configs/profiles/` or `configs/task-classes/`. It
-also checks, inside the repository, that every DOI is in
-`docs/references.bib`, and that every task class a measured profile names has
-its file. It prints a fingerprint of the file's content: the same for any key
-order or number spelling. A power above the ceiling is a warning, not an
+Profiles and task classes of the edge model (F2), and LLM profiles (F3).
+`deltasim validate <file>` checks one, by its folder: `configs/profiles/` or
+`configs/task-classes/`. It also checks, inside the repository, that every
+DOI is in `docs/references.bib`, that every study value is the number at its
+pointer (within 0.1%), that every task class a measured profile names has
+its file, and that an LLM profile's device and model exist. It prints a
+fingerprint of the file's content: the same for any key order or number
+spelling. A power above the ceiling is a warning, not an
 error. The models behind each field, and the library of profiles, are in the
 [edge models reference](edge-models.md). Experiments name them in their
 [`edge:` section](#edge).
@@ -257,6 +282,7 @@ idle_power_w:
 | Specification | `datasheet` (URL or title), `where`, optional `note` |
 | Hypothesis | `hypothesis`: why this value |
 | Derived | `derived`: the computation |
+| Study | `study` (a JSON file of the repository, from its root), `where` (a JSON pointer such as `/qwen3-1.7b/r_p`), optional `note` |
 
 Every file has `schema_version: 1`, `name` (a slug, equal to the file name)
 and an optional `description`.
@@ -299,6 +325,38 @@ Theoretical mode:
 | `freq_hz` | number > 0 | f. |
 | `ops_per_cycle.flop`, `.mac` | number > 0, optional | k per core, for task classes whose work is in FLOP or MAC. |
 | `kappa` or `max_power_w` | number > 0, one of the two | CMOS model: one busy core draws κ·f³ (κ in J·s²/cycle). Linear model: the device draws `max_power_w` with every slot busy (at least `idle_power_w`). |
+
+### LLM profile · `configs/profiles/<name>.yaml`
+
+The time and power of LLM calls of one model on one device
+([edge models](edge-models.md#llm-profiles)). Fields of both modes:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `type` | `llm` | |
+| `mode` | `measured` \| `theoretical` | |
+| `model.file` | entry of `data/registry.toml` | The model's file, e.g. `models/Qwen3-1.7B-Q4_K_M.gguf`. |
+| `model.params` | number > 0 | P, the parameters outside the embeddings (the model card's non-embedding count). Required in the theoretical mode. |
+| `model.bytes` | int > 0, optional | S, the bytes of the weights; the registry's size of the file by default. |
+| `device` | name of a device profile | The device it runs on, for its power and slots. |
+| `power_w` | number > 0 | A measured device's average power during an inference, at least its `idle_power_w`. Required on a measured device, refused on a theoretical one, whose power model gives it. |
+
+Measured mode:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `t0_ms` | number ≥ 0 | t_0, the fixed time of one call. |
+| `prefill_tokens_per_s` | number > 0 | r_p. |
+| `decode_tokens_per_s` | number > 0 | r_d. |
+| `fitted_n_in`, `fitted_n_out` | `[lowest, highest]`, optional | The token ranges r_p and r_d were fitted on. A plain pair, like `slots`. |
+
+Theoretical mode:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `peak_flops` | number > 0 | F, the device's peak compute, in FLOP/s. |
+| `memory_bandwidth_bytes_per_s` | number > 0 | B. |
+| `efficiency_flops`, `efficiency_bandwidth` | number in (0, 1] | η_F and η_B, the shares of F and B the inference reaches. |
 
 ### Radio profile · `configs/profiles/<name>.yaml`
 

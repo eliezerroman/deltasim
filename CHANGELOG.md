@@ -59,6 +59,27 @@ break compatibility; configs and outputs carry their own `schema_version`.
   llm-agent llm-shadow`.
 - The pytest marker `llm`, for a test against the real servers that records
   a short run twice and replays it (`uv run pytest -m llm`), outside CI.
+- LLM profiles and Δ from tokens (F3 step 4, `deltasim.decisions`). A
+  profile of the new kind `llm` (`configs/profiles/`) ties a model's file
+  to a device profile, in a measured mode (t_0, prefill and decode rates,
+  and the token ranges they were fitted on) or a theoretical one (a
+  roofline from P, S, the device's peak compute and memory bandwidth and
+  two efficiencies). An agent entry takes `decision_ms: profile` with
+  `llm_profile`, and then Δ of each decision is the time of the tokens of
+  its LLM calls on that profile. With `runs_on` (`device` or a host of
+  `edge.hosts`) the inference is a job in that node's FIFO queue, beside
+  the tasks, from t_dec + d_obs, and its wait is part of Δ; `runs_on:
+  device` gives each UE its own instance of a per-task agent. Profiles of
+  Qwen3-1.7B and Qwen3-8B on the author's machine, from the spike, and a
+  theoretical example. A fifth kind of source, `{study, where}`, which
+  `deltasim validate` checks against the study's JSON file.
+- `decisions.csv`: one row per decision of every agent, with its instants,
+  queue wait, t_0, prefill, decode, Δ, tokens, cache hits, energy and the
+  observation's age. `actions.csv` gains `decision_id`; `summary.csv` gains
+  `decisions`, `decision_mean_ms`, `llm_cache_hits` and `llm_cache_misses`;
+  `edge_state.csv` gains `inference_utilization` and `inference_energy_j`;
+  `episode.json` gains `decisions_outside_fit`; the manifest's `llm` section
+  gains the fingerprint of each LLM profile.
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -67,6 +88,14 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - Two runs of the same config in the same second get distinct folders
   (`-2`, `-3`, ... after the name), since a replay of the LLM cache can take
   less than a second.
+- The class attribute `Agent.placement` and the `Placement` enum, which no
+  code read, are removed: where an agent runs is the experiment's
+  `runs_on` (ADR-0003, decision 4). An agent class that sets `placement`
+  still works, as a plain class attribute.
+- An agent entry's `decision_ms` takes a number, as before, or `profile`;
+  with `profile`, `decision_ms` in `actions.csv` and `tasks.csv` varies per
+  decision. A `SetPlacement` decided late (d_obs > 0 on a node) is taken by
+  the edge model at t_dec + d_obs, and its `t_apply` is unchanged.
 - Roadmap: F3 is in progress, with its order of work, its cut list and the
   checks of G3. ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7)
   note the amendments of ADR-0003; the time model and the architecture point

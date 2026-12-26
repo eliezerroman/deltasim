@@ -11,6 +11,11 @@ a task's start and end are known when it arrives:
 schedule the result's return without another pause; SimPy then runs the same
 queue, and the tests check that both agree.
 
+An agent that runs on a node (``runs_on``, F3) queues the inference of each
+of its decisions there too (:meth:`EdgeNode.submit_job`): a job holds a slot
+for its Δ_inf and adds its power, in the same FIFO queue as the tasks
+(ADR-0003, decision 5). Jobs are recorded apart from tasks.
+
 :class:`EdgeSim` holds the SimPy clock, in integer nanoseconds, and the nodes.
 The co-simulation advances it to each instant where ns-3 pauses
 (ADR-0002, decision 1) and reads each node's state there.
@@ -63,8 +68,25 @@ class TaskRecord:
 
 
 @dataclass(frozen=True)
+class JobRecord:
+    """An inference job (one decision of an agent) that ran on a node, as SimPy ran it."""
+
+    job_id: int
+    node: str
+    arrival_ns: int
+    start_ns: int
+    end_ns: int
+    incremental_energy_j: float
+
+
+@dataclass(frozen=True)
 class NodeState:
-    """A node at one instant. Integrals run from time 0."""
+    """A node at one instant. Integrals run from time 0.
+
+    Tasks and inference jobs share the slots and the queue: ``busy_slots``,
+    ``queued`` and the integrals count both; the ``inference_*`` fields count
+    the jobs alone.
+    """
 
     node: str
     t_ns: int
@@ -73,9 +95,19 @@ class NodeState:
     queued: int
     busy_slot_ns: int  # ∫ busy slots dt
     in_system_ns: int  # ∫ (busy + queued) dt
-    energy_j: float  # P_idle·t + incremental energy of every task so far
+    energy_j: float  # P_idle·t + incremental energy of every task and job so far
     soc: float | None  # None without a battery
     available: bool
+    inference_busy_slot_ns: int = 0  # ∫ slots busy with inference jobs dt
+    inference_energy_j: float = 0.0  # incremental energy of the jobs so far
+
+    def mean_inference_utilization(self, since: NodeState) -> float:
+        """The share of the slots busy with inference between ``since`` and this state."""
+        span = self.t_ns - since.t_ns
+        if span <= 0:
+            return 0.0
+        busy = self.inference_busy_slot_ns - since.inference_busy_slot_ns
+        return busy / (self.slots * span)
 
     @property
     def utilization(self) -> float:
@@ -99,6 +131,7 @@ class EdgeNode:
         self.profile = profile
         self.battery = Battery.from_spec(profile.battery) if profile.battery else None
         self.completed: list[TaskRecord] = []
+        self.inferences: list[JobRecord] = []
         self._slots = simpy.Resource(env, capacity=profile.slots)
         self._free_at = [0] * profile.slots  # predicted instant each slot frees, a heap
         self._costs: dict[str, TaskCost] = {}
@@ -109,6 +142,10 @@ class EdgeNode:
         self._energy_j = 0.0
         self._busy_slot_ns = 0
         self._in_system_ns = 0
+        self._inference_busy = 0
+        self._inference_power = 0.0
+        self._inference_busy_slot_ns = 0
+        self._inference_energy_j = 0.0
 
     def cost(self, task_class: TaskClass) -> TaskCost:
         """Time and power of one task of the class on this node."""
@@ -124,12 +161,31 @@ class EdgeNode:
         if self.battery is not None and not self.battery.available(self._energy_j):
             return Admission(task.task_id, self.name, False, now, reason="battery")
         cost = self.cost(task.task_class)
-        start = max(now, heapq.heappop(self._free_at))
-        end = start + cost.exec_ns
-        heapq.heappush(self._free_at, end)
-        self._queued += 1
+        start, end = self._reserve(now, cost.exec_ns)
         self.env.process(self._run(task, cost, now))
         return Admission(task.task_id, self.name, True, now, start, end, cost)
+
+    def submit_job(self, job_id: int, exec_ns: int, power_w: float) -> Admission:
+        """Queue an inference job arriving now, holding a slot for ``exec_ns``.
+
+        ``power_w`` is p_i, what it adds to the node's power while it runs. A
+        node whose battery is spent refuses it, as it refuses a task.
+        """
+        now = int(self.env.now)
+        self._account(now)
+        if self.battery is not None and not self.battery.available(self._energy_j):
+            return Admission(job_id, self.name, False, now, reason="battery")
+        start, end = self._reserve(now, exec_ns)
+        self.env.process(self._run_job(job_id, exec_ns, power_w, now))
+        return Admission(job_id, self.name, True, now, start, end)
+
+    def _reserve(self, now: int, exec_ns: int) -> tuple[int, int]:
+        """(start, end) of work arriving now, FIFO on the first slot to free."""
+        start = max(now, heapq.heappop(self._free_at))
+        end = start + exec_ns
+        heapq.heappush(self._free_at, end)
+        self._queued += 1
+        return start, end
 
     def wait_ns(self) -> int:
         """How long a task submitted now would wait for a slot; 0 if one is free.
@@ -157,23 +213,16 @@ class EdgeNode:
             energy_j=self._energy_j,
             soc=soc,
             available=True if available is None else available,
+            inference_busy_slot_ns=self._inference_busy_slot_ns,
+            inference_energy_j=self._inference_energy_j,
         )
 
     def _run(self, task: Task, cost: TaskCost, arrival: int) -> Generator[Any, Any, None]:
         with self._slots.request() as slot:
             yield slot
-            start = int(self.env.now)
-            self._account(start)
-            self._queued -= 1
-            self._busy += 1
-            self._task_power += cost.task_power_w
+            start = self._begin(cost.task_power_w)
             yield self.env.timeout(cost.exec_ns)
-            end = int(self.env.now)
-            self._account(end)
-            self._busy -= 1
-            self._task_power -= cost.task_power_w
-            if not self._busy:
-                self._task_power = 0.0  # no rounding left over between busy periods
+            end = self._end(cost.task_power_w)
             self.completed.append(
                 TaskRecord(
                     task.task_id,
@@ -186,6 +235,42 @@ class EdgeNode:
                 )
             )
 
+    def _run_job(
+        self, job_id: int, exec_ns: int, power_w: float, arrival: int
+    ) -> Generator[Any, Any, None]:
+        with self._slots.request() as slot:
+            yield slot
+            start = self._begin(power_w)
+            self._inference_busy += 1
+            self._inference_power += power_w
+            yield self.env.timeout(exec_ns)
+            self._account(int(self.env.now))
+            self._inference_busy -= 1
+            self._inference_power -= power_w
+            if not self._inference_busy:
+                self._inference_power = 0.0
+            end = self._end(power_w)
+            self.inferences.append(
+                JobRecord(job_id, self.name, arrival, start, end, power_w * exec_ns / NS_PER_S)
+            )
+
+    def _begin(self, power_w: float) -> int:
+        start = int(self.env.now)
+        self._account(start)
+        self._queued -= 1
+        self._busy += 1
+        self._task_power += power_w
+        return start
+
+    def _end(self, power_w: float) -> int:
+        end = int(self.env.now)
+        self._account(end)
+        self._busy -= 1
+        self._task_power -= power_w
+        if not self._busy:
+            self._task_power = 0.0  # no rounding left over between busy periods
+        return end
+
     def _account(self, now: int) -> None:
         span = now - self._last_ns
         if span:
@@ -193,6 +278,8 @@ class EdgeNode:
             self._energy_j += power * span / NS_PER_S
             self._busy_slot_ns += self._busy * span
             self._in_system_ns += (self._busy + self._queued) * span
+            self._inference_busy_slot_ns += self._inference_busy * span
+            self._inference_energy_j += self._inference_power * span / NS_PER_S
             self._last_ns = now
 
 
@@ -225,6 +312,10 @@ class EdgeSim:
     def submit(self, node: str, task: Task) -> Admission:
         """Queue a task on a node at the current instant."""
         return self.nodes[node].submit(task)
+
+    def submit_job(self, node: str, job_id: int, exec_ns: int, power_w: float) -> Admission:
+        """Queue an inference job on a node at the current instant."""
+        return self.nodes[node].submit_job(job_id, exec_ns, power_w)
 
     def next_event_ns(self) -> int | None:
         """Instant of the next SimPy event, or None when nothing is scheduled."""

@@ -2,7 +2,8 @@
 
 The models of DeltaSim's edge (F2): tasks, their arrival, the time and energy
 of computing them, the queue of each node, the battery and the radio energy
-of the UE. Every formula has its units and its reference; the BibTeX keys are
+of the UE; and, from F3, the time and energy of an agent's LLM inference
+([LLM profiles](#llm-profiles)). Every formula has its units and its reference; the BibTeX keys are
 in [`docs/references.bib`](../references.bib). Decisions:
 [ADR-0002](../adr/0002-edge-and-offloading.md). Source of truth:
 `src/deltasim/edge/`. File formats: [configuration](configuration.md#edge-files).
@@ -24,7 +25,7 @@ its unit in its key: `idle_power_w`, `exec_time_ms`, `tail_power_mw`,
 ## Sources of values
 
 Every number in a profile or a task class is written `{value, source}`, and
-the source is one of four kinds:
+the source is one of five kinds:
 
 | Source | Fields | Use |
 | --- | --- | --- |
@@ -32,11 +33,14 @@ the source is one of four kinds:
 | Specification | `datasheet` (URL or title), `where`, optional `note` | A value from a datasheet or a specification page. A page that copies the manufacturer's data says so in `note` ("secondary source"). |
 | Hypothesis | `hypothesis` (why) | A value the profile's author chose. A profile made only of hypotheses is valid. |
 | Derived | `derived` (how) | A value computed from others, e.g. `224 x 224 x 3`. |
+| Study | `study` (a JSON file in the repository, from its root), `where` (a JSON pointer), optional `note` | A value measured by a study of the repository, e.g. `{study: studies/f3-spike/results/author-machine/fit-128-512.json, where: /qwen3-1.7b/r_p}`. |
 
 A value without a source, a bare number, a source with two kinds or none,
 and a malformed DOI are refused when the file loads. `deltasim validate`
 also refuses, inside the repository, a DOI that `docs/references.bib` does
-not have; outside it, it says the DOIs were not checked.
+not have, and a study value that is not within 0.1% of the number at its
+pointer in the study's file; outside it, it says the DOIs and the study
+values were not checked.
 
 ## Tasks
 
@@ -91,6 +95,13 @@ FIFO queue with c servers (`kleinrock1975queueing`):
 - t_start = max(t_arrival, first free slot);
 - t_queue = t_start − t_arrival;
 - t_end = t_start + t_exec.
+
+From F3, the queue also takes the inference jobs of agents that run on the
+node (`runs_on`; ADR-0003, decision 3): a job is queued like a task, takes a
+slot for its Δ_inf and adds its power p_i while it runs
+([LLM profiles](#llm-profiles)). `edge_state.csv` keeps their share apart
+(`inference_utilization`, `inference_energy_j`). A job on a UE whose battery
+is at `min_soc` is refused, and the episode stops.
 
 Execution times are known, so t_end is known when the task arrives
 (ADR-0002, decision 7): the co-simulation can schedule the result's return
@@ -256,6 +267,45 @@ after ns-3's last pause, so a local task that ends in between is `ok`.
 other; the actions it applied go to `actions.csv` like ns-3's. A problem marks
 the episode as failed, with the reason in `episode.json`.
 
+## LLM profiles
+
+An LLM profile (`type: llm`) gives the time and the power of an agent's LLM
+calls on one device (ADR-0003, decision 5). It names a model's file, an
+entry of `data/registry.toml`, and a device profile, which must be the
+device of the node the agent runs on (`runs_on`). Δ_inf of a decision with
+calls i = 1, ..., m:
+
+| Mode | Δ_inf | From the profile |
+| --- | --- | --- |
+| Measured | m · t_0 + Σ n_in,i / r_p + Σ n_out,i / r_d | `t0_ms`, `prefill_tokens_per_s`, `decode_tokens_per_s`, fitted to a server's timings |
+| Theoretical | 2 · P · Σ n_in,i / (η_F · F) + S · Σ n_out,i / (η_B · B) | `model.params` (P), the weights' bytes (S), `peak_flops` (F), `memory_bandwidth_bytes_per_s` (B), `efficiency_flops` (η_F), `efficiency_bandwidth` (η_B) |
+
+The theoretical mode is a roofline (`williams2009roofline`): prefill is
+compute-bound, about 2P operations per token with P the parameters outside
+the embeddings (`kaplan2020scaling`, Section 2.1), and decode is
+memory-bound, every token reading the S bytes of the weights
+(`yuan2024llm`, Section 2.2). S is `model.bytes`, or else the registry's
+size of the file. Both modes leave out the terms that grow with the context,
+so a decode token costs the same whatever the prompt's length: on the
+author's machine, a decode token cost 2 to 5% more at 512 tokens in than at
+128 ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), the spike's
+result). A measured profile records the token ranges it was fitted on
+(`fitted_n_in`, `fitted_n_out`); a call outside them is marked in
+`decisions.csv` (`outside_fit`).
+
+n_in and n_out are the `usage` of the answer. t_0, prefill and decode are
+each rounded to the nanosecond. The power the inference adds is p_i, as for
+a task:
+
+- on a theoretical device, its power model with one task running: κ · n_t ·
+  f³, or (P_max − P_idle) / c;
+- on a measured device, whose power is given per task class, `power_w`, the
+  device's average power during an inference, less P_idle (it must be at
+  least P_idle).
+
+Its energy is p_i · Δ_inf, in `decisions.csv` (`energy_j`) and, when the
+agent runs on a node, in the node's energy too.
+
 ## Profile library
 
 In `configs/profiles/`. Each value's source, with the place in the paper, is
@@ -294,6 +344,29 @@ hypotheses.
 
 `example-theoretical` is a made-up quad-core device with the CMOS model and a
 battery, every value a hypothesis: copy it to start a profile.
+
+`ryzen-5-5500` is the author's desktop, the machine the F3 spike measured
+LLMs on: 6 cores from the spike's `machine.json`, and a linear power model
+whose clock (3.6 GHz), idle power (30 W) and maximum power (95 W, the idle
+power plus a TDP of 65 W) are hypotheses, not yet checked against AMD's
+specification. It has no `ops_per_cycle`, so it runs LLM profiles only, not
+the task classes.
+
+### LLM profiles
+
+| Profile | Mode | Model | Device | Values |
+| --- | --- | --- | --- | --- |
+| `qwen3-1-7b-ryzen-5-5500` | measured | Qwen3-1.7B, Q4_K_M | `ryzen-5-5500` | t_0 1.722 ms, r_p 224 tokens/s, r_d 27.81 tokens/s, fitted on 128–512 tokens in and 16–128 out |
+| `qwen3-8b-ryzen-5-5500` | measured | Qwen3-8B, Q4_K_M | `ryzen-5-5500` | t_0 1.659 ms, r_p 49.34 tokens/s, r_d 6.945 tokens/s, fitted on the same ranges |
+| `example-llm-theoretical` | theoretical | Qwen3-1.7B, Q4_K_M | `example-theoretical` | P 1.4 × 10⁹ (model card), F 2.4 × 10¹⁰ FLOP/s, B 1.7 × 10¹⁰ bytes/s, η_F 0.5, η_B 0.6 |
+
+The measured values come from the spike's fit, `{study, where}` sources into
+`studies/f3-spike/results/author-machine/fit-128-512.json`; llama.cpp build
+b13597 on CPU, one request at a time, without reusing the prompt's prefix.
+`example-llm-theoretical` is there to copy: its device values are
+hypotheses, and with so small an F its prefill (4.3 tokens/s) is slower
+than its decode (8 tokens/s), which a device with vector units would not
+show. The profiles of scenario B come with it (F3, PR 7).
 
 ### Radios
 
@@ -389,5 +462,13 @@ them:
 - **Measured time drawn from a distribution**, in place of the mean.
 - **Result quality** (accuracy, for example; ADR-0002, decision 10): a value
   per task from a table of the researcher, through an optional plugin.
+- **Energy per token** of an LLM profile (ADR-0003, decision 5): joules per
+  token of prefill and of decode, measured on the device, in place of the
+  node's power model.
+- **A late `SetLteSplit`**: with d_obs > 0 on a node, an agent's decision is
+  sent at t_dec + d_obs, after ns-3 has left the step's pause, and the
+  `ControlBridge` would need to take a split there (a change in ns-3's C++).
+- **A context term** in the LLM profiles: a decode token that costs more as
+  the prompt grows (`wilkins2024offline`, Section 6.2).
 - **Kinetic battery** (`manwell1993lead`) and **device temperature with
   throttling** (`skadron2003temperature`): noted for after 1.0.

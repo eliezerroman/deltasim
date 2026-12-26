@@ -319,13 +319,15 @@ def _validate_edge_file(args: argparse.Namespace) -> int:
     if bib is not None and not bib.is_file():
         bib = None
     try:
-        check = check_edge_file(args.config, args.configs_dir, bib)
+        check = check_edge_file(args.config, args.configs_dir, bib, root=repo)
     except ConfigError as exc:
         print(f"configuration error in {exc}", file=sys.stderr)
         return 2
     print(f"{args.config}: ok ({check.summary})")
     if bib is None:
         print("  DOIs not checked: there is no docs/references.bib above this file")
+    if repo is None:
+        print("  study values not checked: this file is not inside the repository")
     for warning in check.warnings:
         print(f"warning in {args.config}: {warning}", file=sys.stderr)
     return 0

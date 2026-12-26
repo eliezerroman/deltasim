@@ -1,0 +1,37 @@
+schema_version: 1
+name: ryzen-5-5500
+type: device
+mode: theoretical
+description: >-
+  The author's desktop (AMD Ryzen 5 5500, 16 GB, no GPU), where the F3 spike
+  measured the LLM servers. It is here for the LLM profiles fitted on it
+  (qwen3-1-7b-ryzen-5-5500, qwen3-8b-ryzen-5-5500); no task class runs on it.
+  Its clock and power were not measured: they are hypotheses, to be replaced
+  by the product page and a plug power meter.
+slots: 1   # hypothesis: llama.cpp runs one request at a time on every core (-np 1)
+cores:
+  value: 6
+  source:
+    study: studies/f3-spike/results/author-machine/machine.json
+    where: /machine/physical_cores
+    note: "the physical cores of the machine that ran the spike"
+freq_hz:
+  value: 3.6e+9
+  source:
+    hypothesis: >-
+      the base clock AMD gives for the Ryzen 5 5500, not checked against AMD's
+      product page, which could not be reached when this file was written;
+      no task class runs on this profile, so no time depends on it
+idle_power_w:
+  value: 30
+  source:
+    hypothesis: >-
+      a desktop with no GPU, idle, at the wall; not measured (a plug power
+      meter would replace it)
+max_power_w:
+  value: 95
+  source:
+    hypothesis: >-
+      the idle power plus 65 W, taken as the CPU's TDP (to be checked on AMD's
+      product page): an upper bound of what the CPU adds under full load; not
+      measured

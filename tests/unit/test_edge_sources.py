@@ -15,6 +15,7 @@ from deltasim.edge.sources import (
     DoiSource,
     HypothesisSource,
     Sourced,
+    StudySource,
     bib_dois,
     iter_sources,
     unknown_dois,
@@ -32,9 +33,10 @@ BIB = REPO / "docs" / "references.bib"
         ({"datasheet": "https://example.org/spec", "where": "p. 2", "note": "x"}, DatasheetSource),
         ({"hypothesis": "a round number"}, HypothesisSource),
         ({"derived": "224 x 224 x 3"}, DerivedSource),
+        ({"study": "studies/x/fit.json", "where": "/model/r_p"}, StudySource),
     ],
 )
-def test_the_four_kinds_of_source(source: dict[str, str], kind: type) -> None:
+def test_the_five_kinds_of_source(source: dict[str, str], kind: type) -> None:
     value = Sourced[float].model_validate({"value": 1.5, "source": source})
     assert value.value == 1.5
     assert isinstance(value.source, kind)
@@ -50,8 +52,8 @@ def _problems(tmp_path: Path, **changes: object) -> list[str]:
 
 def test_a_value_without_a_source_is_refused(tmp_path: Path) -> None:
     assert _problems(tmp_path, idle_power_w={"value": 1.0}) == [
-        "idle_power_w has no source: add {doi, where}, {datasheet, where}, {hypothesis}"
-        " or {derived}"
+        "idle_power_w has no source: add {doi, where}, {datasheet, where}, {hypothesis},"
+        " {derived} or {study, where}"
     ]
 
 

@@ -15,6 +15,10 @@ With ``backend: replay`` the experiment must describe the network that was
 recorded: the same scenario, parameters and control period, no more simulated
 time than the recording has, and seeds the recording ran. Otherwise the
 resolved config would claim a network the replay does not deliver.
+
+An ``llm:`` section names each model's file by its entry in
+``data/registry.toml``, next to ``configs/``; the resolved config copies the
+entry's SHA-256, so the hash of a run covers the model it asked.
 """
 
 from __future__ import annotations

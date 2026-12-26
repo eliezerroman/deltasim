@@ -1,8 +1,9 @@
 # ADR-0003: LLM agents, the cost of deciding and scenario B (F3)
 
 - Status: accepted on 2026-12-22. The result of the F3 spike was added to
-  the consequences on 2026-12-22, and its measurement on the author's
-  machine on 2026-12-25.
+  the consequences on 2026-12-22, its measurement on the author's machine on
+  2026-12-25, and what PR 3 settled (the client and the cache) on
+  2026-12-26.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -212,7 +213,7 @@ goes into simulated time. Facts checked before deciding:
    | Check | What it checks | Passes if |
    | --- | --- | --- |
    | G3.1 End to end | scenario A with the LLM rApp on `SetLteSplit`; scenario B's rApp-cloud, rApp-MEC and device variants; 3 seeds each, in `record` | all 12 runs end `ok` |
-   | G3.2 Reproduction without the server | the same 12 runs in `replay`, with no LLM server reachable | zero cache misses, and every file byte-identical except the wall-time columns |
+   | G3.2 Reproduction without the server | the same 12 runs in `replay`, with no LLM server reachable | zero cache misses, and every file byte-identical except the wall-time columns and the fields that say whether an answer came from the cache |
    | G3.3 Every decision is consistent | Δ = wait + t_0 + prefill + decode, in ns; n_in and n_out equal the cache's; every t_apply follows the formula; no decision starts while its agent is busy; the energy matches the profile; every invalid answer fell back and was logged; every shadow used the model and the observation of its use | zero problems |
    | G3.4 The node's queue shows in Δ | in rApp-MEC, decisions that find tasks queued wait, and tasks that find an inference wait longer | both waits show in the data, with no rule written for them |
 
@@ -231,7 +232,7 @@ goes into simulated time. Facts checked before deciding:
 | `actions.csv` | changed | `decision_id`, linking each action to its decision; `decision_ms` varies per decision |
 | `edge_state.csv` | changed | the busy time and energy of inferences per node, apart from tasks' |
 | `summary.csv` | changed | per seed: decisions, skipped steps, invalid answers, cache hits and misses, mean Δ and the agreement with each shadow |
-| `manifest.json` | changed | an `llm` section: cache mode, each model with its file's SHA-256 and server URL, the shadows of each agent, the hash of each LLM profile and prompt, and the cache's path and SHA-256 at the start and at the end |
+| `manifest.json` | changed | an `llm` section: cache mode, each model with its file's SHA-256 and server URL, the shadows of each agent, the hash of each LLM profile and prompt, and the cache's path and SHA-256 at the start and at the end (PR 3 writes all but the shadows, profiles and prompts, which come with them) |
 
 Prompts are YAML templates in `configs/prompts/` (system and user messages),
 and the observation enters them as compact text with typed fields and their
@@ -334,6 +335,32 @@ applies an action when its decision ends, at t_apply.
     table: 46 output tokens on average, against 122 with one object per UE.
   - Count a server's own memory (`RssAnon`), not what `docker stats` shows,
     which adds the pages of the mapped GGUF file.
+- What PR 3 settled, with the client and the cache (`deltasim.llm`):
+  - The cache mode is a command-line option, `deltasim run --llm-cache
+    record|replay`, `replay` by default, recorded in the manifest and not in
+    the configuration. A recording and its replay then have the same
+    `config.resolved.yaml` and `config_sha256`.
+  - `llm.models` names each model's file by its entry in
+    `data/registry.toml`, and the loader copies its SHA-256; no experiment
+    repeats a hash. The server URLs default to the compose service names
+    (`http://llm-agent:8080`), because recordings with ns-3 run in the
+    container; outside it, `--set` points them at 127.0.0.1.
+  - Where an answer came from (`cache` in `llm_calls.jsonl`, and the counts
+    of hits and misses) differs between a recording and its replay, like the
+    wall times, and is left out of G3.2's comparison.
+  - A server that fails while recording stops the episode, with no retry;
+    what was recorded stays in the cache, and running again resumes from
+    it. Before the first episode, `record` asks each server which file it
+    runs (`GET /v1/models`) and stops if it is not the model's.
+  - The cache key covers a key version, the model file's SHA-256 and the
+    request body as sent, including the model's name. A test fixes the key of
+    a sample request, so a change of the key cannot go unnoticed.
+  - A recording of scenario A with ns-3 and an agent asking Qwen3-1.7B, and
+    its replay with the servers stopped, gave the same files and the same
+    `kpm_sha256`: the same answers gave the same actions and the same network.
+  - In llama.cpp's `timings`, `prompt_n` leaves out the tokens the slot
+    reused (`cache_n`), while `usage.prompt_tokens` counts them all: one
+    more reason for n_in to come from `usage.prompt_tokens`.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

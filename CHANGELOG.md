@@ -33,12 +33,46 @@ break compatibility; configs and outputs carry their own `schema_version`.
   fits the measured mode of the LLM profile. Its result is in ADR-0003:
   Qwen3-1.7B for the agents and Qwen3-8B for the model shadow.
   `data/models/` keeps the downloaded models out of git.
+- LLM servers for agents (`deltasim.llm`, F3 step 3): an OpenAI-compatible
+  client with the standard library only, and a response cache in an
+  append-only JSONL file, keyed by the SHA-256 of the request and of the
+  model's file, written under a file lock. An experiment's new `llm:` section
+  declares the models its agents ask (name, entry of `data/registry.toml`,
+  server URL) and the cache file. Agents reach the servers as `self.llm`
+  (`Agent.use_llm`); an answer cut by the token limit or that is not JSON is
+  marked invalid, with no retry. `deltasim run --llm-cache record` asks the
+  servers for the answers the cache lacks, after checking that each runs its
+  model's file; `replay`, the default, never asks one and stops an episode at
+  a request it does not have, naming the agent, the step and the key. Every
+  call is a line of the episode's `llm_calls.jsonl`, and the manifest gains
+  an `llm` section; `episode.json` counts the calls, hits and misses. How-to
+  [record and replay LLM answers](docs/how-to/record-llm-answers.md).
+- `deltasim data fetch`: downloads entries of `data/registry.toml`, or every
+  file an experiment's `llm` section uses, resumes an interrupted download
+  and checks size and SHA-256. The registry lists Qwen3-1.7B and Qwen3-8B.
+- `docker/compose.yaml`: the LLM servers `llm-agent` and `llm-shadow`
+  (llama.cpp b13597 on CPU, pinned by digest, as measured by the F3 spike),
+  and `llm-agent-cuda` and `llm-shadow-cuda` for an NVIDIA GPU, not tested
+  yet. Start them with `docker compose -f docker/compose.yaml up -d --wait
+  llm-agent llm-shadow`.
+- The pytest marker `llm`, for a test against the real servers that records
+  a short run twice and replays it (`uv run pytest -m llm`), outside CI.
 
 ### Changed
+- `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
+  folder is kept in git so that the mount belongs to the user. The Docker
+  build context leaves out `data/models/`.
+- Two runs of the same config in the same second get distinct folders
+  (`-2`, `-3`, ... after the name), since a replay of the LLM cache can take
+  less than a second.
 - Roadmap: F3 is in progress, with its order of work, its cut list and the
   checks of G3. ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7)
   note the amendments of ADR-0003; the time model and the architecture point
   to what F3 changes.
+
+### Fixed
+- `uv run pytest` after a plain `uv sync`, without the ns3 extra, failed on a
+  test of the ns-3 adapter that needs nsoran; it is now skipped there.
 
 ## [0.3.0] - 2026-12-21
 

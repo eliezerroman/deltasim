@@ -95,6 +95,64 @@ delays and when it applied (t_dec is the arrival, t_applied the departure),
 and `episode.json` how many decisions were made and their wall time
 ([outputs](outputs.md)).
 
+## LLM servers
+
+An experiment with an [`llm:` section](configuration.md#llm) gives every
+agent the run's LLM servers as `self.llm` (`deltasim.llm.AgentLlm`), set
+before each episode (`Agent.use_llm`, which an agent may override). Without
+the section, `self.llm` raises an error naming the agent. The LLM agents of F3
+come later (ADR-0003); this is what they are built on:
+
+```python
+from deltasim.agents import Agent
+from deltasim.types import SetLteSplit
+
+
+class AskTheModel(Agent):
+    def reset(self, seed):
+        self.seed, self.k = seed, 0
+
+    def decide(self, obs):
+        self.k += 1
+        answer = self.llm.chat(
+            "qwen3-1.7b",  # a name of llm.models
+            [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}],
+            seed=self.seed * 100_000 + self.k,  # the same in a replay
+            max_tokens=64,
+            schema={
+                "type": "object",
+                "properties": {"lte": {"type": "number"}},
+                "required": ["lte"],
+            },
+            sampling={"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
+            extra={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+        if answer.invalid:  # "length" or "json": no retry
+            return []
+        return [SetLteSplit(imsi, min(max(answer.data["lte"], 0), 1)) for imsi in obs.ues]
+```
+
+- **What `chat` sends.** `POST /v1/chat/completions` with `model`,
+  `messages`, `seed`, `max_tokens`, the `sampling` values, the `extra` fields
+  and, with `schema`, a `response_format` of type `json_schema`. Every field
+  is part of the cache key, so a request repeated in a replay finds its
+  answer.
+- **What it returns.** `LlmAnswer`: `content`; `data`, the content read as
+  JSON when a schema was asked; `invalid`, `length` (cut by the token limit)
+  or `json` (not JSON), else `None`; `finish_reason`; `usage` as the server
+  sent it, with `prompt_tokens` and `completion_tokens`; `from_cache`; and the
+  whole `response`.
+- **Invalid answers.** Not asked again ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md),
+  decision 7): the agent falls back, for example to no action. A target that
+  does not exist is for the agent to check.
+- **Errors.** In a replay, a request the cache lacks stops the episode with a
+  `CacheMiss` naming the agent, the step and the key. In a recording, a
+  server that fails stops it with an `LlmServerError`; the answers recorded
+  so far stay in the cache.
+- **Logged.** Every call is a line of the episode's `llm_calls.jsonl`
+  ([outputs](outputs.md#llm_callsjsonl--one-line-per-llm-call)). Δ is still
+  the agent's `decision_ms`: Δ from the tokens comes in F3.
+
 ## greedy-latency
 
 A greedy heuristic per task, the Minimum Completion Time rule (MCT) of the

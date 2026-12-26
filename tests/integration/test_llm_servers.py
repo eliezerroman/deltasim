@@ -177,3 +177,89 @@ def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
     replayed = run(exp, *longer)
     for name in ("seed-0001/decisions.csv", "seed-0001/actions.csv", "summary.csv"):
         assert comparable(run_dir / name) == comparable(replayed / name), name
+
+
+def rapp_experiment(cache: Path, root: Path) -> str:
+    """The example's rApp on the replay of 7 s, against the real servers."""
+    return f"""\
+schema_version: 1
+name: llm-real
+backend: replay
+replay: {{run: {RECORDING}}}
+scenario: {{ref: scenario-a, params: {{sim_time_s: 7}}}}
+agents:
+  - ref: llm-rapp-split
+    period_ms: 2000
+    llm_profile: {MEASURED["small"]}
+    shadows: [{{use: observation}}, {{use: model, model: qwen3-8b}}]
+llm:
+  models:
+    - {{name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "{AGENT_URL}"}}
+    - {{name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "{SHADOW_URL}"}}
+  cache: {cache}
+seeds: [1]
+output: {{root: {root}}}
+"""
+
+
+def test_the_llm_rapp_and_its_shadows(tmp_path: Path) -> None:
+    """The rApp of the example, with its prompt and both shadows, on the replay of 7 s.
+
+    It decides every 2 s, each decision taking about 3 s on the Ryzen profile:
+    at steps 1 and 41, skipping 21 and 61. The observation shadow of the first
+    asks at the step of its t_apply; the second takes effect after the end of
+    the episode, so its observation shadow asks nothing. Every question is
+    within the fit of the profile.
+    """
+    configs = tmp_path / "configs"
+    shutil.copytree(CONFIGS, configs)
+    (tmp_path / "data").mkdir()
+    shutil.copy(REPO / "data" / "registry.toml", tmp_path / "data")
+    exp = configs / "experiments" / "llm-real.yaml"
+    exp.write_text(rapp_experiment(tmp_path / "rapp.jsonl", tmp_path / "runs"))
+    recorded = run(exp, "--llm-cache", "record")
+    replayed = run(exp)
+    episode = recorded / "seed-0001"
+    with (episode / "decisions.csv").open() as fh:
+        decisions = list(csv.DictReader(fh))
+    assert [(d["k"], d["status"]) for d in decisions] == [
+        ("1", "ok"),
+        ("21", "busy"),
+        ("41", "ok"),
+        ("61", "busy"),
+    ]
+    asked = [d for d in decisions if d["status"] == "ok"]
+    assert [d["outside_fit"] for d in asked] == ["false", "false"]
+    with (episode / "shadows.csv").open() as fh:
+        shadows = list(csv.DictReader(fh))
+    assert [(s["decision_id"], s["shadow"]) for s in shadows] == [
+        (d["decision_id"], f"llm-rapp-split/{use}")
+        for d in asked
+        for use in ("observation", "model")
+    ]
+    lines = calls(recorded)
+    for d, observation, model in zip(asked, shadows[::2], shadows[1::2], strict=True):
+        t_apply = float(d["end_ms"])  # no action delay
+        if t_apply >= 7000:
+            assert (observation["status"], observation["t_obs_ms"]) == ("episode_ended", "")
+        else:
+            k = int((t_apply - 5) // 100)
+            assert (observation["status"], observation["t_obs_ms"]) == ("ok", f"{100 * k}.000000")
+            (call,) = [c for c in lines if c["agent"] == "llm-rapp-split/observation"]
+            assert call["step"] == k and call["model"] == "qwen3-1.7b"
+        assert (model["status"], model["t_obs_ms"], model["model"]) == (
+            "ok",
+            d["t_obs_ms"],
+            "qwen3-8b",
+        )
+    assert shadows[2]["status"] == "episode_ended"  # decision 41 ends after 7 s
+    agent = [c for c in lines if c["agent"] == "llm-rapp-split"]
+    big = [c for c in lines if c["agent"] == "llm-rapp-split/model"]
+    assert [c["messages"] for c in agent] == [c["messages"] for c in big]
+    assert {c["model"] for c in big} == {"qwen3-8b"}
+    for c in lines:
+        assert c["server_timings"]["cache_n"] == 0
+        assert c["usage"]["prompt_tokens"] > c["usage"]["completion_tokens"] > 0
+    for name in ("seed-0001/shadows.csv", "seed-0001/llm_calls.jsonl", "summary.csv"):
+        assert comparable(recorded / name) == comparable(replayed / name), name
+    assert all(c["cache"] == "hit" for c in calls(replayed))

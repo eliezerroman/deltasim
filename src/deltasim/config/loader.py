@@ -23,6 +23,13 @@ with ``decision_ms: profile`` names an LLM profile (configs/profiles/, type
 ``llm``) for one of those models, and may run on a node of the edge
 (``runs_on``); the resolved config keeps a copy of each profile and its
 device.
+
+An LLM agent (deltasim.agents.llm) names its model (``params.model``, in
+``llm.models``) and its prompt (``params.prompt``, a file of
+``configs/prompts/``, copied whole into the resolved config). It decides
+with ``decision_ms: profile`` unless the experiment says otherwise
+(ADR-0003, decision 5), and may have shadows, which ask its question again
+(``shadows``; deltasim.shadows).
 """
 
 from __future__ import annotations
@@ -38,10 +45,12 @@ from pydantic import BaseModel, ValidationError
 
 from deltasim.config.edge import ResolvedEdge, ResolvedHost, ResolvedTaskSource
 from deltasim.config.llm import LlmSpec, ResolvedLlm, ResolvedLlmModel, ResolvedLlmProfile
+from deltasim.config.prompt import PROMPTS_DIR, PromptSpec, ResolvedPrompt, template_problems
 from deltasim.config.schema import (
     PROFILE,
     AgentRef,
     AgentSpec,
+    DecisionMs,
     DegradationRef,
     DegradationSpec,
     Experiment,
@@ -51,6 +60,7 @@ from deltasim.config.schema import (
     ResolvedDegradation,
     ResolvedExperiment,
     ResolvedReplay,
+    ResolvedShadow,
     ScenarioSpec,
 )
 from deltasim.plugins import PluginError
@@ -117,6 +127,7 @@ def load_experiment(
     profiles = _resolve_llm_profiles(agents, edge, llm, configs_dir, path)
     if llm is not None and profiles:
         llm = llm.model_copy(update={"profiles": profiles})
+    agents = _resolve_llm_agents(exp.agents, agents, llm, edge, path)
 
     resolved = ResolvedExperiment(
         schema_version=exp.schema_version,
@@ -307,6 +318,7 @@ def _resolve_replay(
 
 def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> ResolvedAgent:
     from deltasim.agents import registry  # registers the built-in agents
+    from deltasim.agents.llm import AsksLlm
 
     agent_path = configs_dir / "agents" / f"{ref.ref}.yaml"
     spec = _validate(AgentSpec, read_yaml(agent_path), agent_path)
@@ -318,15 +330,136 @@ def _resolve_agent(configs_dir: Path, ref: AgentRef, control_period_ms: int) -> 
     problems = cls.check_params(params)
     if problems:
         raise ConfigError(agent_path, [f"params.{p}" for p in problems])
+    asks = issubclass(cls, AsksLlm)
+    # LLM agents take the time of their calls by default (ADR-0003, decision 5).
+    decision_ms: DecisionMs = (
+        ref.decision_ms if ref.decision_ms is not None else (PROFILE if asks else 0.0)
+    )
     return ResolvedAgent(
         name=spec.name,
         kind=spec.kind,
         params=params,
         period_ms=ref.period_ms or control_period_ms,
-        decision_ms=ref.decision_ms,
+        decision_ms=decision_ms,
         llm_profile=ref.llm_profile,
         runs_on=ref.runs_on,
+        prompt=_resolve_prompt(configs_dir, cls, params) if asks else None,
     )
+
+
+def _resolve_prompt(configs_dir: Path, cls: type, params: Mapping[str, Any]) -> ResolvedPrompt:
+    """The prompt of an LLM agent: its file, checked against the agent's fields."""
+    from deltasim.agents.llm import AsksLlm
+
+    assert issubclass(cls, AsksLlm)
+    path = configs_dir / PROMPTS_DIR / f"{params['prompt']}.yaml"
+    spec = _validate(PromptSpec, read_yaml(path), path)
+    fields = cls.fields_for(params)
+    problems = [
+        *template_problems(spec.system, fields, "system"),
+        *template_problems(spec.user, fields, "user"),
+    ]
+    if problems:
+        raise ConfigError(path, problems)
+    return ResolvedPrompt(
+        name=spec.name,
+        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        system=spec.system,
+        user=spec.user,
+        max_tokens=spec.max_tokens,
+        sampling=spec.sampling.model_dump(exclude_none=True),
+    )
+
+
+def _resolve_llm_agents(
+    refs: list[AgentRef],
+    agents: list[ResolvedAgent],
+    llm: ResolvedLlm | None,
+    edge: ResolvedEdge | None,
+    path: Path,
+) -> list[ResolvedAgent]:
+    """Check each LLM agent's model and needs, and resolve its shadows.
+
+    A shadow asks the agent's question again (ADR-0003, decision 1): with
+    ``use: observation``, the agent's model on the true observation; with
+    ``use: model``, another model on the agent's observation. The agent's
+    model on the agent's observation would be the agent's own request, whose
+    cached answer is the agent's, so it is refused, and so is ``combined``,
+    a designed extension. Only LLM agents have shadows, at most one per use.
+    """
+    from deltasim.agents import registry
+    from deltasim.agents.llm import AsksLlm
+
+    models = {m.name for m in llm.models} if llm is not None else set()
+    listed = ", ".join(sorted(models))
+    problems: list[str] = []
+    resolved = []
+    for i, (ref, a) in enumerate(zip(refs, agents, strict=True)):
+        where = f"agents.{i}"
+        cls = registry.get(a.kind)
+        if not issubclass(cls, AsksLlm):
+            if ref.shadows:
+                problems.append(
+                    f"{where}.shadows: '{a.name}' asks no LLM; only LLM agents (LlmAgent, "
+                    "LlmTaskAgent of deltasim.agents.llm) have shadows"
+                )
+            resolved.append(a)
+            continue
+        model = str(a.params["model"])
+        if llm is None:
+            problems.append(
+                f"{where}: '{a.name}' asks model '{model}', which needs an llm section "
+                "(docs/how-to/record-llm-answers.md)"
+            )
+        elif model not in models:
+            problems.append(f"{where}.params.model: '{model}' is not in llm.models ({listed})")
+        if cls.needs_edge(a.params) and edge is None:
+            problems.append(
+                f"{where}: '{a.name}' with these params sees and places tasks, which needs "
+                "an edge section"
+            )
+        shadows: list[ResolvedShadow] = []
+        for j, s in enumerate(ref.shadows):
+            at = f"{where}.shadows.{j}"
+            if s.use == "combined":
+                problems.append(
+                    f"{at}.use: combined (another model on the true observation) is a designed "
+                    "extension that is not implemented (ADR-0003, decision 1); use "
+                    "observation or model"
+                )
+                continue
+            if any(x.use == s.use for x in shadows):
+                problems.append(f"{at}.use: '{a.name}' already has a shadow of use {s.use}")
+                continue
+            if s.use == "observation":
+                if s.model is not None and s.model != model:
+                    problems.append(
+                        f"{at}.model: use observation asks the agent's model ('{model}'); "
+                        "another model on the true observation is use combined, which is "
+                        "not implemented. Leave model out"
+                    )
+                    continue
+                shadow_model = model
+            elif s.model is None:
+                problems.append(f"{at}.model: use model needs the model it asks, from llm.models")
+                continue
+            elif s.model == model:
+                problems.append(
+                    f"{at}.model: '{model}' is the agent's model; on the agent's observation "
+                    "the shadow would make the agent's own request, whose cached answer is "
+                    "the agent's (ADR-0003, decision 1). Name another model, or use observation"
+                )
+                continue
+            elif llm is not None and s.model not in models:
+                problems.append(f"{at}.model: '{s.model}' is not in llm.models ({listed})")
+                continue
+            else:
+                shadow_model = s.model
+            shadows.append(ResolvedShadow(name=f"{a.name}/{s.use}", use=s.use, model=shadow_model))
+        resolved.append(a.model_copy(update={"shadows": shadows}) if shadows else a)
+    if problems:
+        raise ConfigError(path, problems)
+    return resolved
 
 
 def _check_agent_timing(agents: list[AgentRef], control_period_ms: int, path: Path) -> None:
@@ -420,6 +553,7 @@ def _resolve_llm_profiles(
     a profile file that does not validate raises its own error.
     """
     from deltasim.agents import registry
+    from deltasim.agents.llm import AsksLlm
     from deltasim.config.edge import DEVICE
     from deltasim.edge.inference import llm_profile_problems, model_bytes
     from deltasim.edge.loader import (
@@ -433,13 +567,22 @@ def _resolve_llm_profiles(
     profiles: dict[str, ResolvedLlmProfile] = {}
     hosts = {h.name: h.profile for h in edge.hosts} if edge is not None else {}
     files = {m.file for m in llm.models} if llm is not None else set()
+    file_of = {m.name: m.file for m in llm.models} if llm is not None else {}
     for i, a in enumerate(agents):
         where = f"agents.{i}"
         profile_mode = a.decision_ms == PROFILE
+        asks = issubclass(registry.get(a.kind), AsksLlm)
         if profile_mode and a.llm_profile is None:
+            hint = (
+                "; an LLM agent decides with decision_ms: profile unless the experiment says "
+                "otherwise (ADR-0003, decision 5). For the ideal agent, which decides in no "
+                "time, set decision_ms: 0"
+                if asks
+                else ""
+            )
             problems.append(
                 f"{where}.llm_profile: decision_ms: profile needs the agent's LLM profile "
-                "(configs/profiles/<name>.yaml of type llm)"
+                f"(configs/profiles/<name>.yaml of type llm){hint}"
             )
         if profile_mode and llm is None:
             problems.append(
@@ -483,6 +626,12 @@ def _resolve_llm_profiles(
             problems.append(
                 f"{named} is for {profile.model.file}, which no entry of llm.models names "
                 f"({', '.join(sorted(files))})"
+            )
+        model = a.params.get("model") if asks else None
+        if model in file_of and file_of[model] != profile.model.file:
+            problems.append(
+                f"{named} is for {profile.model.file}, but the agent asks model '{model}' "
+                f"({file_of[model]}): Δ would be the time of another model"
             )
         if node_device is not None and profile.device != node_device:
             node = (

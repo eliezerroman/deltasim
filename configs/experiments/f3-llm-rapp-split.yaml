@@ -1,0 +1,40 @@
+# F3: scenario A with the LLM rApp setting the LTE/NR split of every UE, the
+# first variant of gate G3.1 (ADR-0003). The rApp decides every 2 s, longer
+# than 1 s like the loop of a non-RT rApp (Polese et al., 2023, sections II-B
+# and IV-A), and each decision takes the time of its calls on the author's
+# Ryzen 5 5500 (decision_ms: profile, the default of an LLM agent): about
+# 3.5 s, so it skips the steps that come meanwhile. Its two shadows ask its
+# question again and never act: Qwen3-1.7B on the true observation when the
+# decision takes effect, and Qwen3-8B on the agent's own observation.
+#
+# Record the answers (both LLM servers running, docs/how-to/record-llm-answers.md):
+#   deltasim run configs/experiments/f3-llm-rapp-split.yaml --llm-cache record
+# Then every run replays them. For the ideal agent, which decides in no time:
+#   deltasim run configs/experiments/f3-llm-rapp-split.yaml --set agents.0.decision_ms=0
+schema_version: 1
+name: f3-llm-rapp-split
+description: >-
+  Scenario A with the LLM rApp setting every UE's LTE/NR split every 2 s, in
+  the time of its calls on a Ryzen 5 5500, with its two shadows.
+backend: ns3
+scenario:
+  ref: scenario-a
+  params:
+    sim_time_s: 10
+episode:
+  control_period_ms: 100
+agents:
+  - ref: llm-rapp-split
+    period_ms: 2000
+    llm_profile: qwen3-1-7b-ryzen-5-5500   # measured on the author's machine (study G2)
+    shadows:
+      - {use: observation}                 # its model on the true observation at t_apply
+      - {use: model, model: qwen3-8b}      # another model on its own observation
+llm:
+  models:
+    - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+    - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
+  cache: data/cache/llm/f3-llm-rapp-split.jsonl
+seeds: [1]
+output:
+  root: runs

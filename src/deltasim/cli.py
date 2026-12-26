@@ -137,6 +137,18 @@ def main(argv: list[str] | None = None) -> int:
             for a in resolved.agents:
                 if agent_registry.get(a.kind).decision_mode == "per_task":
                     print(f"agent {a.name}: decides where each task runs, at its arrival")
+                if a.prompt is not None:
+                    print(
+                        f"agent {a.name}: asks {a.params['model']} with prompt {a.prompt.name} "
+                        f"(SHA-256 {a.prompt.sha256[:12]}...)"
+                    )
+                for shadow in a.shadows:
+                    on = (
+                        "on the true observation when the decision takes effect"
+                        if shadow.use == "observation"
+                        else "on the agent's observation"
+                    )
+                    print(f"  shadow {shadow.name}: asks {shadow.model} {on}, never acts")
             if resolved.degradations:
                 from deltasim.degradations import chain_order
 

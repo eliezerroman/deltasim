@@ -97,6 +97,10 @@ class EdgeModel(Protocol):
         """The edge at the last grid pause (``obs.edge``); None before the first."""
         ...
 
+    def view(self) -> EdgeView:
+        """The edge now, at the pause ns-3 is in (what a shadow sees at t_leave)."""
+        ...
+
     def finish(self, workdir: Path | None, episode_dir: Path) -> EdgeOutcome:
         """After the episode: write the edge's outputs into ``episode_dir``."""
         ...

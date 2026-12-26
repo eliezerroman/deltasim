@@ -19,6 +19,7 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     ├── outcome.csv            what each UE received, per period
     ├── actions.csv            every action sent and what became of it
     ├── decisions.csv          every decision of every agent and its Δ
+    ├── shadows.csv            the LLM agents' questions asked again (shadows)
     ├── tasks.csv              every task, its latency and energy (edge on)
     ├── edge_state.csv         every node of the edge model at every decision instant (edge on)
     ├── llm_calls.jsonl        one JSON line per LLM call
@@ -52,6 +53,8 @@ experiment with an `llm` section writes `llm_calls.jsonl`.
 | decision_mean_ms | float | ms | Mean Δ of the decisions that started (`decision_ms` of `decisions.csv`). |
 | skipped_steps | int | | Steps skipped by a busy agent (status `busy` in `decisions.csv`). |
 | invalid_answers | int | | Decisions with an invalid answer (status `invalid` in `decisions.csv`). |
+| agreement_observation | float | | Share of the decisions whose shadow of use `observation` agrees with the agent (`shadows.csv`), 0–1; empty without one. |
+| agreement_model | float | | The same for the shadow of use `model`. |
 | llm_cache_hits | int | | LLM calls answered from the cache; empty without an `llm` section. |
 | llm_cache_misses | int | | LLM calls asked of a server (`--llm-cache record`); empty without an `llm` section. |
 
@@ -60,7 +63,8 @@ The three `dl_` columns are the outcome of the episode, measured at the UEs
 the scenario has no `OutcomeRecorder`, and for a replay, where they would
 describe the recorded network, not the agents. The five columns from `tasks`
 to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the
-next four summarise `decisions.csv`.
+next four summarise `decisions.csv`, and the two `agreement_` columns
+`shadows.csv`.
 
 ## steps.csv · one row per control step
 
@@ -210,9 +214,34 @@ See the [time model](../explanation/time-model.md).
 | obs_age_ms | float | ms | Age of the observation when the decision ends, end − t_obs: as old as it is when the decision's actions take effect, unless they carry their own delays (their `t_apply_ms` is in `actions.csv`). |
 | outside_fit | bool | | A call's tokens are outside the range a measured LLM profile was fitted on (`fitted_n_in`, `fitted_n_out`): Δ is extrapolated. Empty with a fixed `decision_ms`. |
 | actions | int | | Actions the decision sent. |
-| status | str | | `ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, decision 7); `episode_ended`, its observation reached the agent at or after the end, so nothing was sent; or `busy`, a skipped step: the agent was still deciding when the step's observation reached it, so it was not called (ADR-0003, decision 2). |
-| reason | str | | Why the status is not `ok`: `call 1: length`, `busy with decision 3 at step 1 (t=105 ms) until t=355 ms`, ... |
+| status | str | | `ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, decision 7), with the reason; `episode_ended`, its observation reached the agent at or after the end, so nothing was sent; or `busy`, a skipped step: the agent was still deciding when the step's observation reached it, so it was not called (ADR-0003, decision 2). |
+| reason | str | | Why the status is not `ok`: `call 1: length`, `call 1: 5 values for 6 UEs, not one value per UE`, `busy with decision 3 at step 1 (t=105 ms) until t=355 ms`, ... |
 | wall_ms | float | ms | Wall time the agent took to decide (not simulated time). |
+
+## shadows.csv · one row per shadow and decision
+
+Written when an LLM agent has shadows (ADR-0003, decision 1;
+deltasim.shadows). A shadow asks the question of each decision again, with the
+agent's context and seed, and never acts: it costs no simulated time, so
+every other file is the same with and without shadows. A decision that asked
+nothing (a step without UEs, a skipped step) has no row.
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| decision_id | int | | The decision followed (`decisions.csv`). |
+| agent | str | | Name of the agent. |
+| shadow | str | | Name of the shadow, `<agent>/<use>`: the `agent` of its lines in `llm_calls.jsonl`. |
+| use | str | | `observation`: the agent's model on the newest true observation when the decision takes effect; `model`: another model on the agent's observation. |
+| model | str | | The model the shadow asked, a name of `llm.models`. |
+| k | int | | Control step of the decision, as in `decisions.csv`. |
+| task_id | int | | The task decided; empty at a step. |
+| t_obs_ms | float | ms | Instant of the observation the shadow asked on: the agent's (`model`); the true one of step ⌊(t_apply − 5 ms) / T⌋, or the edge at t_leave for a task (`observation`). Empty when it did not ask. |
+| status | str | | `ok`; `invalid`, the shadow's answer was invalid, and its outcome is the fallback; or `episode_ended`, the decision takes effect at or after the end, and an observation shadow asked nothing. |
+| reason | str | | Why the status is not `ok`. |
+| answer | str | | The shadow's outcome after the fallback, as compact JSON: the LTE fraction or the target of every UE by IMSI (`{"1":0.4,"2":0.5}`), or a task's target (`"mec"`). |
+| agent_answer | str | | The agent's outcome after the fallback, alike. |
+| agrees | bool | | Whether the two outcomes are the same (`distance` is 0); empty when the shadow did not answer. |
+| distance | float | | How far they are, 0–1: the mean absolute difference of the UEs' fractions (split), the share of UEs with another target (placement), or 0 or 1 (a task). |
 
 ## tasks.csv · one row per task
 
@@ -288,8 +317,8 @@ each decision there, in the same queue as the tasks (`decisions.csv`).
 ## llm_calls.jsonl · one line per LLM call
 
 Written when the experiment has an `llm` section (deltasim.llm). Every call an
-agent makes, from the cache or from a server. The full request is the cache's
-entry with the same `key`.
+agent or a shadow makes, from the cache or from a server. The full request is
+the cache's entry with the same `key`.
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
@@ -302,7 +331,7 @@ entry with the same `key`.
 | cache | str | | `hit` (the answer was in the cache) or `miss` (the server was asked; `--llm-cache record` only). Like the wall times, it differs between a recording and its replay. |
 | messages | list | | The messages sent, each with its `role` and `content`. |
 | content | str | | The text of the answer. |
-| invalid | str | | `length` (cut by the token limit), `json` (a schema was asked and the text is not JSON) or null (ADR-0003, decision 7). |
+| invalid | str | | `length` (cut by the token limit), `json` (a schema was asked and the text is not JSON), the agent's own reason (`target 'x' is not a node (device, mec)`) or null (ADR-0003, decision 7). |
 | finish_reason | str | | As the server sent it: `stop` or `length`. |
 | usage | object | | As the server sent it: `prompt_tokens`, `completion_tokens`, ... `prompt_tokens` is what Δ will use (F3); `cached_tokens` is 0, since every request sends `cache_prompt: false`. |
 | server_model | str | | The `model` the server reported. |

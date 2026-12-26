@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
-InvalidReason = Literal["length", "json"]
+Check = Callable[[Any], "str | None"]
+"""The agent's own check of a parsed answer: why it is not a valid answer, or None."""
 
-__all__ = ["InvalidReason", "LlmAnswer", "chat_completion_problem"]
+__all__ = ["Check", "LlmAnswer", "chat_completion_problem"]
 
 
 def chat_completion_problem(response: Any) -> str | None:
@@ -39,10 +40,13 @@ class LlmAnswer:
 
     - ``length``: the server stopped at the token limit (``finish_reason``),
       so the answer is cut;
-    - ``json``: a schema was asked and the content is not JSON.
+    - ``json``: a schema was asked and the content is not JSON;
+    - otherwise, what the agent's own ``check`` says of the parsed JSON, such
+      as ``not one value per UE`` or ``target 'x' is not a node``: only the
+      agent knows its targets, and a server need not enforce every part of a
+      schema.
 
-    A target that does not exist is for the agent to check: only it knows the
-    targets. An invalid answer is not asked again; the agent falls back.
+    An invalid answer is not asked again; the agent falls back.
     """
 
     model: str
@@ -50,7 +54,8 @@ class LlmAnswer:
     content: str
     data: Any
     """The content read as JSON when a schema was asked and it is valid, else None."""
-    invalid: InvalidReason | None
+    invalid: str | None
+    """Why the answer is invalid (``length``, ``json`` or the agent's reason), or None."""
     finish_reason: str | None
     usage: Mapping[str, Any]
     """As the server sent it: ``prompt_tokens``, ``completion_tokens``, ...
@@ -79,11 +84,12 @@ class LlmAnswer:
         response: Mapping[str, Any],
         json_expected: bool,
         from_cache: bool,
+        check: Check | None = None,
     ) -> LlmAnswer:
         choice = response["choices"][0]
         content = choice["message"].get("content") or ""
         finish_reason = choice.get("finish_reason")
-        invalid: InvalidReason | None = None
+        invalid: str | None = None
         data = None
         if finish_reason == "length":
             invalid = "length"
@@ -92,6 +98,8 @@ class LlmAnswer:
                 data = json.loads(content)
             except ValueError:
                 invalid = "json"
+            else:
+                invalid = check(data) if check is not None else None
         usage = response.get("usage")
         return cls(
             model=model,

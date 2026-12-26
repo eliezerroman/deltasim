@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import Field, PlainValidator, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from deltasim.config.base import ParamValue, Slug, StrictModel
 from deltasim.config.edge import EdgeSpec, ResolvedEdge, ScenarioEdge
-from deltasim.config.llm import LlmSpec, ResolvedLlm
+from deltasim.config.llm import LlmSpec, ModelName, ResolvedLlm
+from deltasim.config.prompt import ResolvedPrompt
 
 SCHEMA_VERSION = 1
 
@@ -39,8 +40,11 @@ __all__ = [
     "ResolvedDegradation",
     "ResolvedExperiment",
     "ResolvedReplay",
+    "ResolvedShadow",
     "ScenarioRef",
     "ScenarioSpec",
+    "ShadowRef",
+    "ShadowUse",
     "Slug",
     "StrictModel",
 ]
@@ -123,7 +127,7 @@ class PluginRef(StrictModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-PROFILE = "profile"
+PROFILE: Final = "profile"
 """``decision_ms: profile``: Δ from the tokens of the agent's LLM calls (F3)."""
 
 
@@ -145,6 +149,27 @@ DecisionMs = Annotated[
 ]
 
 
+ShadowUse = Literal["observation", "model", "combined"]
+"""What a shadow changes in the agent's question (ADR-0003, decision 1)."""
+
+
+class ShadowRef(StrictModel):
+    """A shadow of an LLM agent: it asks the agent's question again and never acts.
+
+    ``use: observation`` asks the agent's model with the newest true
+    observation at the instant the decision takes effect; ``use: model``
+    asks another model with the agent's own observation. ``combined``, both
+    at once, is a designed extension that is not implemented.
+    """
+
+    use: ShadowUse
+    model: ModelName | None = Field(
+        default=None,
+        description="With use: model, the model of llm.models the shadow asks; "
+        "use: observation asks the agent's own model.",
+    )
+
+
 class AgentRef(PluginRef):
     """An agent used by an experiment, when it decides and where it runs (deltasim.timing)."""
 
@@ -153,11 +178,12 @@ class AgentRef(PluginRef):
         description="Decision period: it decides on the first observation and then every "
         "period_ms. A multiple of episode.control_period_ms; default: every control period.",
     )
-    decision_ms: DecisionMs = Field(
-        default=0.0,
+    decision_ms: DecisionMs | None = Field(
+        default=None,
         description="Decision time Δ in simulated ms, added to the delay of every action "
-        "it returns; a number of at most period_ms, or 'profile': the time of the tokens of "
-        "its LLM calls on its llm_profile, plus the wait in the queue of the node it runs on.",
+        "it returns: a number, or 'profile': the time of the tokens of its LLM calls on its "
+        "llm_profile, plus the wait in the queue of the node it runs on. Default: 'profile' "
+        "for an LLM agent (ADR-0003, decision 5), 0 for any other.",
     )
     llm_profile: Slug | None = Field(
         default=None,
@@ -168,6 +194,11 @@ class AgentRef(PluginRef):
         description="Where the agent runs with decision_ms: profile: 'device' (one instance "
         "per UE, for agents that decide per task) or a host of edge.hosts. Its inferences "
         "queue on that node with the tasks. Default: on no node (no queue).",
+    )
+    shadows: list[ShadowRef] = Field(
+        default_factory=list,
+        description="Shadows of an LLM agent, at most one per use; each asks the agent's "
+        "question again, is logged in shadows.csv and never acts.",
     )
 
 
@@ -228,6 +259,14 @@ class Experiment(StrictModel):
         return seeds
 
 
+class ResolvedShadow(StrictModel):
+    name: str
+    """``<agent>/<use>``: the name its LLM calls are logged under."""
+    use: Literal["observation", "model"]
+    model: str
+    """The model it asks: the agent's own with use: observation."""
+
+
 class ResolvedAgent(StrictModel):
     name: str
     kind: str
@@ -236,6 +275,9 @@ class ResolvedAgent(StrictModel):
     decision_ms: float | Literal["profile"] = 0.0
     llm_profile: str | None = None
     runs_on: str | None = None
+    prompt: ResolvedPrompt | None = None
+    """An LLM agent's prompt (configs/prompts/), copied whole; None for other agents."""
+    shadows: list[ResolvedShadow] = Field(default_factory=list)
 
 
 class ResolvedDegradation(StrictModel):

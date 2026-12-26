@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from deltasim.config.llm import ResolvedLlm, ResolvedLlmModel
-from deltasim.llm.answer import LlmAnswer
+from deltasim.llm.answer import Check, LlmAnswer
 from deltasim.llm.cache import KEY_VERSION, CacheMode, LlmCache, request_key
 from deltasim.llm.client import ChatClient
 from deltasim.llm.errors import CacheMiss, LlmServerError
@@ -102,7 +102,8 @@ class LlmCall:
         n_in, n_out: ``usage.prompt_tokens`` and ``usage.completion_tokens``
             of the answer; None if the server sent no usage.
         hit: the answer came from the cache.
-        invalid: why the answer is invalid (``length``, ``json``), or None.
+        invalid: why the answer is invalid (``length``, ``json`` or the
+            agent's reason), or None.
     """
 
     model: str
@@ -191,6 +192,11 @@ class Llm:
         """The step deciding now, for the calls that follow (and a cache miss's message)."""
         self._step = (step, t_ms, task_id)
 
+    @property
+    def step(self) -> tuple[int, float, int | None]:
+        """(step, t_ms, task_id) of :meth:`at`, as the calls are logged under."""
+        return self._step
+
     def end_episode(self) -> dict[str, int]:
         """Close the episode's file; return its counts of calls, hits and misses."""
         if self._log is not None:
@@ -218,6 +224,7 @@ class Llm:
         schema: Mapping[str, Any] | None = None,
         sampling: Mapping[str, Any] | None = None,
         extra: Mapping[str, Any] | None = None,
+        check: Check | None = None,
     ) -> LlmAnswer:
         """See :meth:`AgentLlm.chat`; ``agent`` names who asks."""
         spec = self.models.get(model)
@@ -263,7 +270,12 @@ class Llm:
             )
         wall_ms = (time.perf_counter() - started) * 1000
         answer = LlmAnswer.from_response(
-            model, key, entry["response"], json_expected=schema is not None, from_cache=hit
+            model,
+            key,
+            entry["response"],
+            json_expected=schema is not None,
+            from_cache=hit,
+            check=check,
         )
         self.calls += 1
         self._episode["calls"] += 1
@@ -365,6 +377,16 @@ class AgentLlm:
         """The model names of the experiment's ``llm.models``."""
         return list(self._llm.models)
 
+    @property
+    def step(self) -> int:
+        """The control step deciding now (from 1); for a task, the last step before it."""
+        return self._llm.step[0]
+
+    @property
+    def logged_at(self) -> tuple[int, float, int | None]:
+        """(step, t_ms, task_id) the calls are logged under now in llm_calls.jsonl."""
+        return self._llm.step
+
     def chat(
         self,
         model: str,
@@ -375,6 +397,7 @@ class AgentLlm:
         schema: Mapping[str, Any] | None = None,
         sampling: Mapping[str, Any] | None = None,
         extra: Mapping[str, Any] | None = None,
+        check: Check | None = None,
     ) -> LlmAnswer:
         """Ask ``model`` for the answer to ``messages``: from the cache, or from its server.
 
@@ -391,6 +414,10 @@ class AgentLlm:
             sampling: ``temperature``, ``top_p``, ``top_k``, ``min_p``, ...
             extra: other fields of the request, e.g.
                 ``{"chat_template_kwargs": {"enable_thinking": False}}``.
+            check: with a schema, the agent's own check of the parsed answer,
+                which returns why it is not valid (``not one value per UE``),
+                or None. It runs on every use of the answer, from the cache or
+                not, and is not part of the request.
 
         Every field is part of the cache key. Raises :class:`CacheMiss` in
         replay when the cache lacks the request, and :class:`LlmServerError`
@@ -405,6 +432,7 @@ class AgentLlm:
             schema=schema,
             sampling=sampling,
             extra=extra,
+            check=check,
         )
 
 

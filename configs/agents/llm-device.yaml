@@ -1,0 +1,11 @@
+schema_version: 1
+name: llm-device
+kind: llm-device
+description: >-
+  Decides where each task runs when it arrives (per task) by asking an LLM:
+  on the device or on a host of the edge. An invalid answer runs the task on
+  the device. With runs_on: device, every UE has an instance of its own. See
+  docs/reference/agents.md.
+params:
+  model: qwen3-1.7b      # a name of the experiment's llm.models
+  prompt: device         # configs/prompts/device.yaml

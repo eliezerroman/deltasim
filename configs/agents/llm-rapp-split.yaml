@@ -1,0 +1,11 @@
+schema_version: 1
+name: llm-rapp-split
+kind: llm-rapp
+description: >-
+  An rApp of the non-RT RIC that asks an LLM for the LTE/NR split of every UE
+  (scenario A, gate G3.1) and sends the splits that change. An invalid answer
+  changes nothing. See docs/reference/agents.md.
+params:
+  action: split          # SetLteSplit
+  model: qwen3-1.7b      # a name of the experiment's llm.models
+  prompt: rapp-split     # configs/prompts/rapp-split.yaml

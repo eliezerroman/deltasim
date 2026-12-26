@@ -94,6 +94,38 @@ break compatibility; configs and outputs carry their own `schema_version`.
   `decisions.csv`, `actions.csv` and `tasks.csv` (last in the two tables of
   v0.3.0); `summary.csv` gains `skipped_steps` and `invalid_answers`, and
   `TaskResult` gains `agent_wait_ms`.
+- The LLM agents (F3 step 6, `deltasim.agents.llm`): `llm-rapp`, an rApp
+  that asks an LLM for the LTE/NR split (`action: split`, file
+  `llm-rapp-split`) or the target of every UE's tasks (`action: placement`,
+  file `llm-rapp-placement`, with the edge on) and sends only what changes;
+  and `llm-device`, which asks where each task runs, per task. Each asks one
+  question per decision, with a table of the UEs (and of the nodes) as CSV
+  and a JSON schema of one value per UE; checks the answer a second time
+  (one value per UE, fractions from 0 to 1, targets that exist); and falls
+  back to the values in force, or to the device, after an invalid answer.
+  The seed of a question comes from the step or the task. The bases
+  `LlmAgent` and `LlmTaskAgent` are for agents of your own.
+- Prompts (`configs/prompts/`): YAML files with the system and user
+  templates, `max_tokens` and the sampling, checked against the fields of
+  their agent when the experiment loads. The resolved config holds each
+  prompt with the SHA-256 of its file, and the manifest names it. The
+  repository's prompts are the F3 spike's, with the sampling Qwen suggests
+  for the non-thinking mode. Reference [prompts](docs/reference/prompts.md).
+- Shadows (ADR-0003 decision 1): an LLM agent's entry takes `shadows`, of
+  `use: observation` (its model on the true observation when the decision
+  takes effect: the step of t_apply, or the edge at t_leave per task) and
+  `use: model` (another model on the agent's own question). They never act
+  and take no simulated time; their calls are cached and replayed like the
+  agent's. The new `shadows.csv` has a row per shadow and decision, with
+  both outcomes, whether they agree and their distance; `summary.csv` gains
+  `agreement_observation` and `agreement_model`. The validator refuses a
+  shadow that would measure nothing.
+- `configs/experiments/f3-llm-rapp-split.yaml`: the LLM rApp of gate G3.1 on
+  scenario A, every 2 s, on the profile of Qwen3-1.7B on the author's
+  machine, with both shadows.
+- Tests: the fake LLM server answers an instance of an agent's schema; an
+  ns-3 test of the rApp and the device agent with their shadows; a test of
+  the example's rApp against the real servers (`-m llm`).
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -130,6 +162,16 @@ break compatibility; configs and outputs carry their own `schema_version`.
   max(t_arrival + d_obs, t_free) + agent delay + Δ + d_action, so that a
   task does not wait for its observation once more after a busy agent is
   free; what PR 5 settled is in its consequences.
+- An LLM agent decides with `decision_ms: profile` by default: without an
+  `llm_profile` the experiment is refused, with `decision_ms: 0` named as
+  the way to the ideal agent. The profile must be of the model the agent
+  asks. Other agents still default to `decision_ms: 0`.
+- `chat(..., check=f)` of the LLM service runs the agent's own check of an
+  answer, and its reason is the answer's `invalid` in `llm_calls.jsonl`,
+  beside `length` and `json`. `deltasim validate` prints each LLM agent's
+  prompt and shadows.
+- ADR-0003: the rows of the shadows are a file of their own, `shadows.csv`,
+  not rows of `decisions.csv`; what PR 6 settled is in its consequences.
 - The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
   are AMD's specification, as the author gave them; the idle and maximum
   power stay hypotheses, with no power meter.

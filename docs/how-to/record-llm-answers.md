@@ -1,12 +1,15 @@
 # Record and replay LLM answers
 
-An agent that asks an LLM (`self.llm`, [agent reference](../reference/agents.md#llm-servers))
+An agent that asks an LLM ([LLM agents](../reference/agents.md#llm-agents),
+or `self.llm` in your own, [LLM servers](../reference/agents.md#llm-servers))
 gets its answers through a cache: one JSON line per answer, keyed by the
 request ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 6).
 You record the answers once, with the LLM servers running; then anyone
 replays the same runs from the cache alone, without the servers, the models or
-a GPU, and gets the same outputs. This guide shows both sides. The LLM agents
-of the dissertation come later in F3; the steps are the same for yours.
+a GPU, and gets the same outputs. This guide shows both sides, with the
+example `configs/experiments/f3-llm-rapp-split.yaml`: the LLM rApp of gate
+G3.1 on scenario A, with its two shadows. The steps are the same for any
+experiment with an `llm:` section.
 
 ## What you need
 
@@ -22,7 +25,7 @@ of the dissertation come later in F3; the steps are the same for yours.
 1. Download the models the experiment uses, and check their SHA-256:
 
    ```bash
-   uv run deltasim data fetch --experiment configs/experiments/<x>.yaml
+   uv run deltasim data fetch --experiment configs/experiments/f3-llm-rapp-split.yaml
    ```
 
 2. Start the two llama.cpp servers of `docker/compose.yaml`. The first start
@@ -38,13 +41,17 @@ of the dissertation come later in F3; the steps are the same for yours.
    container can write:
 
    ```bash
-   docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/<x>.yaml --llm-cache record
+   docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml --llm-cache record
    ```
 
    Before the first episode, DeltaSim asks each server which model file it
    runs and stops if it is not the file of `llm.models`, or if a server does
    not answer. An answer already in the cache is not asked again, so running
-   the command again after an interruption resumes where it stopped.
+   the command again after an interruption resumes where it stopped. The
+   shadows' questions are recorded with the agent's: in the example, each
+   decision of the rApp asks Qwen3-1.7B, its model shadow asks Qwen3-8B the
+   same question at once, and its observation shadow asks Qwen3-1.7B again
+   when the decision takes effect.
 
 4. Stop the servers when you are done:
 
@@ -65,7 +72,7 @@ Run the same command without `--llm-cache`: `replay` is the default. No server
 is asked:
 
 ```bash
-docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/<x>.yaml
+docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml
 ```
 
 A request the cache does not have stops its episode with a `CacheMiss` that
@@ -122,9 +129,10 @@ same servers; the cache, not the server, is the reference.
 
 ## Check your setup
 
-With the servers running, this test records a short run against them twice,
-replays it without them, and compares the outputs (under two minutes in a
-container with 4 vCPUs and no GPU):
+With the servers running, these tests record short runs against them,
+replay them without the servers and compare the outputs, the example's rApp
+and its shadows included (about three minutes in a container with 4 vCPUs
+and no GPU):
 
 ```bash
 uv run pytest -m llm

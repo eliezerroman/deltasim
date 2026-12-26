@@ -9,8 +9,10 @@ record against it and compare with a replay. The last user message steers it:
 - ``NOT JSON ...``: the content is not JSON, though a schema was asked;
 - ``TARGET a,b,c``: the answer picks one of the targets, from the seed.
 
-Otherwise, with a schema it answers ``{"echo": <message>, "seed": <seed>}``,
-and without one the message reversed.
+Otherwise, with a closed schema (``additionalProperties: false``, as the
+agents of deltasim.agents.llm send) it answers an instance of the schema,
+drawn from the message and the seed; with any other schema
+``{"echo": <message>, "seed": <seed>}``; and without one the message reversed.
 """
 
 from __future__ import annotations
@@ -30,7 +32,8 @@ FINGERPRINT = "b0-fake"
 def answer_for(body: dict[str, Any]) -> dict[str, Any]:
     """The chat completion the fake server gives for ``body``."""
     user = [m["content"] for m in body["messages"] if m["role"] == "user"][-1]
-    schema = body.get("response_format") is not None
+    response_format = body.get("response_format")
+    schema = response_format["json_schema"]["schema"] if response_format else None
     finish = "stop"
     if user.startswith("CUT"):
         content, finish = '{"echo": "cut sh', "length"
@@ -39,7 +42,9 @@ def answer_for(body: dict[str, Any]) -> dict[str, Any]:
     elif user.startswith("TARGET"):
         targets = user.split(maxsplit=1)[1].split(",")
         content = json.dumps({"target": targets[body["seed"] % len(targets)]})
-    elif schema:
+    elif schema is not None and schema.get("additionalProperties") is False:
+        content = json.dumps(instance(schema, f"{user}/{body['seed']}"))
+    elif schema is not None:
         content = json.dumps({"echo": user, "seed": body["seed"]})
     else:
         content = user[::-1]
@@ -67,6 +72,30 @@ def answer_for(body: dict[str, Any]) -> dict[str, Any]:
         "timings": {"prompt_n": prompt, "prompt_ms": 1.5, "predicted_n": completion,
                     "predicted_ms": 3.25},
     }  # fmt: skip
+
+
+FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def instance(schema: dict[str, Any], draw: str) -> Any:
+    """A value that follows ``schema`` (the parts the agents use), drawn from ``draw``."""
+    pick = int.from_bytes(hashlib.sha256(draw.encode()).digest()[:4], "big")
+    if "enum" in schema:
+        return schema["enum"][pick % len(schema["enum"])]
+    kind = schema.get("type")
+    if kind == "object":
+        return {k: instance(v, f"{draw}/{k}") for k, v in schema.get("properties", {}).items()}
+    if kind == "array":
+        n = schema.get("minItems", 1)
+        return [instance(schema["items"], f"{draw}/{i}") for i in range(n)]
+    if kind == "number":
+        low, high = schema.get("minimum", 0), schema.get("maximum", 1)
+        return low + (high - low) * FRACTIONS[pick % len(FRACTIONS)]
+    if kind == "integer":
+        return pick % 10
+    if kind == "boolean":
+        return pick % 2 == 0
+    return f"s{pick % 100}"
 
 
 @dataclass

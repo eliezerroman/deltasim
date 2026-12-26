@@ -21,10 +21,12 @@ override with `params`.
 | `sinr-threshold` | `threshold_db` (default 12), `hysteresis_db` (≥ 0, default 2), `lte_fraction` (0 to 1, default 0.5), `fallback_lte_fraction` (0 to 1, default 1.0) | Sends a UE's downlink over LTE while its NR SINR is low, and back to the normal split once it recovers. Below. |
 | `fixed-placement` | `target` (`device` or a host of `edge.hosts`, default `device`), `per_ue` (`{imsi: target}`) | With the edge on: sets where each UE's tasks run the first time it sees the UE, and never again. With `device`, `mec` and `cloud` it gives the three baselines of the policy mode. |
 | `greedy-latency` | `initial_rate_mbps` (> 0, default 50, a hypothesis), `alpha` (0 to 1, default 0.5) | With the edge on, per task: sends each task where its estimated completion time is smallest (Minimum Completion Time). [Below](#greedy-latency). |
+| `llm-rapp` | `action` (`split` or `placement`), `model` (a name of `llm.models`), `prompt` (a file of `configs/prompts/`) | An rApp that asks an LLM, at every decision, for the LTE/NR split (`split`) or the target (`placement`, with the edge on) of every UE, and sends what changes. Files `llm-rapp-split` and `llm-rapp-placement`. [Below](#llm-agents). |
+| `llm-device` | `model`, `prompt` | With the edge on, per task: asks an LLM where the task runs. [Below](#llm-agents). |
 
 Ready-made experiments: `f0-noop.yaml`, `f1-fixed-split.yaml`,
-`f1-sinr-threshold.yaml`, `f2-fixed-placement.yaml` and `f2-greedy-latency.yaml`
-in `configs/experiments/`.
+`f1-sinr-threshold.yaml`, `f2-fixed-placement.yaml`, `f2-greedy-latency.yaml`
+and `f3-llm-rapp-split.yaml` in `configs/experiments/`.
 
 ## Actions
 
@@ -121,8 +123,9 @@ and `episode.json` how many decisions were made and their wall time
 An experiment with an [`llm:` section](configuration.md#llm) gives every
 agent the run's LLM servers as `self.llm` (`deltasim.llm.AgentLlm`), set
 before each episode (`Agent.use_llm`, which an agent may override). Without
-the section, `self.llm` raises an error naming the agent. The LLM agents of F3
-come later (ADR-0003); this is what they are built on:
+the section, `self.llm` raises an error naming the agent. The
+[LLM agents](#llm-agents) are built on it; an agent of your own can call it
+directly:
 
 ```python
 from deltasim.agents import Agent
@@ -166,8 +169,11 @@ class AskTheModel(Agent):
   sent it, with `prompt_tokens` and `completion_tokens`; `from_cache`; and the
   whole `response`.
 - **Invalid answers.** Not asked again ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md),
-  decision 7): the agent falls back, for example to no action. A target that
-  does not exist is for the agent to check.
+  decision 7): the agent falls back, for example to no action. What the
+  schema cannot say (a target that does not exist, a value out of range) is
+  for the agent to check: `chat(..., check=f)` calls `f(data)` on valid JSON,
+  and a text it returns is the answer's `invalid`, written so in
+  `llm_calls.jsonl`.
 - **Errors.** In a replay, a request the cache lacks stops the episode with a
   `CacheMiss` naming the agent, the step and the key. In a recording, a
   server that fails stops it with an `LlmServerError`; the answers recorded
@@ -189,6 +195,128 @@ class AskTheModel(Agent):
   ([time model](../explanation/time-model.md#a-busy-agent)). An agent that
   decides per task queues the tasks instead
   ([deciding per task](#deciding-per-task)).
+
+## LLM agents
+
+Agents that ask a model of `llm.models` at every decision
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md)). Each needs an
+[`llm:` section](configuration.md#llm), and decides with
+`decision_ms: profile` unless told otherwise: its `llm_profile` gives Δ from
+the tokens of its calls ([agent timing](configuration.md#agent-timing)).
+Without a profile the experiment is refused; `decision_ms: 0` gives the
+ideal agent, which decides in no time.
+
+| File | `kind` | Decides | Fields of its prompt |
+| --- | --- | --- | --- |
+| `llm-rapp-split` | `llm-rapp`, `action: split` | at its steps, the LTE fraction of every UE (`SetLteSplit`) | `t_ms`, `ue_table` |
+| `llm-rapp-placement` | `llm-rapp`, `action: placement` | at its steps, the target of every UE's tasks (`SetPlacement`); needs the edge | `t_ms`, `ue_table`, `node_table` |
+| `llm-device` | `llm-device` | per task, where it runs (`PlaceTask`); needs the edge | `t_ms`, `task_id`, `task_class`, `d_in_bytes`, `d_out_bytes`, `deadline`, `nr_sinr_db`, `lte_sinr_db`, `pdcp_mbps`, `node_table` |
+
+Each prompt is a file of `configs/prompts/` named by `params.prompt`; the
+[prompts reference](prompts.md) gives its format and what each field holds.
+
+### A decision
+
+1. **The question.** The agent fills its prompt's fields from the
+   observation: the rApp writes a table of the UEs as CSV, one row per UE by
+   IMSI, with the value in force (the split it last sent, 0.5 before; or the
+   target, `device` before); with the edge, a table of the nodes. With no UE
+   to decide for, or the edge not yet reported, it asks nothing and the
+   decision takes no time.
+2. **The schema.** The answer must be JSON with one list of one value per UE
+   (`lte_fraction`, numbers from 0 to 1; or `target`, one of `device` and the
+   hosts), or for a task one `target`. llama.cpp's server constrains the
+   answer to the schema.
+3. **The second check.** The agent checks again what the schema cannot
+   guarantee: one value per UE, each a fraction between 0 and 1, each target
+   a node. The reason of a failed check is the answer's `invalid`, as are
+   `length` (cut by `max_tokens`) and `json`.
+4. **The outcome.** A valid answer gives the value of every UE; an invalid
+   one falls back to the values in force (the rApp changes nothing) or to the
+   device (`llm-device`), and is not asked again (decision 7).
+5. **The actions.** The rApp sends only the values that change from those in
+   force; `llm-device` places the task.
+
+The seed of each question comes from the episode's seed and the agent's name,
+with the step (`k-<step>`) or the task (`task-<id>`): the same question gets
+the same seed in a replay, whatever came before it, and with any
+`decision_ms`. Thinking is off in every request (the non-thinking mode of
+Qwen3).
+
+### Shadows
+
+A shadow asks the agent's question again and never acts: it measures how the
+answer depends on when the agent observed, or on the model
+([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 1). List them
+on the agent's entry:
+
+```yaml
+agents:
+  - ref: llm-rapp-split
+    llm_profile: qwen3-1-7b-ryzen-5-5500
+    shadows:
+      - {use: observation}               # the agent's model, on the truth when it takes effect
+      - {use: model, model: qwen3-8b}    # another model, on the agent's observation
+```
+
+- **`use: observation`** asks the agent's model on the true observation (no
+  degradation) at the instant the decision takes effect, t_apply: on the
+  grid, the observation of step ⌊(t_apply − 5 ms) / T⌋, the last decision
+  instant at or before it; per task, the edge at t_leave, a pause ns-3 is
+  woken for. Its answer is what the agent would have answered had it decided
+  without cost on what holds when its decision lands. A decision that takes
+  effect at or after the end of the episode has nothing to compare
+  (`episode_ended`).
+- **`use: model`** asks another model of `llm.models` the agent's own
+  question, at once.
+
+Each shadow is named `<agent>/<use>`, the `agent` of its lines in
+`llm_calls.jsonl`; its calls are cached and replayed like the agent's, and
+take no simulated time. Every decision that asked is a row per shadow of
+[`shadows.csv`](outputs.md#shadowscsv--one-row-per-shadow-and-decision),
+with both outcomes after the fallback, whether they agree and their
+distance: the mean absolute difference of the splits, or the share of UEs
+(or the task) whose target differs. The summary gives the share of
+agreement of each use. The validator refuses a shadow that would measure
+nothing: on an agent that asks no LLM, a second shadow of the same use, a
+`use: model` with the agent's own model, or a `use: observation` with
+another model (that is `use: combined`, designed but not implemented).
+
+### Try it
+
+```bash
+uv run deltasim validate configs/experiments/f3-llm-rapp-split.yaml
+```
+
+Running it needs the answers of both models: record them once with the LLM
+servers running, then every run replays them
+([record LLM answers](../how-to/record-llm-answers.md)).
+
+### Writing an LLM agent
+
+Subclass `deltasim.agents.LlmAgent` (at steps) or `LlmTaskAgent` (per task)
+and give `prompt_fields`, the fields your prompts may use, and:
+
+- `question(obs, context)` (`question(obs, task)` per task): a `Question`
+  from `make_question(key, fields, schema, context, order)`, or None to ask
+  nothing. `context` is what the agent holds when it asks (by default the
+  step; the rApp's policy in force), kept for the fallback and the shadows.
+- `problem(question, data)`: the second check, a reason or None.
+- `read(question, data)` and `fallback(question)`: the outcome, a
+  JSON-compatible value.
+- `actions(question, outcome)` (at steps only): the actions to send.
+- `distance(a, b)`: between two outcomes, 0 when they agree.
+
+The base class asks, logs and checks; its shadows come with it.
+
+### Limits
+
+- The prompts are the spike's, tried on scenario A with 6 UEs. Their effect
+  on the decisions is a result of F3, not a property of DeltaSim.
+- One question per decision: the agent does not ask again after an invalid
+  answer (decision 7), and does not keep a history of past answers.
+- The model shadow asks at once, whether or not the agent's decision lands
+  before the end of the episode.
 
 ## greedy-latency
 

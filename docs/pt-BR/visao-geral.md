@@ -41,7 +41,15 @@ no seu próprio instante simulado.
 - **Registros da borda**: cada tarefa com a latência por parte e a energia
   (`tasks.csv`), cada nó com a sua carga (`edge_state.csv`).
 
-Os agentes LLM e o cenário B vêm a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
+- **Agentes LLM** (F3): um rApp que pergunta a um LLM o split LTE/NR ou o
+  destino das tarefas de cada UE, e um agente no dispositivo que pergunta onde
+  roda cada tarefa. Cada decisão leva o tempo simulado das suas chamadas num
+  perfil de hardware (Δ a partir dos tokens), e as respostas são gravadas uma
+  vez e reproduzidas sem servidor. Sombras repetem a pergunta do agente, sem
+  agir: com a observação verdadeira quando a decisão entra em vigor, ou com
+  outro modelo ([agentes](../reference/agents.md#llm-agents), em inglês).
+
+O cenário B vem a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
 
 ## Por onde começar
 

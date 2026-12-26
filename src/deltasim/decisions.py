@@ -46,7 +46,9 @@ so it stops the episode, and so does a d_obs as long as the period of such
 an agent (whether it is busy at its next step is then not known).
 
 Every decision of every agent, and every skipped step, is a row of
-``decisions.csv`` (deltasim.outputs.schema.DECISIONS).
+``decisions.csv`` (deltasim.outputs.schema.DECISIONS). The shadows of an
+LLM agent (deltasim.shadows) follow each of its decisions once its end, and
+so t_apply, is known.
 """
 
 from __future__ import annotations
@@ -57,7 +59,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from deltasim.config.edge import DEVICE
 from deltasim.config.llm import ResolvedLlmProfile
@@ -78,9 +80,11 @@ from deltasim.types import (
 )
 
 if TYPE_CHECKING:
+    from deltasim.agents import Agent
     from deltasim.backends.ns3.edge_protocol import Request
     from deltasim.env import EdgeAgenticEnv
     from deltasim.llm.service import Llm, LlmCall
+    from deltasim.shadows import Shadows
     from deltasim.timing import ScheduledAgent
 
 __all__ = [
@@ -192,6 +196,8 @@ class Decision:
     status: str = "ok"
     reasons: list[str] = field(default_factory=list)
     wall_s: float = 0.0
+    follow: tuple[Any, Any] | None = field(default=None, repr=False)
+    """An LLM agent and what it asked (deltasim.agents.llm.Asked), for its shadows."""
 
     @property
     def t_enter_ns(self) -> int:
@@ -266,8 +272,9 @@ BUSY = "busy"
 Key = tuple[str, int | None]
 """Who decides one thing at a time: an agent, or its instance on one UE."""
 
-Ask = Callable[[], tuple[PlaceTask, float]]
-"""Calls ``decide_task`` for one task; returns the answer and the wall time it took."""
+Ask = Callable[[], "tuple[PlaceTask, float, Agent]"]
+"""Calls ``decide_task`` for one task; returns the answer, the wall time it took and
+the agent (or instance) that decided."""
 
 
 @dataclass(frozen=True)
@@ -298,6 +305,8 @@ class Decisions:
         llm: the run's LLM service, whose calls each decision takes; None
             without an ``llm`` section.
         control_period_ms: T, for the decision instant k·T + 5 ms without the edge.
+        shadows: the episode's shadows, which follow the decisions of LLM
+            agents; None without any.
     """
 
     def __init__(
@@ -306,11 +315,13 @@ class Decisions:
         sent: list[SentAction],
         llm: Llm | None,
         control_period_ms: int,
+        shadows: Shadows | None = None,
     ) -> None:
         self.env = env
         self.sent = sent
         self.llm = llm
         self.period_ms = control_period_ms
+        self.shadows = shadows
         self.rows: list[Decision] = []
         self._busy: dict[Key, Decision] = {}  # the last decision each agent took
         self._pending: dict[Key, Decision | _Waiting] = {}  # to start at a later pause
@@ -419,6 +430,7 @@ class Decisions:
             return []  # it only looked: not a decision
         edge = self.env.edge
         d = self._new(s, k, None, None, self._grid_t_dec(k), delivered, wall_s, calls)
+        d.follow = _asked(s.agent)
         key = (name, None)
         if s.cost is None:
             self._occupy(d, key)
@@ -477,9 +489,10 @@ class Decisions:
         edge = self.env.edge
         assert edge is not None, "deciding per task needs the edge"
         s, task = w.s, w.task
-        answer, wall = w.ask()
+        answer, wall, agent = w.ask()
         calls = self._calls(s.agent.name)
         d = self._new(s, w.k, task.task_id, task.imsi, w.arrival_ns, w.obs, wall, calls)
+        d.follow = _asked(agent)
         if s.cost is None:
             self._occupy(d, key)
             (sent,) = self._send(d, s, w.obs, [answer])
@@ -542,10 +555,11 @@ class Decisions:
         edge = self.env.edge
         assert edge is not None, "deciding per task needs the edge"
         s, task = w.s, w.task
-        answer, wall = w.ask()
+        answer, wall, agent = w.ask()
         calls = self._calls(s.agent.name)
         wait = edge.now_ns - w.ready_ns
         d = self._new(s, w.k, task.task_id, task.imsi, w.arrival_ns, w.obs, wall, calls, wait)
+        d.follow = _asked(agent)
         if s.cost is None:
             self._occupy(d, key)
         else:
@@ -676,7 +690,21 @@ class Decisions:
             agent_wait_ms=d.wait_ns / NS_PER_MS,
         )
         d.actions = len(sent)
+        self._follow(d, sent)
         return sent
+
+    def _follow(self, d: Decision, sent: Sequence[SentAction]) -> None:
+        """The decision's end is known: its shadows ask, now or at t_apply."""
+        follow, d.follow = d.follow, None
+        if self.shadows is None or follow is None:
+            return
+        agent, asked = follow
+        if sent:
+            t_apply = d.t_dec_ns + delay_ns(sent[0].action.delay_ms)
+        else:
+            assert d.end_ns is not None, "a decision is sent once it has ended"
+            t_apply = d.end_ns + self.shadows.d_action_ns
+        self.shadows.follow(d, agent, asked, t_apply)
 
     @staticmethod
     def _ended(d: Decision) -> None:
@@ -694,6 +722,16 @@ class Decisions:
             "skipped_steps": sum(d.status == BUSY for d in self.rows),
             "invalid_answers": sum(d.status == "invalid" for d in self.rows),
         }
+
+
+def _asked(agent: Agent) -> tuple[Any, Any] | None:
+    """An LLM agent and the question it just asked, taken for its shadows; None otherwise."""
+    from deltasim.agents.llm import AsksLlm
+
+    if not isinstance(agent, AsksLlm):
+        return None
+    asked = agent.take_asked()
+    return None if asked is None else (agent, asked)
 
 
 def write_decisions(rows: Sequence[Decision], path: Path) -> None:

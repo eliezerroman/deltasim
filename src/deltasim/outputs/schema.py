@@ -133,6 +133,19 @@ SUMMARY = TableSchema(
             "Decisions with an invalid answer (status `invalid` in `decisions.csv`).",
         ),
         Column(
+            "agreement_observation",
+            "float",
+            "",
+            "Share of the decisions whose shadow of use `observation` agrees with the agent "
+            "(`shadows.csv`), 0–1; empty without one.",
+        ),
+        Column(
+            "agreement_model",
+            "float",
+            "",
+            "The same for the shadow of use `model`.",
+        ),
+        Column(
             "llm_cache_hits",
             "int",
             "",
@@ -151,7 +164,8 @@ SUMMARY = TableSchema(
         "the scenario has no `OutcomeRecorder`, and for a replay, where they would\n"
         "describe the recorded network, not the agents. The five columns from `tasks`\n"
         "to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the\n"
-        "next four summarise `decisions.csv`."
+        "next four summarise `decisions.csv`, and the two `agreement_` columns\n"
+        "`shadows.csv`."
     ),
 )
 
@@ -708,8 +722,9 @@ DECISIONS = TableSchema(
             "str",
             "",
             "`ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, "
-            "decision 7); `episode_ended`, its observation reached the agent at or after the "
-            "end, so nothing was sent; or `busy`, a skipped step: the agent was still deciding "
+            "decision 7), with the reason; `episode_ended`, its observation reached the agent "
+            "at or after the end, so nothing was sent; or `busy`, a skipped step: the agent was "
+            "still deciding "
             "when the step's observation reached it, so it was not called (ADR-0003, "
             "decision 2).",
         ),
@@ -717,8 +732,9 @@ DECISIONS = TableSchema(
             "reason",
             "str",
             "",
-            "Why the status is not `ok`: `call 1: length`, `busy with decision 3 at step 1 "
-            "(t=105 ms) until t=355 ms`, ...",
+            "Why the status is not `ok`: `call 1: length`, `call 1: 5 values for 6 UEs, "
+            "not one value per UE`, `busy with decision 3 at step 1 (t=105 ms) until "
+            "t=355 ms`, ...",
         ),
         _ms_col("wall_ms", "Wall time the agent took to decide (not simulated time)."),
     ),
@@ -734,7 +750,90 @@ DECISIONS = TableSchema(
     ),
 )
 
-TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, DECISIONS, TASKS, EDGE_STATE)
+SHADOWS = TableSchema(
+    file="shadows.csv",
+    level="episode",
+    title="one row per shadow and decision",
+    layout="the LLM agents' questions asked again (shadows)",
+    columns=(
+        Column("decision_id", "int", "", "The decision followed (`decisions.csv`)."),
+        Column("agent", "str", "", "Name of the agent."),
+        Column(
+            "shadow",
+            "str",
+            "",
+            "Name of the shadow, `<agent>/<use>`: the `agent` of its lines in `llm_calls.jsonl`.",
+        ),
+        Column(
+            "use",
+            "str",
+            "",
+            "`observation`: the agent's model on the newest true observation when the "
+            "decision takes effect; `model`: another model on the agent's observation.",
+        ),
+        Column("model", "str", "", "The model the shadow asked, a name of `llm.models`."),
+        Column("k", "int", "", "Control step of the decision, as in `decisions.csv`."),
+        Column("task_id", "int", "", "The task decided; empty at a step."),
+        _ms_col(
+            "t_obs_ms",
+            "Instant of the observation the shadow asked on: the agent's (`model`); the "
+            "true one of step ⌊(t_apply − 5 ms) / T⌋, or the edge at t_leave for a task "
+            "(`observation`). Empty when it did not ask.",
+        ),
+        Column(
+            "status",
+            "str",
+            "",
+            "`ok`; `invalid`, the shadow's answer was invalid, and its outcome is the "
+            "fallback; or `episode_ended`, the decision takes effect at or after the end, "
+            "and an observation shadow asked nothing.",
+        ),
+        Column("reason", "str", "", "Why the status is not `ok`."),
+        Column(
+            "answer",
+            "str",
+            "",
+            "The shadow's outcome after the fallback, as compact JSON: the LTE fraction "
+            'or the target of every UE by IMSI (`{"1":0.4,"2":0.5}`), or a task\'s '
+            'target (`"mec"`).',
+        ),
+        Column("agent_answer", "str", "", "The agent's outcome after the fallback, alike."),
+        Column(
+            "agrees",
+            "bool",
+            "",
+            "Whether the two outcomes are the same (`distance` is 0); empty when the "
+            "shadow did not answer.",
+        ),
+        Column(
+            "distance",
+            "float",
+            "",
+            "How far they are, 0–1: the mean absolute difference of the UEs' fractions "
+            "(split), the share of UEs with another target (placement), or 0 or 1 (a "
+            "task).",
+        ),
+    ),
+    intro=(
+        "Written when an LLM agent has shadows (ADR-0003, decision 1;\n"
+        "deltasim.shadows). A shadow asks the question of each decision again, with the\n"
+        "agent's context and seed, and never acts: it costs no simulated time, so\n"
+        "every other file is the same with and without shadows. A decision that asked\n"
+        "nothing (a step without UEs, a skipped step) has no row."
+    ),
+)
+
+TABLES = (
+    SUMMARY,
+    STEPS,
+    OBSERVATIONS,
+    OUTCOME,
+    ACTIONS,
+    DECISIONS,
+    SHADOWS,
+    TASKS,
+    EDGE_STATE,
+)
 """Every table, in the order of the reference page."""
 
 LLM_CALLS = TableSchema(
@@ -786,7 +885,8 @@ LLM_CALLS = TableSchema(
             "str",
             "",
             "`length` (cut by the token limit), `json` (a schema was asked and the text is "
-            "not JSON) or null (ADR-0003, decision 7).",
+            "not JSON), the agent's own reason (`target 'x' is not a node (device, mec)`) "
+            "or null (ADR-0003, decision 7).",
         ),
         Column("finish_reason", "str", "", "As the server sent it: `stop` or `length`."),
         Column(
@@ -816,8 +916,8 @@ LLM_CALLS = TableSchema(
     ),
     intro=(
         "Written when the experiment has an `llm` section (deltasim.llm). Every call an\n"
-        "agent makes, from the cache or from a server. The full request is the cache's\n"
-        "entry with the same `key`."
+        "agent or a shadow makes, from the cache or from a server. The full request is\n"
+        "the cache's entry with the same `key`."
     ),
 )
 """Not a CSV: each line is a JSON object with these fields, in this order."""

@@ -53,9 +53,10 @@ packages = ["src/deltasim"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not ns3'"
+addopts = "-ra --strict-markers -m 'not ns3 and not llm'"
 markers = [
   "ns3: needs a built ns-O-RAN tree (DELTASIM_NS3_PATH); run inside the container with -m ns3",
+  "llm: needs the LLM servers of docker/compose.yaml and their models; run with -m llm",
 ]
 
 [tool.ruff]

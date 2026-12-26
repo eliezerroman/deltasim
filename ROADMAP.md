@@ -86,7 +86,10 @@ the work allows. When time runs short, scope is cut in the order of the
      container and on the author's machine:
      [studies/f3-spike](studies/f3-spike/README.md); its result and what PRs
      3 to 6 must do because of it are in ADR-0003);
-  3. the inference client and the response cache;
+  3. the inference client and the response cache (done on 2026-12-26:
+     `deltasim.llm`, the `llm:` section, `deltasim run --llm-cache`,
+     `deltasim data fetch` and the servers in `docker/compose.yaml`;
+     [how-to](docs/how-to/record-llm-answers.md));
   4. LLM profiles and Δ from tokens, `runs_on`, inference in the node's
      queue, `decisions.csv`;
   5. the busy agent;

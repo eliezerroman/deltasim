@@ -1,4 +1,48 @@
 # docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f0-noop.yaml
+#
+# The LLM servers of F3 (ADR-0003, decision 6) start only when named; their
+# profiles keep them out of a plain `up`:
+#   docker compose -f docker/compose.yaml up -d --wait llm-agent llm-shadow
+#   docker compose -f docker/compose.yaml --profile llm down
+# On a machine with an NVIDIA GPU, start llm-agent-cuda and llm-shadow-cuda
+# instead, and stop them with --profile cuda down.
+
+# llama.cpp's server, build b13597 (commit cbaade73f), pinned by digest on
+# 2026-12-22 and measured by the F3 spike (studies/f3-spike). One server per
+# model; each answers one request at a time (-np 1), as DeltaSim's lockstep
+# sends them, with a context of 4096 tokens. -t -1 lets llama.cpp pick its
+# threads; LLM_THREADS sets them. --cache-ram 0 turns off the server's cache of
+# past prompts in RAM (8 GiB per server by default, which two servers would
+# take from a 16 GB machine); every observation makes a new prompt, so it would
+# not help. The models come from `deltasim data fetch` into data/models/.
+x-llm-server: &llm-server
+  image: ghcr.io/ggml-org/llama.cpp:server-b13597@sha256:717b514ae769fce39288dcc6eec8f19314d19e8339020881beae7fce03e6928e
+  profiles: [llm]
+  volumes:
+    - ../data/models:/models:ro
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 120          # loading a large model from disk can take minutes
+    start_period: 10s
+
+# The same servers on an NVIDIA GPU (the image of the same build with CUDA,
+# digest read from ghcr.io on 2026-12-25; -ngl 999 puts every layer on the
+# GPU). They answer to the same names, so experiments do not change. Not
+# tested yet: the author's machine has no GPU.
+x-llm-server-cuda: &llm-server-cuda
+  <<: *llm-server
+  image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13597@sha256:6d5152a83933fc808dc5e89f34839ad3fb3da41372d764382dafd2cb2e23565f
+  profiles: [cuda]
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
 services:
   deltasim:
     image: ${DELTASIM_IMAGE:-ghcr.io/eliezerroman/deltasim:latest}
@@ -14,6 +58,7 @@ services:
       - ../configs:/work/configs        # edit configs without rebuilding
       - ../runs:/work/runs              # results land on the host
       - ../data:/work/data:ro           # recordings for the replay backend
+      - ../data/cache:/work/data/cache  # LLM response caches: --llm-cache record writes
       - ../ns3/upstream.lock:/work/ns3/upstream.lock:ro   # read by the manifest
     environment:
       DELTASIM_NS3_PATH: /opt/ns-3
@@ -36,3 +81,39 @@ services:
       DELTASIM_NS3_PATH: /opt/ns-3
       HOME: /tmp
     shm_size: "256m"
+
+  # The LLM servers. Inside this compose network an experiment reaches them as
+  # http://llm-agent:8080 and http://llm-shadow:8080; from the host, at
+  # 127.0.0.1:8081 and 127.0.0.1:8082. Another model of data/registry.toml:
+  #   LLM_AGENT_GGUF=<file name> docker compose -f docker/compose.yaml up -d --wait llm-agent
+  llm-agent:
+    <<: *llm-server
+    command: ["-m", "/models/${LLM_AGENT_GGUF:-Qwen3-1.7B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-t", "${LLM_THREADS:--1}", "--cache-ram", "0",
+              "--no-webui"]
+    ports: ["127.0.0.1:8081:8080"]
+
+  llm-shadow:
+    <<: *llm-server
+    command: ["-m", "/models/${LLM_SHADOW_GGUF:-Qwen3-8B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-t", "${LLM_THREADS:--1}", "--cache-ram", "0",
+              "--no-webui"]
+    ports: ["127.0.0.1:8082:8080"]
+
+  llm-agent-cuda:
+    <<: *llm-server-cuda
+    command: ["-m", "/models/${LLM_AGENT_GGUF:-Qwen3-1.7B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-ngl", "999", "--cache-ram", "0", "--no-webui"]
+    ports: ["127.0.0.1:8081:8080"]
+    networks:
+      default:
+        aliases: [llm-agent]
+
+  llm-shadow-cuda:
+    <<: *llm-server-cuda
+    command: ["-m", "/models/${LLM_SHADOW_GGUF:-Qwen3-8B-Q4_K_M.gguf}",
+              "-c", "4096", "-np", "1", "-ngl", "999", "--cache-ram", "0", "--no-webui"]
+    ports: ["127.0.0.1:8082:8080"]
+    networks:
+      default:
+        aliases: [llm-shadow]

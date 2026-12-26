@@ -199,6 +199,11 @@ docker compose -f docker/compose.yaml run --rm \
   latency. An example and the rules are in
   [configure the edge](configure-the-edge.md#one-task-at-a-time) and the
   [agents reference](../reference/agents.md#deciding-per-task).
+- With an `llm:` section in the experiment, an agent can ask an LLM:
+  `self.llm.chat(model, messages, seed=..., max_tokens=...)`, answered from a
+  cache of recorded answers
+  ([agents reference](../reference/agents.md#llm-servers),
+  [record and replay LLM answers](record-llm-answers.md)).
 
 To ship an agent with DeltaSim instead, put the class in `src/deltasim/agents/`,
 decorate it with `@registry.register("my-name")`, import it in

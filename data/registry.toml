@@ -1,6 +1,36 @@
-# One entry per large file. Example:
-# ["llm-cache/scenario-b.jsonl.gz"]
+# Large files that are not kept in git, keyed by their path under data/.
+# `deltasim data fetch <key>` downloads one and checks its size and SHA-256;
+# `deltasim data fetch --experiment <file>` downloads what an experiment uses.
+#
+# Every URL names a fixed revision. Each entry has: url, sha256, size (bytes,
+# optional), license and description.
+
+# ------------------------------------------------------------ LLM models (F3)
+# Q4_K_M quantizations in GGUF, for the llama.cpp servers of docker/compose.yaml.
+# Revisions, sizes, SHA-256 and licenses were read from the Hugging Face API on
+# 2026-12-22 and checked by the F3 spike (studies/f3-spike). Neither repository
+# asks you to accept terms before the download. The repository of Qwen3-1.7B
+# from Qwen has only Q8_0, so its Q4_K_M comes from ggml-org, the organization
+# of llama.cpp.
+
+["models/Qwen3-1.7B-Q4_K_M.gguf"]
+url = "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf"
+sha256 = "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5"
+size = 1282439264
+license = "Apache-2.0"
+description = "Qwen3-1.7B in Q4_K_M: the model of the LLM agents (ADR-0003)"
+
+["models/Qwen3-8B-Q4_K_M.gguf"]
+url = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf"
+sha256 = "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+size = 5027783488
+license = "Apache-2.0"
+description = "Qwen3-8B in Q4_K_M: the model of the model shadow (ADR-0003)"
+
+# ------------------------------------------------------- published LLM caches
+# Added with the first published cache (F3, PR 8). Example:
+# ["cache/llm/scenario-b.jsonl.gz"]
 # url = "https://zenodo.org/records/<id>/files/scenario-b.jsonl.gz"
 # sha256 = "<64 hex chars>"
 # license = "CC-BY-4.0"
-# description = "LLM responses cached for the runs of scenario B"
+# description = "LLM answers recorded for the runs of scenario B"

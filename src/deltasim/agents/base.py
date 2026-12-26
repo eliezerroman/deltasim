@@ -10,10 +10,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from deltasim.plugins import Registry
 from deltasim.types import Action, Observation, Placement, PlaceTask, TaskView
+
+if TYPE_CHECKING:
+    from deltasim.llm import AgentLlm
 
 DecisionMode = Literal["policy", "per_task"]
 
@@ -45,6 +48,25 @@ class Agent(ABC):
 
     def reset(self, seed: int) -> None:  # noqa: B027 - optional hook
         """Called at the start of every episode. Seed any randomness here."""
+
+    def use_llm(self, llm: AgentLlm) -> None:
+        """Called before every episode of an experiment with an ``llm`` section.
+
+        The default keeps ``llm`` as :attr:`llm`. Override it to check, for
+        example, that the models the agent needs are declared (``llm.models``).
+        """
+        self._llm = llm
+
+    @property
+    def llm(self) -> AgentLlm:
+        """The run's LLM servers, through the response cache (deltasim.llm)."""
+        llm: AgentLlm | None = getattr(self, "_llm", None)
+        if llm is None:
+            raise RuntimeError(
+                f"agent '{self.name}' asks an LLM, but the experiment has no llm section "
+                "(docs/how-to/record-llm-answers.md)"
+            )
+        return llm
 
     @abstractmethod
     def decide(self, obs: Observation) -> Sequence[Action]:

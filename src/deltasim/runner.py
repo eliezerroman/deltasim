@@ -24,6 +24,7 @@ from deltasim.degradations import ActionDegradation, Degradation, ObservationDeg
 from deltasim.degradations import registry as degradation_registry
 from deltasim.env import EdgeAgenticEnv, EdgeModel
 from deltasim.kpm import kpm_digest
+from deltasim.llm.errors import LlmError
 from deltasim.outcome import has_outcome, write_outcome
 from deltasim.outputs.actions import write_actions
 from deltasim.outputs.manifest import (
@@ -38,6 +39,7 @@ from deltasim.outputs.observations import ObservationLog
 from deltasim.outputs.schema import (
     ACTIONS,
     EDGE_SUMMARY_COLUMNS,
+    LLM_CALLS,
     OBSERVATIONS,
     OUTCOME,
     STEPS,
@@ -57,16 +59,26 @@ from deltasim.types import (
 
 if TYPE_CHECKING:
     from deltasim.edge.cosim import EdgeCoSim
+    from deltasim.llm import CacheMode, Llm
 
 
 def make_run_dir(resolved: ResolvedExperiment, root: Path | None = None) -> Path:
-    """runs/<experiment>/<UTC timestamp>-<first 7 chars of the config hash>/"""
+    """runs/<experiment>/<UTC timestamp>-<first 7 chars of the config hash>/
+
+    A second run of the same config in the same second (a replay of the LLM
+    cache can take less) gets ``-2``, ``-3``, ... after the name.
+    """
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    run_dir = (
-        (root or resolved.output_root) / resolved.name / f"{stamp}-{config_sha256(resolved)[:7]}"
-    )
-    run_dir.mkdir(parents=True, exist_ok=False)
-    return run_dir
+    base = (root or resolved.output_root) / resolved.name / f"{stamp}-{config_sha256(resolved)[:7]}"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    run_dir, n = base, 1
+    while True:
+        try:
+            run_dir.mkdir()
+            return run_dir
+        except FileExistsError:
+            n += 1
+            run_dir = base.with_name(f"{base.name}-{n}")
 
 
 def ns3_tree_path(ns3_path: Path | None) -> Path | None:
@@ -195,6 +207,8 @@ def decide(
     """
     try:
         actions = list(agent.decide(obs))
+    except LlmError:  # the cache or a server failed, not the agent; it names both
+        raise
     except Exception as exc:
         raise ActionError(f"agent '{agent.name}' failed at t={obs.t_ms} ms: {exc}") from exc
     for action in actions:
@@ -250,10 +264,16 @@ class TaskDecisions:
         env: the episode's environment.
         scheduled: the agent that decides per task, with its decision time Δ.
         sent: the episode's list of sent actions; each ``PlaceTask`` is added.
+        llm: the run's LLM service, told which task is being decided; None
+            without an ``llm`` section.
     """
 
     def __init__(
-        self, env: EdgeAgenticEnv, scheduled: ScheduledAgent, sent: list[SentAction]
+        self,
+        env: EdgeAgenticEnv,
+        scheduled: ScheduledAgent,
+        sent: list[SentAction],
+        llm: Llm | None = None,
     ) -> None:
         if env.edge is None:
             raise ValueError("an agent that decides per task needs the edge")
@@ -267,6 +287,7 @@ class TaskDecisions:
         self.agent = scheduled.agent
         self.decision_ms = scheduled.decision_ms
         self.sent = sent
+        self.llm = llm
         self.k = 0
         self.delivered = Observation(t_ms=0, kpm={})
         self.count = 0
@@ -280,9 +301,13 @@ class TaskDecisions:
         obs = replace(self.delivered, edge=view)
         name = self.agent.name
         where = f"for task {task.task_id} at t={task.arrival_ms:g} ms"
+        if self.llm is not None:
+            self.llm.at(self.k, task.arrival_ms, task.task_id)
         t0 = time.perf_counter()
         try:
             answer = self.agent.decide_task(task, obs)
+        except LlmError:
+            raise
         except Exception as exc:
             raise ActionError(f"agent '{name}' failed {where}: {exc}") from exc
         finally:
@@ -316,12 +341,19 @@ def run_episode(
     episode_dir: Path,
     period_ms: int,
     n_ues: int | None = None,
+    llm: Llm | None = None,
 ) -> dict[str, Any]:
     """One seed. Returns the row written to summary.csv and episode.json.
 
-    A plain :class:`Agent` decides at every step and takes no time.
+    A plain :class:`Agent` decides at every step and takes no time. With
+    ``llm`` (the run's LLM service), every agent gets it before its reset, and
+    the episode's calls go to llm_calls.jsonl.
     """
     scheduled = [a if isinstance(a, ScheduledAgent) else ScheduledAgent(a) for a in agents]
+    if llm is not None:
+        llm.begin_episode(episode_dir / LLM_CALLS.file)
+        for s in scheduled:
+            s.agent.use_llm(llm.for_agent(s.agent.name))
     for s in scheduled:
         s.agent.reset(seed)
     t_start = time.perf_counter()
@@ -331,7 +363,7 @@ def run_episode(
     per_task = [s for s in scheduled if s.agent.decision_mode == "per_task"]
     if len(per_task) > 1:
         raise ValueError("at most one agent may decide per task (checked by the loader)")
-    tasks = TaskDecisions(env, per_task[0], sent) if per_task else None
+    tasks = TaskDecisions(env, per_task[0], sent, llm) if per_task else None
     per_task_name = per_task[0].agent.name if per_task else None
     if env.edge is not None:
         env.edge.decide_per_task(tasks)
@@ -350,6 +382,8 @@ def run_episode(
                 observations.write(k, obs, delivered)
                 if tasks is not None:
                     tasks.observe(k, delivered)
+                if llm is not None:
+                    llm.at(k, delivered.t_ms)
                 batch: list[SentAction] = []
                 wall_agents = 0.0
                 for s in scheduled:
@@ -388,6 +422,7 @@ def run_episode(
             print(f"seed {seed}: {error}", file=sys.stderr)
         finally:
             info = env.close()
+            llm_counts = llm.end_episode() if llm is not None else None
     wall = time.perf_counter() - t_start
     # Open loop (replay): the actions changed nothing, and the recording's
     # applied.csv and outcome belong to the recorded run, not to these agents.
@@ -448,15 +483,39 @@ def run_episode(
             "degradations": env.degradation_summary(),
             "task_decisions": tasks.count if tasks is not None else None,
             "wall_task_decisions_s": round(tasks.wall_s, 6) if tasks is not None else None,
+            "llm": llm_counts,
             **{k: v for k, v in info.extra.items()},
         },
     )
     return row
 
 
+def make_llm(resolved: ResolvedExperiment, mode: CacheMode) -> Llm | None:
+    """The run's LLM service, or None without an ``llm`` section.
+
+    Raises :class:`deltasim.llm.LlmError` when the cache is missing (replay)
+    or a server is not ready (record); call it before anything is written.
+    """
+    if resolved.llm is None:
+        return None
+    from deltasim.llm import Llm
+
+    return Llm(resolved.llm, mode)
+
+
 def run_experiment(
-    resolved: ResolvedExperiment, ns3_path: Path | None = None, output_root: Path | None = None
+    resolved: ResolvedExperiment,
+    ns3_path: Path | None = None,
+    output_root: Path | None = None,
+    llm_cache: CacheMode = "replay",
 ) -> Path:
+    """Run every seed and write the run directory; return it.
+
+    ``llm_cache`` is the mode of the LLM response cache (deltasim.llm):
+    ``replay`` (the default) never asks a server, ``record`` asks for what the
+    cache lacks. It matters only with an ``llm`` section.
+    """
+    llm = make_llm(resolved, llm_cache)  # its errors come before the run directory
     run_dir = make_run_dir(resolved, output_root)
     started = utc_now()
     (run_dir / "config.resolved.yaml").write_text(canonical_config(resolved))
@@ -476,6 +535,7 @@ def run_experiment(
                 episode_dir,
                 resolved.control_period_ms,
                 scenario_ues(resolved),
+                llm,
             )
         )
     with (run_dir / SUMMARY.file).open("w", newline="") as fh:
@@ -497,6 +557,14 @@ def run_experiment(
     ns3_tree = tree_info(tree, find_repo_root()) if tree and (tree / "ns3").is_file() else None
     write_json(
         run_dir / "manifest.json",
-        build_manifest(resolved, run_dir, episodes, started, status, ns3_tree),
+        build_manifest(
+            resolved,
+            run_dir,
+            episodes,
+            started,
+            status,
+            ns3_tree,
+            llm.manifest() if llm is not None else None,
+        ),
     )
     return run_dir

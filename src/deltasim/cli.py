@@ -4,12 +4,15 @@
 deltasim validate configs/experiments/f0-noop.yaml
 deltasim validate configs/profiles/jetson-nano-tensorrt.yaml
 deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
+deltasim run <experiment with an llm section> --llm-cache record
 deltasim plugins
 deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001
 deltasim kpm-columns runs/f0-noop/<run>/seed-0001
 deltasim doctor --ns3-path ~/ns-3-mmwave-oran
 deltasim docs outputs > docs/reference/outputs.md
+deltasim data fetch models/Qwen3-1.7B-Q4_K_M.gguf
+deltasim data fetch --experiment <experiment with an llm section>
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from pathlib import Path
 
 from deltasim.config import ConfigError, load_experiment
 from deltasim.config.edge import ResolvedEdge
+from deltasim.config.llm import ResolvedLlm
 from deltasim.config.schema import Experiment
 
 
@@ -51,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
                 help="built ns-O-RAN tree (default: $DELTASIM_NS3_PATH)",
             )
             p.add_argument("--output-root", type=Path, default=None)
+            p.add_argument(
+                "--llm-cache",
+                choices=["record", "replay"],
+                default=None,
+                help="for an experiment with an llm section: replay (the default) only reads "
+                "the response cache; record asks the LLM servers for what it lacks",
+            )
 
     sub.add_parser("plugins", help="list registered agents and degradations")
     sub.add_parser("config-schema", help="print the JSON Schema of experiment files")
@@ -70,6 +81,28 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="ns-O-RAN tree to check (default: $DELTASIM_NS3_PATH)",
+    )
+    p = sub.add_parser("data", help="download the large files of data/registry.toml")
+    data_sub = p.add_subparsers(dest="data_command", required=True)
+    p = data_sub.add_parser(
+        "fetch",
+        help="download entries of the registry and check their SHA-256",
+        description="Download entries of data/registry.toml into data/ and check their size "
+        "and SHA-256. An interrupted download resumes. Run without arguments to list the "
+        "entries.",
+    )
+    p.add_argument("keys", nargs="*", metavar="KEY", help="an entry, e.g. models/x.gguf")
+    p.add_argument(
+        "--experiment",
+        type=Path,
+        default=None,
+        help="also every file the experiment's llm section uses",
+    )
+    p.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path("data"),
+        help="the folder with registry.toml (default: data)",
     )
     p = sub.add_parser("docs", help="print a reference page generated from the code")
     p.add_argument(
@@ -112,14 +145,30 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {name} ({stage})")
             if resolved.edge is not None:
                 _print_edge(resolved.edge)
+            if resolved.llm is not None:
+                _print_llm(resolved.llm)
             return 0
+        from deltasim.llm import LlmError
         from deltasim.runner import missing_ns3, run_experiment
 
+        if args.llm_cache is not None and resolved.llm is None:
+            print(
+                f"--llm-cache {args.llm_cache}: {args.config} has no llm section, so it asks "
+                "no LLM; leave the option out",
+                file=sys.stderr,
+            )
+            return 2
         problem = missing_ns3(resolved, args.ns3_path)
         if problem:  # before anything is written
             print(problem, file=sys.stderr)
             return 2
-        run_dir = run_experiment(resolved, args.ns3_path, args.output_root)
+        try:
+            run_dir = run_experiment(
+                resolved, args.ns3_path, args.output_root, args.llm_cache or "replay"
+            )
+        except LlmError as exc:  # raised before the run directory is made
+            print(exc, file=sys.stderr)
+            return 2
         manifest = json.loads((run_dir / "manifest.json").read_text())
         print(f"{run_dir}: {manifest['status']}")
         return 0 if manifest["status"] == "ok" else 1
@@ -151,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         for name, digest in kpm_digest(directory, normalize_time=args.normalize_time).items():
             print(f"{digest}  {name}")
         return 0
+    if args.command == "data":
+        return _fetch(args.keys, args.experiment, args.data_dir)
     if args.command == "docs":
         from deltasim.outputs.reference import outputs_markdown
 
@@ -165,6 +216,62 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:
+    """``deltasim data fetch``: the named entries, and those the experiment uses."""
+    from deltasim.data import DataError, fetch, load_registry
+
+    try:
+        registry = load_registry(data_dir)
+    except DataError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    wanted = list(keys)
+    if experiment is not None:
+        try:
+            resolved = load_experiment(experiment)
+        except ConfigError as exc:
+            print(f"configuration error in {exc}", file=sys.stderr)
+            return 2
+        if resolved.llm is None:
+            print(f"{experiment} has no llm section, so it needs no model", file=sys.stderr)
+            return 2
+        wanted += [m.file for m in resolved.llm.models]
+        cache = resolved.llm.cache
+        if cache.is_relative_to(data_dir) and cache.relative_to(data_dir).as_posix() in registry:
+            wanted.append(cache.relative_to(data_dir).as_posix())  # a published cache
+    if not wanted:
+        print("name the entries to fetch, or --experiment; the registry has:", file=sys.stderr)
+        for key, entry in registry.items():
+            size = f"{entry.size / 1e9:.2f} GB" if entry.size else "size unknown"
+            here = "here" if (data_dir / key).exists() else "not here"
+            print(f"  {key}  ({size}, {here}): {entry.description}", file=sys.stderr)
+        return 2
+    unknown = [k for k in wanted if k not in registry]
+    if unknown:
+        print(
+            f"not in {data_dir / 'registry.toml'}: {', '.join(unknown)}; run without "
+            "arguments to list the entries",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        for key in dict.fromkeys(wanted):
+            fetch(data_dir, key, registry[key])
+    except DataError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _print_llm(llm: ResolvedLlm) -> None:
+    from deltasim.llm.service import describe_cache
+
+    print("llm models:")
+    for m in llm.models:
+        print(f"  {m.name}: {m.file} (SHA-256 {m.sha256[:12]}...) at {m.url}")
+    print(f"llm cache: {describe_cache(llm)}")
 
 
 def _print_edge(edge: ResolvedEdge) -> None:

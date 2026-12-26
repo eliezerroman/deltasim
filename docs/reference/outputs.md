@@ -20,11 +20,13 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     ├── actions.csv            every action sent and what became of it
     ├── tasks.csv              every task, its latency and energy (edge on)
     ├── edge_state.csv         every node of the edge model at every decision instant (edge on)
+    ├── llm_calls.jsonl        one JSON line per LLM call
     └── ns3/<nsoran run id>/   raw ns-O-RAN and ns-3 files, unchanged
 ```
 
 A replay (`backend: replay`) writes no `outcome.csv` and no `ns3/` folder: it
-reads the recording's, and its outputs say so (`closed_loop: false`).
+reads the recording's, and its outputs say so (`closed_loop: false`). Only an
+experiment with an `llm` section writes `llm_calls.jsonl`.
 
 ## summary.csv · one row per seed
 
@@ -225,6 +227,30 @@ two means cover the period since the previous row, so over an episode
 | soc | float | | State of charge of a UE's battery (idle and compute energy, not the radio's); empty without a battery. |
 | available | bool | | `false` once the battery is at its minimum. |
 
+## llm_calls.jsonl · one line per LLM call
+
+Written when the experiment has an `llm` section (deltasim.llm). Every call an
+agent makes, from the cache or from a server. The full request is the cache's
+entry with the same `key`.
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| step | int | | Control step of the call, as in `steps.csv`; 0 before the first observation. |
+| t_ms | float | ms | Simulated time of the observation decided on; for a decision per task, the task's arrival. |
+| task_id | int | | The task an agent that decides per task was placing; null otherwise. |
+| agent | str | | The agent that asked. |
+| model | str | | Its name in `llm.models`, sent as the request's `model`. |
+| key | str | | Key of the request in the cache: SHA-256 of the key version, the model file's SHA-256 and the request body. |
+| cache | str | | `hit` (the answer was in the cache) or `miss` (the server was asked; `--llm-cache record` only). Like the wall times, it differs between a recording and its replay. |
+| messages | list | | The messages sent, each with its `role` and `content`. |
+| content | str | | The text of the answer. |
+| invalid | str | | `length` (cut by the token limit), `json` (a schema was asked and the text is not JSON) or null (ADR-0003, decision 7). |
+| finish_reason | str | | As the server sent it: `stop` or `length`. |
+| usage | object | | As the server sent it: `prompt_tokens`, `completion_tokens`, ... `prompt_tokens` is what Δ will use (F3); `cached_tokens` is 0, since every request sends `cache_prompt: false`. |
+| server_model | str | | The `model` the server reported. |
+| server_timings | object | | llama.cpp's `timings`, when the server sent them: prompt and decode ms, and `prompt_n`, the prompt tokens it processed (all of them: `cache_n` is 0). Recorded for reference and never used. |
+| wall_ms | float | ms | Wall time of the call: the server's answer when recording, else the cache lookup. Differs between runs. |
+
 ## manifest.json
 
 `schema_version`, `deltasim_version`, `experiment`, `git` (commit, dirty),
@@ -240,9 +266,19 @@ ns-3), `agents` (each one's `name`, `kind`, `params`, `period_ms` and
 `closed_loop`, `degradations` (each degradation's counters, by name; see
 the [degradations reference](degradations.md#what-a-run-records)), and
 `task_decisions` and `wall_task_decisions_s` (how many tasks an agent that
-decides per task placed, and the wall time it took; null without one); a
-replay adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is
-the recording's.
+decides per task placed, and the wall time it took; null without one), and
+`llm` (the episode's LLM `calls`, `cache_hits` and `cache_misses`; null
+without an `llm` section); a replay adds `replay_of` and
+`actions_not_applied`, and its `ns3_workdir` is the recording's.
+
+With an `llm` section, the manifest's `llm` holds `cache_mode` (`record` or
+`replay`, from `--llm-cache`), `key_version`, `cache` (its `path`, the
+`sha256` and `bytes` of the file at the `start` and at the `end` of the run,
+null if it did not exist, and its number of entries then), `calls`,
+`cache_hits`, `cache_misses`, and `models` (each one's `name`, `file`,
+`sha256`, `url`, and `served`: the ids its server listed when recording,
+null in a replay). Without the section it is null. A recording and its replay
+have the same `config_sha256`: the cache mode is not configuration.
 
 ## Raw ns-O-RAN KPM files
 

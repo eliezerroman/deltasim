@@ -32,13 +32,13 @@ def sha256_file(path: Path) -> str:
 def canonical_config(resolved: ResolvedExperiment) -> str:
     """YAML text of the resolved config, stable across runs (sorted keys).
 
-    ``replay``, ``degradations`` and ``edge`` are left out when empty, and an
-    agent's ``period_ms`` and ``decision_ms`` when they are the defaults (every
-    control period, 0), so that experiments keep the hash they had before
-    these existed.
+    ``replay``, ``degradations``, ``edge`` and ``llm`` are left out when empty,
+    and an agent's ``period_ms`` and ``decision_ms`` when they are the defaults
+    (every control period, 0), so that experiments keep the hash they had
+    before these existed.
     """
     data = resolved.model_dump(mode="json")
-    for key in ("replay", "edge"):
+    for key in ("replay", "edge", "llm"):
         if data.get(key) is None:
             data.pop(key, None)
     if not data.get("degradations"):
@@ -105,8 +105,10 @@ def build_manifest(
     started_utc: str,
     status: str,
     ns3_tree: dict[str, Any] | None = None,
+    llm: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """``upstream`` holds the pinned versions; ``ns3_tree`` the tree the run really used."""
+    """``upstream`` holds the pinned versions; ``ns3_tree`` the tree the run really used;
+    ``llm`` the LLM cache and servers of the run (deltasim.llm.Llm.manifest)."""
     repo = find_repo_root()
     lock = repo / "uv.lock" if repo else None
     files = {
@@ -131,6 +133,7 @@ def build_manifest(
         "closed_loop": resolved.backend != "replay",
         "replay": resolved.replay.model_dump(mode="json") if resolved.replay else None,
         "edge": _edge(resolved),
+        "llm": llm,
         "agents": [a.model_dump(mode="json") for a in resolved.agents],
         "degradations": [d.model_dump(mode="json") for d in resolved.degradations],
         "config_sha256": config_sha256(resolved),

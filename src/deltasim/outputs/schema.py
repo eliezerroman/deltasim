@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Data dictionary: the columns of every tabular file DeltaSim writes.
+"""Data dictionary: the columns of every table DeltaSim writes, and the fields of
+its JSON-lines files.
 
 docs/reference/outputs.md is generated from this module
 (``deltasim docs outputs``, see deltasim.outputs.reference), and tests check
@@ -521,3 +522,91 @@ EDGE_STATE = TableSchema(
 
 TABLES = (SUMMARY, STEPS, OBSERVATIONS, OUTCOME, ACTIONS, TASKS, EDGE_STATE)
 """Every table, in the order of the reference page."""
+
+LLM_CALLS = TableSchema(
+    file="llm_calls.jsonl",
+    level="episode",
+    title="one line per LLM call",
+    layout="one JSON line per LLM call",
+    columns=(
+        Column(
+            "step",
+            "int",
+            "",
+            "Control step of the call, as in `steps.csv`; 0 before the first observation.",
+        ),
+        Column(
+            "t_ms",
+            "float",
+            "ms",
+            "Simulated time of the observation decided on; for a decision per task, the "
+            "task's arrival.",
+        ),
+        Column(
+            "task_id",
+            "int",
+            "",
+            "The task an agent that decides per task was placing; null otherwise.",
+        ),
+        Column("agent", "str", "", "The agent that asked."),
+        Column("model", "str", "", "Its name in `llm.models`, sent as the request's `model`."),
+        Column(
+            "key",
+            "str",
+            "",
+            "Key of the request in the cache: SHA-256 of the key version, the model file's "
+            "SHA-256 and the request body.",
+        ),
+        Column(
+            "cache",
+            "str",
+            "",
+            "`hit` (the answer was in the cache) or `miss` (the server was asked; "
+            "`--llm-cache record` only). Like the wall times, it differs between a "
+            "recording and its replay.",
+        ),
+        Column("messages", "list", "", "The messages sent, each with its `role` and `content`."),
+        Column("content", "str", "", "The text of the answer."),
+        Column(
+            "invalid",
+            "str",
+            "",
+            "`length` (cut by the token limit), `json` (a schema was asked and the text is "
+            "not JSON) or null (ADR-0003, decision 7).",
+        ),
+        Column("finish_reason", "str", "", "As the server sent it: `stop` or `length`."),
+        Column(
+            "usage",
+            "object",
+            "",
+            "As the server sent it: `prompt_tokens`, `completion_tokens`, ... "
+            "`prompt_tokens` is what Δ will use (F3); `cached_tokens` is 0, since every "
+            "request sends `cache_prompt: false`.",
+        ),
+        Column("server_model", "str", "", "The `model` the server reported."),
+        Column(
+            "server_timings",
+            "object",
+            "",
+            "llama.cpp's `timings`, when the server sent them: prompt and decode ms, and "
+            "`prompt_n`, the prompt tokens it processed (all of them: `cache_n` is 0). "
+            "Recorded for reference and never used.",
+        ),
+        Column(
+            "wall_ms",
+            "float",
+            "ms",
+            "Wall time of the call: the server's answer when recording, else the cache "
+            "lookup. Differs between runs.",
+        ),
+    ),
+    intro=(
+        "Written when the experiment has an `llm` section (deltasim.llm). Every call an\n"
+        "agent makes, from the cache or from a server. The full request is the cache's\n"
+        "entry with the same `key`."
+    ),
+)
+"""Not a CSV: each line is a JSON object with these fields, in this order."""
+
+JSON_LINES = (LLM_CALLS,)
+"""Files of JSON lines, after the tables on the reference page."""

@@ -2,8 +2,9 @@
 
 `deltasim config-schema` prints the JSON Schema of experiment files; point your
 editor's YAML extension at it for completion. Every model rejects unknown
-fields. Source of truth: `src/deltasim/config/schema.py`, and `src/deltasim/edge/` for
-the [edge files](#edge-files).
+fields. Source of truth: `src/deltasim/config/schema.py`, `src/deltasim/config/llm.py`
+for the [LLM section](#llm), and `src/deltasim/edge/` for the
+[edge files](#edge-files).
 
 ## Experiment · `configs/experiments/<name>.yaml`
 
@@ -20,6 +21,7 @@ the [edge files](#edge-files).
 | `agents` | list of `{ref, params, period_ms, decision_ms}` | required | Files `configs/agents/<ref>.yaml`; `params` override theirs. `period_ms` and `decision_ms` say when the agent decides; see [Agent timing](#agent-timing). |
 | `degradations` | list of `{ref, params, name, labels}` | `[]` | Files `configs/degradations/<ref>.yaml`; `params` override theirs, `labels` are merged over theirs, `name` replaces the file's name. See [Degradations](#degradations). |
 | `edge` | mapping | none | Tasks at the UEs and the hosts they can run on (F2); see [Edge](#edge). Without it the edge is off. Only with `backend: ns3`. |
+| `llm` | mapping | none | The LLM models agents ask and the file of their answers (F3); see [LLM](#llm). |
 | `seeds` | list of unique ints ≥ 1 | required | One episode per seed; ns-3 gets `--RngRun=<seed>`. |
 | `output.root` | path | `runs` | Where run folders are created. |
 
@@ -148,6 +150,43 @@ The run keeps a copy of every profile and task class it uses in
 editing a file during a run changes nothing. Profiles change only by name:
 `--set edge.ue_profile=jetson-nano-cpu`, `--set edge.hosts.mec=xeon-e5430`.
 A different value needs a new profile file, with its source.
+
+### LLM
+
+The `llm:` section gives agents LLM servers, through a cache of their answers
+([how-to](../how-to/record-llm-answers.md)). Agents reach them as `self.llm`
+([agent reference](agents.md#llm-servers)).
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `models` | list of `{name, file, url}` | required | The models agents may ask, at least one; names are unique. |
+| `models.N.name` | text: letters, digits, `.`, `_`, `:`, `/`, `-` | required | What agents ask for. Sent as the request's `model`, so it is part of the cache key. |
+| `models.N.file` | entry of `data/registry.toml` | required | The model's file, e.g. `models/Qwen3-1.7B-Q4_K_M.gguf`. Its SHA-256 is copied from the registry. |
+| `models.N.url` | `http(s)://host[:port]` | required | The OpenAI-compatible server that runs it, without `/v1`. In the compose network: `http://llm-agent:8080`, `http://llm-shadow:8080`; from the host: `http://127.0.0.1:8081`, `:8082`. |
+| `cache` | path | required | JSONL file of the answers, relative to the working directory, e.g. `data/cache/llm/<experiment>.jsonl`. A replay also reads a `.jsonl.gz`. |
+| `timeout_s` | number > 0 | `600` | How long the client waits for one answer when recording. |
+
+```yaml
+llm:
+  models:
+    - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+    - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
+  cache: data/cache/llm/scenario-b.jsonl
+```
+
+Whether a run asks the servers is not configuration: `deltasim run
+--llm-cache record` asks them for the answers the cache lacks, and `replay`,
+the default, only reads the cache and stops an episode at a request it does
+not have. The mode goes to the manifest, so a recording and its replay have
+the same `config.resolved.yaml` and `config_sha256`. The resolved config holds
+each model's `sha256`; changing a model, a URL or the cache path changes the
+hash. Outside the container, point the URLs at the host:
+`--set llm.models.0.url=http://127.0.0.1:8081`.
+
+`deltasim validate` checks that each file is an entry of the registry (the
+registry is found next to `configs/`, in `data/registry.toml`) and prints the
+models and the state of the cache. A replay does not need the models
+themselves, only the cache.
 
 ## Scenario · `configs/scenarios/<name>.yaml`
 

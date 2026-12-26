@@ -11,7 +11,7 @@ fails when the page and this module disagree.
 
 from __future__ import annotations
 
-from deltasim.outputs.schema import OUTPUT_SCHEMA_VERSION, TABLES, TableSchema
+from deltasim.outputs.schema import JSON_LINES, OUTPUT_SCHEMA_VERSION, TABLES, TableSchema
 
 INTRO = """\
 # Output files (data dictionary)
@@ -31,7 +31,8 @@ LAYOUT_EPISODE_END = ("ns3/<nsoran run id>/", "raw ns-O-RAN and ns-3 files, unch
 
 AFTER_LAYOUT = """\
 A replay (`backend: replay`) writes no `outcome.csv` and no `ns3/` folder: it
-reads the recording's, and its outputs say so (`closed_loop: false`).
+reads the recording's, and its outputs say so (`closed_loop: false`). Only an
+experiment with an `llm` section writes `llm_calls.jsonl`.
 """
 
 TAIL = """\
@@ -50,9 +51,19 @@ ns-3), `agents` (each one's `name`, `kind`, `params`, `period_ms` and
 `closed_loop`, `degradations` (each degradation's counters, by name; see
 the [degradations reference](degradations.md#what-a-run-records)), and
 `task_decisions` and `wall_task_decisions_s` (how many tasks an agent that
-decides per task placed, and the wall time it took; null without one); a
-replay adds `replay_of` and `actions_not_applied`, and its `ns3_workdir` is
-the recording's.
+decides per task placed, and the wall time it took; null without one), and
+`llm` (the episode's LLM `calls`, `cache_hits` and `cache_misses`; null
+without an `llm` section); a replay adds `replay_of` and
+`actions_not_applied`, and its `ns3_workdir` is the recording's.
+
+With an `llm` section, the manifest's `llm` holds `cache_mode` (`record` or
+`replay`, from `--llm-cache`), `key_version`, `cache` (its `path`, the
+`sha256` and `bytes` of the file at the `start` and at the `end` of the run,
+null if it did not exist, and its number of entries then), `calls`,
+`cache_hits`, `cache_misses`, and `models` (each one's `name`, `file`,
+`sha256`, `url`, and `served`: the ids its server listed when recording,
+null in a replay). Without the section it is null. A recording and its replay
+have the same `config_sha256`: the cache mode is not configuration.
 
 ## Raw ns-O-RAN KPM files
 
@@ -78,8 +89,9 @@ def _entry(prefix: str, name: str, comment: str) -> str:
 
 def layout_markdown() -> str:
     """The directory tree of a run, with every table in it."""
-    top = [*LAYOUT_TOP, *((t.file, t.layout) for t in TABLES if t.level == "experiment")]
-    episode = [*LAYOUT_EPISODE_TOP, *((t.file, t.layout) for t in TABLES if t.level == "episode")]
+    files = (*TABLES, *JSON_LINES)
+    top = [*LAYOUT_TOP, *((t.file, t.layout) for t in files if t.level == "experiment")]
+    episode = [*LAYOUT_EPISODE_TOP, *((t.file, t.layout) for t in files if t.level == "episode")]
     lines = ["```text", "runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/"]
     lines += [_entry("├── ", name, comment) for name, comment in top]
     lines.append("└── seed-<NNNN>/")
@@ -89,12 +101,12 @@ def layout_markdown() -> str:
     return "\n".join(lines) + "\n"
 
 
-def table_markdown(table: TableSchema) -> str:
+def table_markdown(table: TableSchema, item: str = "Column") -> str:
     """One table's section: heading, text before, the columns, text after."""
     parts = [f"## {table.file} · {table.title}\n"]
     if table.intro:
         parts.append(table.intro + "\n")
-    rows = ["| Column | Type | Unit | Meaning |", "| --- | --- | --- | --- |"]
+    rows = [f"| {item} | Type | Unit | Meaning |", "| --- | --- | --- | --- |"]
     rows += [
         f"| {c.name} | {c.dtype} | {c.unit + ' ' if c.unit else ''}| {c.description} |"
         for c in table.columns
@@ -111,6 +123,7 @@ def outputs_markdown() -> str:
         INTRO.format(version=OUTPUT_SCHEMA_VERSION),
         "## Layout\n\n" + layout_markdown() + "\n" + AFTER_LAYOUT,
         *(table_markdown(t) for t in TABLES),
+        *(table_markdown(t, "Field") for t in JSON_LINES),
         TAIL,
     ]
     return "\n".join(sections)

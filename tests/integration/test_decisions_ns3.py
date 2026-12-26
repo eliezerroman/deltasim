@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Δ from tokens in ns-3 (F3, PR 4): an rApp on the MEC and a device agent on every UE.
+"""Δ from tokens in ns-3 (F3, PRs 4 and 5): an rApp on the MEC and a device agent on every UE.
 
 Scenario A with the edge, shortened to 3 s, and tasks every 250 ms at every
 UE. Both agents ask the fake server of tests/llm_server.py, on round LLM
@@ -15,6 +15,8 @@ local task (193 ms on the Raspberry Pi 4). Functional checks:
 - inferences wait for tasks, and tasks for inferences;
 - with d_obs = 10 ms each inference enters its node 10 ms after t_dec, at a
   pause ns-3 is woken for;
+- a busy agent skips steps, and a busy agent that decides per task takes the
+  tasks in turn, each waiting for it (PR 5, ADR-0003 decision 2);
 - a replay of the recording, with no server, gives the same files.
 
 Run inside the container: pytest -m ns3 tests/integration
@@ -95,6 +97,9 @@ def configs(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (profiles / "fake-on-pi.yaml").write_text(
         PROFILE.format(name="fake-on-pi", device="raspberry-pi-4-fp32", power=power, t0=62)
     )
+    (profiles / "fake-fast-on-xeon.yaml").write_text(
+        PROFILE.format(name="fake-fast-on-xeon", device="xeon-e5645", power="", t0=20)
+    )
     (root / "data").mkdir()
     (root / "data" / "registry.toml").write_text(
         f'["models/fake.gguf"]\nurl = "https://example.org/fake.gguf"\nsha256 = "{"b" * 64}"\n'
@@ -147,13 +152,15 @@ def test_the_decision_time_is_the_queue_and_the_tokens(recorded: tuple[Path, Pat
         assert ms(d, "decode_ms") == pytest.approx(10 * n_out, abs=1e-6)
         parts = ms(d, "queue_ms") + ms(d, "t0_ms") + ms(d, "prefill_ms") + ms(d, "decode_ms")
         assert ms(d, "decision_ms") == pytest.approx(parts, abs=1e-6)
-        assert ms(d, "end_ms") - ms(d, "t_enter_ms") == pytest.approx(ms(d, "decision_ms"))
+        take = ms(d, "t_enter_ms") + ms(d, "agent_wait_ms")
+        assert ms(d, "end_ms") - take == pytest.approx(ms(d, "decision_ms"), abs=2e-6)
         assert ms(d, "t_enter_ms") == ms(d, "t_dec_ms")  # no d_obs
     rapp = [d for d in decisions if d["agent"] == "llm-rapp"]
     device = [d for d in decisions if d["agent"] == "llm-device"]
     assert {d["node"] for d in rapp} == {"mec"}
     assert all(d["node"] == f"ue-{d['imsi']}" for d in device)
-    assert len(device) == len(read(run_dir / TASKS.file))
+    taken = [t for t in read(run_dir / TASKS.file) if t["agent_wait_ms"] != ""]
+    assert len(device) == len(taken)  # a task still waiting for its agent at the end has none
 
 
 def test_actions_and_tasks_take_effect_when_their_decision_ends(
@@ -174,8 +181,10 @@ def test_actions_and_tasks_take_effect_when_their_decision_ends(
     tasks = read(run_dir / TASKS.file)
     assert tasks and {t["target"] for t in tasks} == {"device", "mec"}
     for t in tasks:
-        d = by_task[t["task_id"]]
-        if t["leave_ms"]:
+        d = by_task.get(t["task_id"])
+        if d is None:  # still waiting for its agent at the end
+            assert (t["status"], t["agent_wait_ms"], t["action_id"]) == ("unfinished", "", "")
+        elif t["leave_ms"]:
             assert ms(t, "leave_ms") == pytest.approx(ms(d, "end_ms"), abs=1e-6)
             assert ms(t, "decision_ms") == pytest.approx(ms(d, "decision_ms"), abs=1e-6)
 
@@ -239,5 +248,79 @@ def test_with_d_obs_each_inference_enters_its_node_late(
     for t in read(run_dir / "seed-0001" / TASKS.file):
         if t["leave_ms"]:
             d = by_task[t["task_id"]]
+            wait = ms(t, "agent_wait_ms")
+            assert ms(d, "end_ms") - ms(d, "t_enter_ms") - wait >= 100 - 1e-6
             assert ms(t, "leave_ms") == pytest.approx(ms(d, "end_ms"), abs=1e-6)
-            assert ms(t, "leave_ms") >= ms(t, "arrival_ms") + 10 + 100 - 1e-6
+            assert ms(t, "leave_ms") >= ms(t, "arrival_ms") + 10 + wait + 100 - 1e-6
+
+
+def test_busy_agents_skip_steps_and_take_tasks_in_turn(
+    tmp_path: Path, ns3_path: Path, configs: Path
+) -> None:
+    """The rApp, every 200 ms, takes about 440 ms: it skips the steps that come meanwhile.
+    The task agent, moved to the MEC, is one agent for every UE, about 100 ms per task:
+    the tasks of the six UEs arrive together, and wait for it in turn."""
+    with fake_server() as server:
+        run_dir = run(
+            tmp_path,
+            ns3_path,
+            configs,
+            server.url,
+            "record",
+            "agents.0.period_ms=200",
+            "agents.1.runs_on=mec",
+            "agents.1.llm_profile=fake-fast-on-xeon",
+        )
+    episode = run_dir / "seed-0001"
+    decisions = read(episode / DECISIONS.file)
+    rapp = [d for d in decisions if d["agent"] == "llm-rapp"]
+    busy = [d for d in rapp if d["status"] == "busy"]
+    assert busy and len(busy) < len(rapp)
+    end = None
+    for d in rapp:
+        if d["status"] == "busy":
+            assert end is not None and ms(d, "t_enter_ms") < end
+            assert (d["calls"], d["end_ms"], d["agent_wait_ms"]) == ("0", "", "")
+            assert d["reason"].startswith("busy with decision ")
+        else:
+            assert end is None or ms(d, "t_enter_ms") >= end  # free again: it decides
+            end = ms(d, "end_ms") if d["end_ms"] else None
+    (summary,) = read(run_dir / SUMMARY.file)
+    assert int(summary["skipped_steps"]) == len(busy)
+    assert int(summary["decisions"]) == len(decisions) - len(busy)
+
+    agent = [d for d in decisions if d["agent"] == "llm-device"]
+    assert agent and {d["node"] for d in agent} == {"mec"}
+    previous = 0.0
+    for d in agent:
+        take = ms(d, "t_enter_ms") + ms(d, "agent_wait_ms")
+        assert take >= previous - 2e-6  # one decision at a time
+        if ms(d, "agent_wait_ms") > 0:
+            assert take == pytest.approx(previous, abs=2e-6)  # taken as soon as it is free
+        assert ms(d, "end_ms") - take == pytest.approx(ms(d, "decision_ms"), abs=2e-6)
+        previous = ms(d, "end_ms")
+    arrivals = [ms(d, "t_dec_ms") for d in agent]
+    assert arrivals == sorted(arrivals)  # first in, first out
+    assert max(ms(d, "agent_wait_ms") for d in agent) > 100
+    calls = [json.loads(x) for x in (episode / "llm_calls.jsonl").open()]
+    assert len([c for c in calls if c["agent"] == "llm-device"]) == len(agent)
+
+    by_task = {d["task_id"]: d for d in agent}
+    tasks = read(episode / TASKS.file)
+    waiting = [t for t in tasks if t["task_id"] not in by_task]
+    assert waiting  # still waiting at the end: never asked about
+    assert {(t["status"], t["agent_wait_ms"], t["action_id"]) for t in waiting} == {
+        ("unfinished", "", "")
+    }
+    for t in tasks:
+        d = by_task.get(t["task_id"])
+        if d is None:
+            continue
+        assert ms(t, "agent_wait_ms") == pytest.approx(ms(d, "agent_wait_ms"), abs=1e-6)
+        if t["leave_ms"]:
+            assert ms(t, "leave_ms") == pytest.approx(ms(d, "end_ms"), abs=1e-6)
+            assert ms(t, "decision_ms") == pytest.approx(ms(d, "decision_ms"), abs=2e-6)
+        if t["status"] == "ok":
+            parts = ["agent_wait_ms", "decision_ms", "upload_ms", "queue_ms", "exec_ms"]
+            total = sum(float(t[c] or 0) for c in [*parts, "download_ms"])
+            assert total == pytest.approx(ms(t, "latency_ms"), abs=1e-5)

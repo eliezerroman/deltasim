@@ -4,12 +4,15 @@
 Functional checks only, on the example experiments shortened to 3 s: an agent
 that answers every task at once does exactly what the same fixed placement
 does, down to ns-3's KPM files; a decision chain of 35 ms holds every task on
-its UE for 35 ms; and greedy-latency runs an episode, every task accounted for.
+its UE for 35 ms, plus its wait for the agent if the agent is still deciding an
+earlier task (ADR-0003, decision 2); and greedy-latency runs an episode, every
+task accounted for.
 Run inside the container: pytest -m ns3 tests/integration
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 from pathlib import Path
@@ -100,25 +103,29 @@ def test_the_decision_chain_holds_each_task_on_its_ue(
     assert tasks and {t["target"] for t in tasks} == {target}
     for t in tasks:
         a = actions[t["action_id"]]
-        assert (a["delay_ms"], a["obs_delay_ms"], a["decision_ms"], a["action_delay_ms"]) == (
-            "35",
-            "10",
-            "5",
-            "20",
-        )
+        assert (a["obs_delay_ms"], a["decision_ms"], a["action_delay_ms"]) == ("10", "5", "20")
+        # One agent for every UE: a task that reaches it while it decides another waits.
+        wait = float(a["agent_wait_ms"])
+        assert wait == pytest.approx(float(t["agent_wait_ms"]), abs=1e-6)
+        assert float(a["delay_ms"]) == pytest.approx(35 + wait, abs=1e-6)
         if t["leave_ms"] == "":
             assert a["status"] == "episode_ended" and t["status"] == "unfinished"
             continue
-        assert float(t["leave_ms"]) == pytest.approx(float(t["arrival_ms"]) + 35, abs=1e-6)
+        leave = float(t["arrival_ms"]) + wait + 35
+        assert float(t["leave_ms"]) == pytest.approx(leave, abs=1e-6)
+        assert float(t["decision_ms"]) == pytest.approx(35, abs=1e-6)
         assert a["t_applied_ms"] == t["leave_ms"] and a["status"] == "applied"
         if t["start_ms"]:
             assert float(t["start_ms"]) >= float(t["leave_ms"])
         if t["status"] == "ok":
-            parts = ["decision_ms", "queue_ms", "exec_ms"]
+            parts = ["agent_wait_ms", "decision_ms", "queue_ms", "exec_ms"]
             if target != "device":
                 parts += ["upload_ms", "download_ms"]
             total = sum(float(t[c]) for c in parts)
             assert total == pytest.approx(float(t["latency_ms"]), abs=1e-6)
+    # One decision at a time: the agent takes a task at least 5 ms after the one before.
+    taken = sorted(float(t["arrival_ms"]) + 10 + float(t["agent_wait_ms"]) for t in tasks)
+    assert all(b - a >= 5 - 1e-6 for a, b in itertools.pairwise(taken))
     if target != "device":
         ups = {
             r["task_id"]: r

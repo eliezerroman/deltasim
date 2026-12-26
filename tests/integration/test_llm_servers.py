@@ -136,16 +136,28 @@ def test_real_servers_record_and_replay(tmp_path: Path) -> None:
 
 
 def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
-    """In 1 s, each agent decides once, at step 1: Δ = t_0 + n_in/r_p + n_out/r_d.
+    """Each agent decides at step 1: Δ = t_0 + n_in/r_p + n_out/r_d.
 
-    With the 8B model a decision takes about 4 s, so a shorter period would
-    stop the episode: the agent would still be deciding at its next step.
+    With the 8B model a decision takes about 4 s, longer than the period of
+    1 s: in 3 s, the agent is still deciding at its steps 11 and 21, which it
+    skips (status busy), asking nothing (ADR-0003, decision 2).
     """
     timing = ", period_ms: 1000, decision_ms: profile, llm_profile: {profile}"
     exp = write_configs(tmp_path, tmp_path / "c.jsonl", timing)
-    run_dir = run(exp, "--llm-cache", "record")
+    longer = ("--set", "scenario.params.sim_time_s=3")
+    run_dir = run(exp, "--llm-cache", "record", *longer)
     with (run_dir / "seed-0001" / "decisions.csv").open() as fh:
-        decisions = [d for d in csv.DictReader(fh) if d["calls"] == "1"]
+        rows = list(csv.DictReader(fh))
+    large = [(d["k"], d["status"]) for d in rows if d["agent"] == "large"]
+    assert large == [("1", "ok"), ("11", "busy"), ("21", "busy")]
+    for name in ("small", "large"):
+        end = None
+        for d in (d for d in rows if d["agent"] == name):
+            if d["status"] == "busy":
+                assert end is not None and float(d["t_enter_ms"]) < end
+            else:
+                end = float(d["end_ms"])
+    decisions = [d for d in rows if d["calls"] == "1"]
     lines = calls(run_dir)
     assert [d["agent"] for d in decisions] == [c["agent"] for c in lines] == ["small", "large"]
     rates = {"small": (1.722, 224.0, 27.81), "large": (1.659, 49.34, 6.945)}
@@ -157,6 +169,9 @@ def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
         assert (d["node"], d["queue_ms"]) == ("", "0.000000")
         fitted = 128 <= n_in <= 512 and 16 <= n_out <= 128
         assert d["outside_fit"] == str(not fitted).lower()
-    replayed = run(exp)
+    with (run_dir / "summary.csv").open() as fh:
+        (summary,) = list(csv.DictReader(fh))
+    assert int(summary["skipped_steps"]) == len([d for d in rows if d["status"] == "busy"])
+    replayed = run(exp, *longer)
     for name in ("seed-0001/decisions.csv", "seed-0001/actions.csv", "summary.csv"):
         assert comparable(run_dir / name) == comparable(replayed / name), name

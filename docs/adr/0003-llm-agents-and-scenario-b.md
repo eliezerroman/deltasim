@@ -229,13 +229,13 @@ goes into simulated time. Facts checked before deciding:
 
 | File | New or changed | What it holds |
 | --- | --- | --- |
-| `decisions.csv` | new | one row per decision of any agent: the agent, the step or task, the instants (observation, start, end), the queue wait, prefill, decode, t_0, Δ, n_in, n_out, energy, node, the observation's age when the action is applied, cache hit or miss, the status (`ok`, `invalid`, `busy`) with its reason, and wall time; and one row per shadow and followed decision, with the shadow's name and use, model, observation, answer and agreement |
+| `decisions.csv` | new | one row per decision of any agent: the agent, the step or task, the instants (observation, start, end), the queue wait, prefill, decode, t_0, Δ, n_in, n_out, energy, node, the observation's age when the action is applied, cache hit or miss, the status (`ok`, `invalid`, `busy`) with its reason, and wall time; and one row per shadow and followed decision, with the shadow's name and use, model, observation, answer and agreement (PR 6 moved these rows to a file of their own, `shadows.csv`: see what PR 6 settled, under Consequences) |
 | `llm_calls.jsonl` | new | one record per call: cache key, messages, answer, `usage` and the model the server reported (JSONL because it is nested, ADR-0001, decision 7) |
 | `tasks.csv` | changed | `agent_wait_ms` |
 | `actions.csv` | changed | `decision_id`, linking each action to its decision; `decision_ms` varies per decision |
 | `edge_state.csv` | changed | the busy time and energy of inferences per node, apart from tasks' |
 | `summary.csv` | changed | per seed: decisions, skipped steps, invalid answers, cache hits and misses, mean Δ and the agreement with each shadow |
-| `manifest.json` | changed | an `llm` section: cache mode, each model with its file's SHA-256 and server URL, the shadows of each agent, the hash of each LLM profile and prompt, and the cache's path and SHA-256 at the start and at the end (PR 3 writes all but the shadows, profiles and prompts, which come with them) |
+| `manifest.json` | changed | an `llm` section: cache mode, each model with its file's SHA-256 and server URL, the shadows of each agent, the hash of each LLM profile and prompt, and the cache's path and SHA-256 at the start and at the end (PR 3 writes all but the shadows, profiles and prompts, which come with them; PR 6 names the shadows and the prompt of each agent in the manifest's `agents`) |
 
 Prompts are YAML templates in `configs/prompts/` (system and user messages),
 and the observation enters them as compact text with typed fields and their
@@ -471,6 +471,64 @@ applies an action when its decision ends, at t_apply.
     then is not known. The validator refuses an `obs-delay` that long, and
     a custom degradation that delays the observations that long stops the
     episode. Not modelled.
+- What PR 6 settled, with the LLM agents and their shadows
+  (`deltasim.agents.llm`, `deltasim.shadows`):
+  - **Amendment of the outputs table.** The rows of the shadows are a file
+    of their own, `shadows.csv`, not rows of `decisions.csv`: a shadow has
+    a use, a model, two outcomes, an agreement and a distance, which a
+    decision has not, and `decisions.csv` keeps one row per decision. The
+    manifest's agents name each prompt by its name and SHA-256, with their
+    shadows.
+  - One class, `llm-rapp`, decides the split or the placement of every UE
+    (`params.action`), and `llm-device` places each task. Each asks one
+    question per decision: the agent's prompt, filled with the observation,
+    and a JSON schema of one value per UE, in the order of its table, or
+    one target per task.
+  - Prompts are files of `configs/prompts/`, with the system and user
+    templates, `max_tokens` and the sampling. Each agent has a closed set of
+    fields, and a template that uses another is refused when the experiment
+    loads; the tables of UEs and nodes are CSV written by the agent. The
+    resolved config holds each prompt with the SHA-256 of its file. The
+    sampling is the one Qwen suggests for the non-thinking mode, in the
+    model cards of Qwen3-1.7B and Qwen3-8B (temperature 0.7, top-p 0.8,
+    top-k 20, min-p 0).
+  - The seed of each question is derived from the episode's seed and
+    `<agent>/k-<step>` or `<agent>/task-<id>`, below 2^31: the same question
+    gets the same seed in any run, whatever was asked before it. A shadow
+    asks with the seed of the agent's question.
+  - The agent checks an answer a second time, for what the schema cannot
+    say (one value per UE, a fraction from 0 to 1, a target that exists).
+    The check is a function given to the LLM service's `chat` (`check=`), so
+    its reason is the answer's `invalid` in `llm_calls.jsonl`, written once,
+    beside `length` and `json`. An invalid answer falls back (decision 7):
+    the rApp to the values in force, `llm-device` to the device.
+  - The rApp sends only the values that change from those in force, which
+    start at ns-3's 50/50 split and at `device`.
+  - An LLM agent decides with `decision_ms: profile` by default. Without an
+    `llm_profile` the experiment is refused, and the message names
+    `decision_ms: 0` for the ideal agent; the profile must be of the model
+    the agent asks.
+  - Shadows are listed on the agent's entry, `{use: observation}` and
+    `{use: model, model: <name>}`, each named `<agent>/<use>`. The validator
+    refuses a shadow on an agent that asks no LLM, a second shadow of the
+    same use, `use: model` with the agent's own model, `use: observation`
+    with another model, and `use: combined`, a designed extension with no
+    code.
+  - The observation shadow asks on the grid at step ⌊(t_apply − 5 ms) / T⌋,
+    with t_apply = the decision's end + d_action, and per task at t_leave,
+    at a pause ns-3 is woken for; with t_apply at or after the end of the
+    episode it asks nothing (`episode_ended`). The model shadow asks at once,
+    logged under the agent's step. The extra pauses change nothing in the
+    network: in ns-3, a run with shadows has the same KPM, actions and tasks
+    as one without.
+  - The distance between two outcomes is the mean absolute difference of
+    the splits, or the share of UEs (or the task) whose target differs; two
+    outcomes agree at distance 0. `summary.csv` gives the share of
+    agreement of each use.
+  - The test against the real servers replays 7 s, not the 3 s first
+    planned: the rApp's first decision takes about 3.1 s on the author's
+    profile, so only a longer run has a decision whose observation shadow
+    asks and one that ends after the episode.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

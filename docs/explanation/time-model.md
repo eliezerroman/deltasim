@@ -237,6 +237,42 @@ observation when the decision ends. The unit test
 `tests/unit/test_decisions.py` checks this example, and the other cases of
 this section.
 
+## When a shadow asks
+
+A [shadow](../reference/agents.md#shadows) of an LLM agent asks the agent's
+question again and never acts, so it takes no simulated time and occupies no
+node ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md), decision 1).
+What it measures depends on when it asks:
+
+- **`use: model`** asks another model the agent's question as soon as the
+  agent has its answer: the same observation, the same instant.
+- **`use: observation`** asks the agent's model on the newest true
+  observation (no degradation, no delay) when the decision takes effect, at
+  t_apply = end of the decision + d_action. On the grid, that is the
+  observation of step k′ = ⌊(t_apply − 5 ms) / T⌋, the last decision instant
+  at or before t_apply, and the shadow asks when that step comes. For a task,
+  it is the edge at t_leave, when the task leaves its UE for its target:
+  ns-3 is woken at t_leave if no pause falls there, and the shadow sees the
+  nodes as they are then, with the UE reports of the last step. Waking ns-3
+  changes nothing in the network: with and without shadows, a run has the
+  same KPM, actions and tasks.
+
+A decision whose t_apply is at or after the end of the episode has no
+observation to compare: its observation shadow asks nothing and its row of
+`shadows.csv` says `episode_ended`. An example on the grid, with T = 100 ms,
+Δ = 3128 ms and no delays:
+
+| Simulated time | What happens |
+| --- | --- |
+| 105 ms | t_dec of step 1: the agent decides on the reports of 100 ms; its model shadow asks Qwen3-8B the same question. |
+| 2105 ms | Step 21: the agent is busy, and skips it. |
+| 3205 ms | Step 32, k′ = ⌊(3233 − 5) / 100⌋: the observation shadow asks on the true reports of 3200 ms. |
+| 3233 ms | The decision ends, and its actions apply (t_apply). |
+
+The real-server test `tests/integration/test_llm_servers.py` checks these
+instants with the example's rApp, and `tests/unit/test_shadows.py` the cases
+with degradations and per task.
+
 ## What the agent knows
 
 The agent sees `obs.age_ms` = d_obs, so it knows how old its information is.

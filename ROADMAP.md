@@ -98,7 +98,10 @@ the work allows. When time runs short, scope is cut in the order of the
      a FIFO queue of tasks in the per-task mode, `agent_wait_ms`;
      [time model](docs/explanation/time-model.md#a-busy-agent));
   6. the LLM agents: the LLM rApp, the device agent and the shadow agent in
-     its two uses;
+     its two uses (done on 2026-12-26: `llm-rapp`, `llm-device`, prompts in
+     `configs/prompts/`, `shadows.csv`, the example
+     `configs/experiments/f3-llm-rapp-split.yaml`;
+     [agents](docs/reference/agents.md#llm-agents));
   7. scenario B and tutorial 04 (scenario B from the published cache, with
      no GPU);
   8. gate G3 (`studies/f3-gate`) and v0.4.0, with the cache on Zenodo.

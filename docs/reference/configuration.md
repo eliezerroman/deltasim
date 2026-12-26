@@ -57,9 +57,10 @@ Each agent entry can say how often the agent decides and how long it takes
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `period_ms` | int, a multiple of `episode.control_period_ms` | the control period | The agent decides on the first observation and then every `period_ms`. |
-| `decision_ms` | number ≥ 0, or `profile` | `0` | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. With `profile`, Δ of each decision is the time of its LLM calls on `llm_profile`, plus the wait in its node's queue. Δ may be longer than `period_ms`: the agent is busy while it decides, and skips the steps that come meanwhile ([a busy agent](../explanation/time-model.md#a-busy-agent)). |
-| `llm_profile` | name of a file `configs/profiles/<name>.yaml` of `type: llm` | none | With `decision_ms: profile` only, and then required. Its model must be the file of an entry of `llm.models`. |
+| `decision_ms` | number ≥ 0, or `profile` | `profile` for an [LLM agent](agents.md#llm-agents), `0` otherwise | Δ, the decision time in simulated ms: every action the agent returns takes effect that much later. With `profile`, Δ of each decision is the time of its LLM calls on `llm_profile`, plus the wait in its node's queue. Δ may be longer than `period_ms`: the agent is busy while it decides, and skips the steps that come meanwhile ([a busy agent](../explanation/time-model.md#a-busy-agent)). |
+| `llm_profile` | name of a file `configs/profiles/<name>.yaml` of `type: llm` | none | With `decision_ms: profile` only, and then required. Its model must be the file of an entry of `llm.models`; for an LLM agent, the file of the model it asks (`params.model`). |
 | `runs_on` | `device` or a host of `edge.hosts` | none | With `decision_ms: profile` only: the node whose queue the agent's inferences join. Its device profile must be the LLM profile's device. `device` needs an agent that decides per task, and runs an instance of it on each UE. Without `runs_on`, the inference waits for no node. |
+| `shadows` | list of `{use, model}` | none | LLM agents only: questions asked again, never acted on ([shadows](agents.md#shadows)). `use: observation` asks the agent's model on the true observation when the decision takes effect (no `model`); `use: model` asks `model`, another name of `llm.models`, the agent's own question. At most one of each use. |
 
 ```yaml
 agents:
@@ -71,6 +72,11 @@ agents:
 From the command line: `--set agents.0.decision_ms=20`. `deltasim validate`
 prints when each agent decides if either field is set. With the defaults the
 config hash is the same as without them.
+
+An LLM agent takes the time of its calls by default, so it needs an
+`llm_profile`; without one the experiment is refused, with the way to the
+ideal agent, `decision_ms: 0`, which decides in no time. `deltasim validate`
+prints its prompt (name and SHA-256) and its shadows.
 
 For an agent that decides per task ([agents](agents.md#deciding-per-task)),
 `decision_ms` is the time to decide one task: each task waits that long on
@@ -88,17 +94,21 @@ stops the episode with the same reason.
 
 An agent that takes its decision time from an LLM profile of the author's
 machine, on no node (with `runs_on: mec`, `edge.hosts.mec` would have to be
-the profile's device, `ryzen-5-5500`):
+the profile's device, `ryzen-5-5500`), with its two shadows:
 
 ```yaml
 agents:
-  - ref: my-llm-rapp
+  - ref: llm-rapp-split
     period_ms: 5000
-    decision_ms: profile
+    decision_ms: profile             # the default of an LLM agent
     llm_profile: qwen3-1-7b-ryzen-5-5500
+    shadows:
+      - {use: observation}
+      - {use: model, model: qwen3-8b}
 llm:
   models:
     - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+    - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
   cache: data/cache/llm/my-experiment.jsonl
 ```
 
@@ -187,7 +197,8 @@ A different value needs a new profile file, with its source.
 
 The `llm:` section gives agents LLM servers, through a cache of their answers
 ([how-to](../how-to/record-llm-answers.md)). Agents reach them as `self.llm`
-([agent reference](agents.md#llm-servers)).
+([agent reference](agents.md#llm-servers)). An [LLM agent](agents.md#llm-agents)
+needs it, and asks a model of its `models`.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -254,6 +265,13 @@ source.
 | --- | --- |
 | `kind` | Registered plugin name (`deltasim plugins`; the built-in agents are in the [agents reference](agents.md)) or `module.path:ClassName`. |
 | `params` | Passed to the agent's constructor, after the experiment's `params` and `--set` overrides. Checked when the configuration is loaded (the agent's `check_params`), so `deltasim validate` reports bad values. |
+
+## Prompt · `configs/prompts/<name>.yaml`
+
+The messages an [LLM agent](agents.md#llm-agents) sends its model, named by
+its `params.prompt`: `system` and `user` templates of the agent's fields,
+`max_tokens` and `sampling`. Checked when the experiment loads. The format
+and the fields of each agent are in the [prompts reference](prompts.md).
 
 ## Degradation · `configs/degradations/<name>.yaml`
 

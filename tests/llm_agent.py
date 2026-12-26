@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Agents that ask an LLM, for the tests only (the real LLM agents come in F3, PR 6).
+"""Agents that ask an LLM, for the tests only.
+
+They call ``self.llm`` directly, without a prompt file, and decide in no time
+by default (``decision_ms: 0``): the tests of the LLM service, of Δ and of
+the busy agent use them. The LLM agents of F3 are in deltasim.agents.llm.
 
 ``LlmTestAgent`` asks the fake server of tests/llm_server.py for the LTE
 fraction of every UE, one call per decision. Every seventh call the answer is

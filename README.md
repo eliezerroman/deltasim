@@ -24,8 +24,11 @@ package.
 > UE, on a MEC host or in the cloud, placed per UE by policy
 > ([tutorial 03](docs/tutorials/03-edge-offloading.md)) or decided per task
 > ([agents](docs/reference/agents.md#deciding-per-task)), each logged with its
-> latency by part and its energy. LLM agents and scenario B (F3) come next,
-> see [ROADMAP.md](ROADMAP.md).
+> latency by part and its energy. LLM agents decide in the simulated time of
+> their calls on a hardware profile, from answers recorded once and replayed
+> without a server, with shadows that ask their questions again
+> ([agents](docs/reference/agents.md#llm-agents)). Scenario B (F3) comes
+> next, see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need

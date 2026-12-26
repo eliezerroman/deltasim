@@ -11,6 +11,8 @@ deltasim digest runs/f0-noop/<run>/seed-0001
 deltasim kpm-columns runs/f0-noop/<run>/seed-0001
 deltasim doctor --ns3-path ~/ns-3-mmwave-oran
 deltasim docs outputs > docs/reference/outputs.md
+deltasim data fetch models/Qwen3-1.7B-Q4_K_M.gguf
+deltasim data fetch --experiment <experiment with an llm section>
 """
 
 from __future__ import annotations
@@ -79,6 +81,28 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="ns-O-RAN tree to check (default: $DELTASIM_NS3_PATH)",
+    )
+    p = sub.add_parser("data", help="download the large files of data/registry.toml")
+    data_sub = p.add_subparsers(dest="data_command", required=True)
+    p = data_sub.add_parser(
+        "fetch",
+        help="download entries of the registry and check their SHA-256",
+        description="Download entries of data/registry.toml into data/ and check their size "
+        "and SHA-256. An interrupted download resumes. Run without arguments to list the "
+        "entries.",
+    )
+    p.add_argument("keys", nargs="*", metavar="KEY", help="an entry, e.g. models/x.gguf")
+    p.add_argument(
+        "--experiment",
+        type=Path,
+        default=None,
+        help="also every file the experiment's llm section uses",
+    )
+    p.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path("data"),
+        help="the folder with registry.toml (default: data)",
     )
     p = sub.add_parser("docs", help="print a reference page generated from the code")
     p.add_argument(
@@ -176,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         for name, digest in kpm_digest(directory, normalize_time=args.normalize_time).items():
             print(f"{digest}  {name}")
         return 0
+    if args.command == "data":
+        return _fetch(args.keys, args.experiment, args.data_dir)
     if args.command == "docs":
         from deltasim.outputs.reference import outputs_markdown
 
@@ -190,6 +216,53 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:
+    """``deltasim data fetch``: the named entries, and those the experiment uses."""
+    from deltasim.data import DataError, fetch, load_registry
+
+    try:
+        registry = load_registry(data_dir)
+    except DataError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    wanted = list(keys)
+    if experiment is not None:
+        try:
+            resolved = load_experiment(experiment)
+        except ConfigError as exc:
+            print(f"configuration error in {exc}", file=sys.stderr)
+            return 2
+        if resolved.llm is None:
+            print(f"{experiment} has no llm section, so it needs no model", file=sys.stderr)
+            return 2
+        wanted += [m.file for m in resolved.llm.models]
+        cache = resolved.llm.cache
+        if cache.is_relative_to(data_dir) and cache.relative_to(data_dir).as_posix() in registry:
+            wanted.append(cache.relative_to(data_dir).as_posix())  # a published cache
+    if not wanted:
+        print("name the entries to fetch, or --experiment; the registry has:", file=sys.stderr)
+        for key, entry in registry.items():
+            size = f"{entry.size / 1e9:.2f} GB" if entry.size else "size unknown"
+            here = "here" if (data_dir / key).exists() else "not here"
+            print(f"  {key}  ({size}, {here}): {entry.description}", file=sys.stderr)
+        return 2
+    unknown = [k for k in wanted if k not in registry]
+    if unknown:
+        print(
+            f"not in {data_dir / 'registry.toml'}: {', '.join(unknown)}; run without "
+            "arguments to list the entries",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        for key in dict.fromkeys(wanted):
+            fetch(data_dir, key, registry[key])
+    except DataError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
 
 
 def _print_llm(llm: ResolvedLlm) -> None:

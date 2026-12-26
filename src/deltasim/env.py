@@ -181,14 +181,16 @@ class EdgeAgenticEnv:
         decision_ms: float,
         actions: Sequence[Action],
         decision_id: int | None = None,
+        agent_wait_ms: float = 0.0,
     ) -> list[SentAction]:
         """What the network gets for the ``actions`` ``agent`` decided on ``delivered``.
 
         Each action passes through the action degradations, and its
         ``delay_ms`` becomes t_apply - t_dec: its own delay, plus d_obs
-        (``delivered.age_ms``), Δ (``decision_ms``) and d_action
-        (deltasim.timing). Each also gets the next ``action_id`` of the
-        episode, and ``decision_id``, the decision that returned it.
+        (``delivered.age_ms``), the wait for the agent (``agent_wait_ms``,
+        per-task mode), Δ (``decision_ms``) and d_action (deltasim.timing).
+        Each also gets the next ``action_id`` of the episode, and
+        ``decision_id``, the decision that returned it.
         """
         sent = []
         for index, action in enumerate(actions):
@@ -202,8 +204,9 @@ class EdgeAgenticEnv:
                 observation_ms=delivered.age_ms,
                 decision_ms=decision_ms,
                 action_ms=moved.delay_ms - action.delay_ms,
+                agent_wait_ms=agent_wait_ms,
             )
-            total = moved.delay_ms + delivered.age_ms + decision_ms
+            total = moved.delay_ms + delivered.age_ms + agent_wait_ms + decision_ms
             sent.append(
                 SentAction(
                     k,

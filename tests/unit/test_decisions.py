@@ -92,20 +92,31 @@ def run_grid(
     age_ms: float = 0.0,
     runs_on: str | None = "mec",
     profile: DecisionCost | None = None,
+    fixed_ms: float | None = None,
 ) -> tuple[EdgeCoSim, Decisions, list[SentAction], FakeNs3]:
-    """A policy agent deciding at every step: ``plan(k)`` its actions, ``calls`` its LLM calls."""
+    """A policy agent due at every step: ``plan(k)`` its actions, ``calls`` its LLM calls.
+
+    With ``fixed_ms``, the agent has that fixed Δ and no node. As in the
+    runner, a step the agent is busy at is skipped: it is not called.
+    """
     cosim = make_cosim(tmp_path)
     env = EdgeAgenticEnv(ScriptedBackend(), edge=cosim)
     llm = Calls()
     sent: list[SentAction] = []
     decisions = Decisions(env, sent, llm, 100)  # type: ignore[arg-type]
-    agent = ScheduledAgent(NoOpAgent("rapp", {}), cost=profile or cost(), runs_on=runs_on)
+    if fixed_ms is None:
+        agent = ScheduledAgent(NoOpAgent("rapp", {}), cost=profile or cost(), runs_on=runs_on)
+    else:
+        agent = ScheduledAgent(NoOpAgent("rapp", {}), decision_ms=fixed_ms)
     ns3 = FakeNs3(cosim, tmp_path)
     cosim.reset(1)
     for k, _ in ns3.drive():
+        obs = Observation(t_ms=k * 100, kpm={}, age_ms=age_ms)
+        if decisions.skip(k, obs, agent):
+            continue
         decisions.begin("rapp")
         calls(k, llm)
-        now = decisions.grid(k, Observation(t_ms=k * 100, kpm={}, age_ms=age_ms), agent, plan(k), 0)
+        now = decisions.grid(k, obs, agent, plan(k), 0)
         sent += now
         placements = [x for x in now if isinstance(x.action, SetPlacement)]
         if placements:
@@ -213,18 +224,64 @@ def test_a_split_decided_late_on_a_node_stops_the_episode(tmp_path: Path) -> Non
     assert len(sent) == 19
 
 
-def test_an_overlap_stops_the_episode(tmp_path: Path) -> None:
+def test_a_busy_agent_skips_the_steps_that_come_while_it_decides(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     def slow(k: int, llm: Calls) -> None:
-        if k in (10, 11):
-            llm.push("rapp", 100, 200)  # 210 ms: still deciding at the next step
+        if k == 10:
+            llm.push("rapp", 100, 200)  # 10 + 200 ms: until 1215 ms, past steps 11 and 12
 
+    cosim, decisions, sent, _ = run_grid(tmp_path, lambda k: [SetPlacement(1, "mec")], slow)
+    by_k = {d.k: d for d in decisions.rows}
+    assert by_k[10].end_ns == 1215 * MS
+    busy = [d for d in decisions.rows if d.status == "busy"]
+    assert [(d.k, d.decision_id, d.t_enter_ns) for d in busy] == [
+        (11, 11, 1105 * MS),
+        (12, 12, 1205 * MS),
+    ]
+    reason = "busy with decision 10 at step 10 (t=1005 ms) until t=1215 ms"
+    assert [d.reasons for d in busy] == [[reason], [reason]]
+    for d in busy:
+        assert (d.calls, d.actions, d.start_ns, d.end_ns, d.decision_ns) == ((), 0, None, None, None)
+        row = d.row()
+        assert (row["agent_wait_ms"], row["decision_ms"], row["status"]) == ("", "", "busy")
+    # Free again, it decides at its next step, on that step's observation.
+    assert (by_k[13].status, by_k[13].t_take_ns, by_k[13].decision_ns) == ("ok", 1305 * MS, 0)
+    assert {s.k for s in sent} == set(range(1, 20)) - {11, 12}
+    assert decisions.summary() == {
+        "decisions": 17,
+        "decision_mean_ms": round(210 / 17, 6),
+        "skipped_steps": 2,
+        "invalid_answers": 0,
+    }
+    err = capsys.readouterr().err
+    assert err.count("so it skips that step") == 1
+    assert "agent 'rapp' is still deciding (decision 10, until t=1215 ms) when its " in err
+
+
+def test_a_fixed_decision_longer_than_the_period_skips_steps(tmp_path: Path) -> None:
+    """The example of the time model: T = 100 ms, Δ = 250 ms, d_obs = 0."""
+    _, decisions, sent, _ = run_grid(tmp_path, lambda k: [], lambda k, llm: None, fixed_ms=250)
+    decided = [(d.k, d.t_dec_ns // MS, d.end_ns) for d in decisions.rows if d.status == "ok"]
+    assert decided == [(k, k * 100 + 5, (k * 100 + 255) * MS) for k in (1, 4, 7, 10, 13, 16, 19)]
+    skipped = [d.k for d in decisions.rows if d.status == "busy"]
+    assert skipped == [2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+    assert decisions.rows[1].reasons == ["busy with decision 1 at step 1 (t=105 ms) until t=355 ms"]
+    summary = decisions.summary()
+    assert (summary["decisions"], summary["skipped_steps"]) == (7, 12)
+
+
+def test_a_d_obs_longer_than_the_period_on_a_node_stops_the_episode(tmp_path: Path) -> None:
+    # The loader refuses such an obs-delay; this is the check for other degradations.
     message = (
-        "agent 'rapp' is still deciding (decision 10, at step 10 (t=1005 ms), until t=1215 ms) "
-        "when its decision at step 11 (t=1105 ms) starts, at t=1105 ms. An agent busy when its "
-        "next decision starts is not modelled yet (ADR-0003, decision 2)"
+        "agent 'rapp' runs on 'mec', and the observation of step 2 reaches it 150 ms late, "
+        "not less than its period: its decision at step 1 (t=105 ms) has not yet entered the "
+        "queue of 'mec'"
     )
     with pytest.raises(ActionError, match=re.escape(message)):
-        run_grid(tmp_path, lambda k: [], slow)
+        run_grid(tmp_path, lambda k: [], at_step_10, age_ms=150)
+    (tmp_path / "2").mkdir()
+    run_grid(tmp_path / "2", lambda k: [], at_step_10, age_ms=150, runs_on=None)  # no queue
 
 
 def test_a_call_to_another_model_stops_the_episode(tmp_path: Path) -> None:
@@ -242,10 +299,10 @@ def test_a_call_to_another_model_stops_the_episode(tmp_path: Path) -> None:
 
 def test_a_decision_whose_observation_comes_after_the_end_sends_nothing(tmp_path: Path) -> None:
     _, decisions, sent, _ = run_grid(
-        tmp_path, lambda k: [SetPlacement(1, "mec")], at_step_10, age_ms=150
+        tmp_path, lambda k: [SetPlacement(1, "mec")], at_step_10, age_ms=99
     )
     late = [d for d in decisions.rows if d.t_enter_ns >= 2000 * MS]
-    assert [d.k for d in late] == [19]  # 1905 + 150 ms
+    assert [d.k for d in late] == [19]  # 1905 + 99 ms
     assert late[0].status == "episode_ended" and late[0].end_ns is None
     assert late[0].row()["decision_ms"] == "" and late[0].actions == 0
     assert {s.k for s in sent} == set(range(1, 19))
@@ -299,7 +356,13 @@ def test_decisions_csv_has_a_row_per_decision(tmp_path: Path) -> None:
         "ok",
     )
     assert r["obs_age_ms"] == "45.000000"  # the reports of 1000 ms, at the end (1045 ms)
-    assert decisions.summary() == {"decisions": 19, "decision_mean_ms": round(40 / 19, 6)}
+    assert r["agent_wait_ms"] == "0.000000"
+    assert decisions.summary() == {
+        "decisions": 19,
+        "decision_mean_ms": round(40 / 19, 6),
+        "skipped_steps": 0,
+        "invalid_answers": 0,
+    }
 
 
 # -- per task ---------------------------------------------------------------------
@@ -369,9 +432,115 @@ def test_on_the_device_with_d_obs_the_inference_enters_late(tmp_path: Path) -> N
         assert r["status"] == "ok"
 
 
-def test_one_agent_on_a_host_is_busy_when_two_tasks_arrive_together(tmp_path: Path) -> None:
-    with pytest.raises(ActionError, match=r"agent 'ue-agent' is still deciding .* for task 0"):
-        run_per_task(tmp_path, "mec", target="mec")
+def test_one_agent_on_a_host_takes_two_tasks_that_arrive_together_in_turn(
+    tmp_path: Path,
+) -> None:
+    cosim, decisions, seen = run_per_task(tmp_path, "mec", target="mec")
+    assert len(seen) == len(decisions.rows) == 20  # every task decided, none in parallel
+    previous = None
+    for d in decisions.rows:
+        assert d.start_ns is not None and d.end_ns is not None
+        if previous is not None:
+            assert d.t_take_ns >= previous.end_ns  # one decision at a time
+            # a task that reached the agent while it was busy is taken when it is free
+            assert d.wait_ns == max(0, previous.end_ns - d.t_enter_ns)
+        previous = d
+    waits = [d.wait_ns for d in decisions.rows]
+    assert waits[0::2] == [0] * 10 and all(w > 0 for w in waits[1::2])  # the second of each pair
+    assert decisions.rows[1].wait_ns == decisions.rows[0].decision_ns == 15 * MS
+    jobs = cosim.sim.nodes["mec"].inferences
+    assert [j.job_id for j in jobs] == [d.decision_id for d in decisions.rows]
+    by_task = {d.task_id: d for d in decisions.rows}
+    for r in rows(tmp_path, TASKS.file):
+        d = by_task[int(r["task_id"])]
+        assert ms(r, "agent_wait_ms") == pytest.approx(d.wait_ns / MS)
+        assert ms(r, "decision_ms") == pytest.approx(d.decision_ns / MS)  # no d_obs, no d_action
+        assert ms(r, "leave_ms") == pytest.approx(
+            ms(r, "arrival_ms") + ms(r, "agent_wait_ms") + ms(r, "decision_ms")
+        )
+        if r["status"] == "ok":
+            parts = ["agent_wait_ms", "decision_ms", "upload_ms", "queue_ms"]
+            total = sum(ms(r, c) for c in [*parts, "exec_ms", "download_ms"])
+            assert total == pytest.approx(ms(r, "latency_ms"))
+
+
+def test_with_d_obs_a_task_waits_for_a_decision_still_on_its_way(tmp_path: Path) -> None:
+    """d_obs = 10 ms: the first task's inference enters at 1010 ms; the second waits for it."""
+    _, decisions, _ = run_per_task(tmp_path, "mec", target="mec", age_ms=10)
+    first, second = decisions.rows[:2]
+    assert (first.t_enter_ns, first.wait_ns, first.start_ns, first.end_ns) == (
+        1010 * MS,
+        0,
+        1010 * MS,
+        1025 * MS,
+    )
+    assert (second.t_enter_ns, second.wait_ns, second.t_take_ns) == (1010 * MS, 15 * MS, 1025 * MS)
+    for r in rows(tmp_path, TASKS.file):
+        assert ms(r, "decision_ms") == pytest.approx(10 + 15)  # d_obs + Δ, once taken
+
+
+def test_tasks_wait_for_a_busy_agent_in_fifo_order(tmp_path: Path) -> None:
+    """The example of the time model: Δ = 400 ms, d_obs = 10 ms, no node.
+
+    Two tasks arrive every 100 ms from 1000 ms; the agent takes one every
+    400 ms, so it decides three before the episode ends at 2000 ms.
+    """
+    cosim = make_cosim(tmp_path)
+    env = EdgeAgenticEnv(ScriptedBackend(), edge=cosim)
+    llm, seen = Calls(), []
+    sent: list[SentAction] = []
+    decisions = Decisions(env, sent, llm, 100)  # type: ignore[arg-type]
+    agent = Local("slow", {"llm": llm, "seen": seen})
+    scheduled = ScheduledAgent(agent, decision_ms=400)
+    tasks = TaskDecisions(env, scheduled, sent, llm, decisions)  # type: ignore[arg-type]
+    tasks.observe(1, Observation(t_ms=900, kpm={}, age_ms=10))
+    cosim.decide_per_task(tasks)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run()
+    cosim.finish(tmp_path, tmp_path)
+    got = [(d.t_dec_ns, d.t_enter_ns, d.wait_ns, d.t_take_ns, d.end_ns) for d in decisions.rows]
+    assert got == [
+        (1000 * MS, 1010 * MS, 0, 1010 * MS, 1410 * MS),
+        (1000 * MS, 1010 * MS, 400 * MS, 1410 * MS, 1810 * MS),
+        (1100 * MS, 1110 * MS, 700 * MS, 1810 * MS, 2210 * MS),
+    ]
+    assert tasks.count == len(seen) == 3  # the agent is asked only for the tasks it takes
+    assert {1410 * MS, 1810 * MS} <= {p.t_ns for p in ns3.pauses if p.reason == "wake"}
+    table = {r["task_id"]: r for r in rows(tmp_path, TASKS.file)}
+    first, second, third = (table[str(d.task_id)] for d in decisions.rows)
+    assert (ms(first, "leave_ms"), ms(first, "agent_wait_ms"), ms(first, "decision_ms")) == (
+        1410,
+        0,
+        410,
+    )
+    assert (ms(second, "leave_ms"), ms(second, "agent_wait_ms"), ms(second, "decision_ms")) == (
+        1810,
+        400,
+        410,
+    )
+    # Taken at 1810 ms, it would leave at 2210 ms, after the end.
+    assert (third["leave_ms"], third["agent_wait_ms"], third["status"]) == (
+        "",
+        "700.000000",
+        "unfinished",
+    )
+    never = [r for r in table.values() if r["action_id"] == ""]
+    assert len(never) == 17 and {r["agent_wait_ms"] for r in never} == {""}
+    (late,) = [s for s in sent if s.decision_id == 3]
+    assert (late.delays.agent_wait_ms, late.action.delay_ms) == (700, 1110)
+    assert cosim.applied_actions()[late.action_id].status == "episode_ended"
+
+
+def test_a_per_task_agent_that_only_looks_at_a_step_is_not_deciding(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    env = EdgeAgenticEnv(ScriptedBackend(), edge=cosim)
+    decisions = Decisions(env, [], Calls(), 100)  # type: ignore[arg-type]
+    agent = ScheduledAgent(Local("looker", {}), decision_ms=5)
+    obs = Observation(t_ms=0, kpm={})
+    assert not decisions.skip(1, obs, agent)
+    assert decisions.grid(1, obs, agent, [], 0) == []
+    assert decisions.rows == []  # no row, and it is not busy
+    assert decisions.free(("looker", None), 0)
 
 
 def test_instances_have_their_own_seeds() -> None:

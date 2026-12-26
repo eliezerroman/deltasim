@@ -280,11 +280,13 @@ class TaskDecisions:
     the edge at that instant. The agent decides on the newest observation the
     agents received, with ``edge`` replaced by that snapshot; before the first
     one, on an empty observation at t = 0. Its ``PlaceTask`` is checked, then
-    sent through :meth:`EdgeAgenticEnv.dispatch`, which adds d_obs, Δ and
-    d_action to its delay (deltasim.timing). With ``runs_on: device`` the
-    instance of the task's UE decides. Δ comes from ``decisions``
-    (deltasim.decisions); a decision whose inference enters its node after
-    the arrival (d_obs > 0) is sent from there, and this returns None.
+    sent through :meth:`EdgeAgenticEnv.dispatch`, which adds d_obs, the wait
+    for the agent, Δ and d_action to its delay (deltasim.timing). With
+    ``runs_on: device`` the instance of the task's UE decides. When and how
+    long comes from ``decisions`` (deltasim.decisions): a task that reaches a
+    busy agent waits in its queue, and the agent is asked when it takes the
+    task, still on the observation of the arrival. A decision sent after the
+    arrival makes this return None.
 
     Args:
         env: the episode's environment.
@@ -334,10 +336,27 @@ class TaskDecisions:
         obs = replace(self.delivered, edge=view)
         agent = self.scheduled.instances.get(task.imsi, self.agent)
         assert isinstance(agent, TaskAgent), "checked in __init__"
+        k = self.k
+        scheduled = self.scheduled
+        if scheduled.decision_ms != self.decision_ms:
+            scheduled = replace(scheduled, decision_ms=self.decision_ms)
+
+        def ask() -> tuple[PlaceTask, float]:
+            return self._ask(agent, task, obs, k)
+
+        sent = self.decisions.arrive(k, obs, scheduled, task, ask)
+        if sent is not None:
+            self.sent.append(sent)
+        return sent
+
+    def _ask(
+        self, agent: TaskAgent, task: TaskView, obs: Observation, k: int
+    ) -> tuple[PlaceTask, float]:
+        """Call ``decide_task`` and check its answer; return it and the wall time it took."""
         name = agent.name
         where = f"for task {task.task_id} at t={task.arrival_ms:g} ms"
         if self.llm is not None:
-            self.llm.at(self.k, task.arrival_ms, task.task_id)
+            self.llm.at(k, task.arrival_ms, task.task_id)
         self.decisions.begin(name)
         t0 = time.perf_counter()
         try:
@@ -365,14 +384,8 @@ class TaskDecisions:
             )
         if problem:
             raise ActionError(f"agent '{name}' returned {answer!r} {where}: {problem}")
-        scheduled = self.scheduled
-        if scheduled.decision_ms != self.decision_ms:
-            scheduled = replace(scheduled, decision_ms=self.decision_ms)
-        sent = self.decisions.task(self.k, obs, scheduled, answer, task, wall)
-        if sent is not None:
-            self.sent.append(sent)
         self.count += 1
-        return sent
+        return answer, wall
 
 
 def run_episode(
@@ -434,6 +447,8 @@ def run_episode(
                 for s in scheduled:
                     if not s.due(k) or s.runs_on == DEVICE:
                         continue  # an agent on every UE decides only the tasks of its UE
+                    if decisions.skip(k, delivered, s):
+                        continue  # still deciding: the step is skipped (ADR-0003, decision 2)
                     decisions.begin(s.agent.name)
                     t0 = time.perf_counter()
                     decided = decide(s.agent, delivered, n_ues, env.edge, per_task_name)

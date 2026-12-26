@@ -1,44 +1,60 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The decisions of an episode and their decision time Δ (F3, ADR-0003 decisions 3 to 5).
+"""The decisions of an episode and their decision time Δ (F3, ADR-0003 decisions 2 to 5).
 
 A decision is one call of an agent's ``decide`` at a decision instant, or of
-``decide_task`` at a task's arrival. Its Δ is the agent's fixed
-``decision_ms``, or, with ``decision_ms: profile``, the time of the tokens
-of its LLM calls on the hardware of its LLM profile, plus the wait in the
-queue of the node it runs on (``runs_on``):
+``decide_task`` for a task. Its Δ is the agent's fixed ``decision_ms``, or,
+with ``decision_ms: profile``, the time of the tokens of its LLM calls on
+the hardware of its LLM profile, plus the wait in the queue of the node it
+runs on (``runs_on``):
 
     t_enter = t_dec + d_obs                         the observation reaches the agent
+    t_take  = t_enter + agent wait                  the agent takes it (below)
     Δ_inf   = calls·t_0 + Σn_in/r_p + Σn_out/r_d    deltasim.edge.inference
     Δ       = t_queue + Δ_inf
-    t_apply = t_dec + agent delay + d_obs + Δ + d_action   (deltasim.timing)
+    t_apply = t_dec + agent delay + d_obs + agent wait + Δ + d_action   (deltasim.timing)
 
 n_in and n_out are the ``usage`` of the cached answers, so Δ is the same on
 any machine and in a replay. A decision without LLM calls has Δ = 0 and
 occupies no node.
 
+An agent decides one thing at a time, from t_take to the end of its
+decision, and a decision in progress always finishes (ADR-0003, decision 2):
+
+* at a decision instant, a step whose observation reaches the agent before
+  its previous decision ends is skipped: the agent is not called, and the
+  step is a row with status ``busy``. When free, it decides at its next step;
+* a task that reaches the agent (at its arrival + d_obs) while it is busy
+  waits in the agent's FIFO queue, with the edge as it was at the arrival,
+  and the agent takes it when free: t_take = max(arrival + d_obs, t_free).
+  ``decide_task`` is called then, so a task still waiting at the end of the
+  episode costs no LLM call. With ``runs_on: device`` each UE's instance has
+  its own queue.
+
+A per-task agent decides its tasks; its ``decide`` at a decision instant is
+a decision only when it returns actions or asks the LLM, and it is not
+called while the agent is busy with a task.
+
 The inference of an agent that runs on a node is a job in that node's FIFO
-queue, beside the tasks (deltasim.edge.node), from t_enter. Without
+queue, beside the tasks (deltasim.edge.node), from t_take. Without
 ``runs_on`` there is no queue (t_queue = 0), and the energy of the inference
 is only in ``decisions.csv``. With d_obs > 0, t_enter comes after the
 decision instant: the job is queued in a pause ns-3 is woken for
 (``EdgeCoSim.schedule``) and the decision's actions are sent from there,
 with the same t_apply. A ``SetLteSplit`` of such a decision would reach
 ns-3 after the pause it was decided at, which the ns-3 side does not take,
-so it stops the episode.
+so it stops the episode, and so does a d_obs as long as the period of such
+an agent (whether it is busy at its next step is then not known).
 
-An agent still deciding when its next decision starts (an overlap) stops the
-episode: a busy agent that skips or queues its decisions is a later step of
-F3 (ADR-0003, decision 2).
-
-Every decision of every agent is a row of ``decisions.csv``
-(deltasim.outputs.schema.DECISIONS).
+Every decision of every agent, and every skipped step, is a row of
+``decisions.csv`` (deltasim.outputs.schema.DECISIONS).
 """
 
 from __future__ import annotations
 
 import csv
 import sys
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -150,7 +166,11 @@ class DecisionCost:
 
 @dataclass
 class Decision:
-    """One decision, filled in as the episode runs; a row of ``decisions.csv``."""
+    """One decision, filled in as the episode runs; a row of ``decisions.csv``.
+
+    A skipped step is a row too, with status ``busy``: no calls, no start
+    and no end.
+    """
 
     decision_id: int
     agent: str
@@ -162,6 +182,7 @@ class Decision:
     t_obs_ns: int
     d_obs_ns: int
     calls: Sequence[LlmCall] = ()
+    wait_ns: int = 0
     fixed_ms: float | None = None
     cost: InferenceCost | None = None
     start_ns: int | None = None
@@ -178,9 +199,14 @@ class Decision:
         return self.t_dec_ns + self.d_obs_ns
 
     @property
+    def t_take_ns(self) -> int:
+        """When the agent takes the decision: t_enter + the wait for the agent."""
+        return self.t_enter_ns + self.wait_ns
+
+    @property
     def decision_ns(self) -> int | None:
         """Δ, or None for a decision whose inference never entered its node."""
-        return None if self.end_ns is None else self.end_ns - self.t_enter_ns
+        return None if self.end_ns is None else self.end_ns - self.t_take_ns
 
     @property
     def where(self) -> str:
@@ -193,7 +219,7 @@ class Decision:
         cost, calls = self.cost, self.calls
         queue = None
         if cost is not None and self.start_ns is not None:
-            queue = self.start_ns - self.t_enter_ns
+            queue = self.start_ns - self.t_take_ns
         values: dict[str, object] = {
             "decision_id": self.decision_id,
             "agent": self.agent,
@@ -204,6 +230,7 @@ class Decision:
             "t_dec_ms": _ms(self.t_dec_ns),
             "t_obs_ms": _ms(self.t_obs_ns),
             "t_enter_ms": _ms(self.t_enter_ns),
+            "agent_wait_ms": "" if self.status == BUSY else _ms(self.wait_ns),
             "start_ms": _ms(self.start_ns),
             "end_ms": _ms(self.end_ns),
             "queue_ms": _ms(queue),
@@ -233,13 +260,41 @@ def _energy(d: Decision) -> float:
     return d.cost.incremental_energy_j if d.cost.exec_ns else 0.0
 
 
+BUSY = "busy"
+"""The status of a skipped step: the agent was still deciding (ADR-0003, decision 2)."""
+
+Key = tuple[str, int | None]
+"""Who decides one thing at a time: an agent, or its instance on one UE."""
+
+Ask = Callable[[], tuple[PlaceTask, float]]
+"""Calls ``decide_task`` for one task; returns the answer and the wall time it took."""
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    """A task that reached a busy agent, waiting in its queue."""
+
+    k: int
+    obs: Observation
+    s: ScheduledAgent
+    task: TaskView
+    ask: Ask
+    arrival_ns: int
+
+    @property
+    def ready_ns(self) -> int:
+        """When the task and the observation reach the agent: arrival + d_obs."""
+        return self.arrival_ns + delay_ns(self.obs.age_ms)
+
+
 class Decisions:
-    """The decisions of one episode: Δ of each, the jobs on the nodes, and their rows.
+    """The decisions of one episode: Δ of each, who is busy, the jobs on the nodes, the rows.
 
     Args:
         env: the episode's environment (``dispatch``, and its edge model).
         sent: the episode's list of sent actions; actions sent after their
-            decision instant (d_obs > 0 on a node) are added here.
+            decision instant (d_obs > 0 on a node, or a task that waited)
+            are added here.
         llm: the run's LLM service, whose calls each decision takes; None
             without an ``llm`` section.
         control_period_ms: T, for the decision instant k·T + 5 ms without the edge.
@@ -257,8 +312,11 @@ class Decisions:
         self.llm = llm
         self.period_ms = control_period_ms
         self.rows: list[Decision] = []
-        self._busy: dict[tuple[str, int | None], Decision] = {}
+        self._busy: dict[Key, Decision] = {}  # the last decision each agent took
+        self._pending: dict[Key, Decision | _Waiting] = {}  # to start at a later pause
+        self._queue: dict[Key, deque[_Waiting]] = {}
         self._warned: set[str] = set()
+        self._warned_busy: set[str] = set()
 
     @property
     def outside_fit(self) -> int:
@@ -269,7 +327,82 @@ class Decisions:
         if self.llm is not None:
             self.llm.take_calls(agent)
 
+    def free(self, key: Key, t_ns: int) -> bool:
+        """Whether ``key`` can take, at ``t_ns``, a decision whose observation reaches it then.
+
+        Not while a decision of it waits for a later pause, or a task waits
+        in its queue, or its last decision ends after ``t_ns``.
+        """
+        if key in self._pending or self._queue.get(key):
+            return False
+        before = self._busy.get(key)
+        return before is None or before.end_ns is None or before.end_ns <= t_ns
+
     # -- at a decision instant ------------------------------------------------------
+
+    def _grid_t_dec(self, k: int) -> int:
+        edge = self.env.edge
+        grid_ns = edge.last_grid_ns if edge is not None else None
+        if grid_ns is not None:
+            return grid_ns
+        return k * self.period_ms * NS_PER_MS + round(DECISION_OFFSET_MS * NS_PER_MS)
+
+    def skip(self, k: int, delivered: Observation, s: ScheduledAgent) -> bool:
+        """Whether ``s``, due at step ``k``, is still busy when the step's observation reaches it.
+
+        Then it is not called. The step of an agent that decides per step is
+        a row with status ``busy``; a per-task agent, busy with its tasks,
+        just misses the step.
+        """
+        name = s.agent.name
+        key = (name, None)
+        t_dec = self._grid_t_dec(k)
+        d_obs = delay_ns(delivered.age_ms)
+        pending = self._pending.get(key)
+        per_task = s.agent.decision_mode == "per_task"
+        if isinstance(pending, Decision) and not per_task:
+            raise ActionError(
+                f"agent '{name}' runs on '{s.runs_on}', and the observation of step {k} "
+                f"reaches it {d_obs / NS_PER_MS:g} ms late, not less than its period: its "
+                f"decision {pending.where} has not yet entered the queue of '{s.runs_on}', so "
+                "whether it is busy now is not known. Not modelled; lengthen period_ms "
+                "beyond the delay, or shorten the delay"
+            )
+        if self.free(key, t_dec + d_obs):
+            return False
+        if per_task:
+            return True
+        before = self._busy[key]
+        assert before.end_ns is not None, "free otherwise"
+        d = Decision(
+            decision_id=len(self.rows) + 1,
+            agent=name,
+            k=k,
+            task_id=None,
+            imsi=None,
+            node=s.runs_on,
+            t_dec_ns=t_dec,
+            t_obs_ns=round(delivered.t_ms * NS_PER_MS),
+            d_obs_ns=d_obs,
+            status=BUSY,
+            reasons=[
+                f"busy with decision {before.decision_id} {before.where} until "
+                f"t={_ms_text(before.end_ns)} ms"
+            ],
+        )
+        self.rows.append(d)
+        if name not in self._warned_busy:
+            self._warned_busy.add(name)
+            print(
+                f"warning: agent '{name}' is still deciding (decision {before.decision_id}, "
+                f"until t={_ms_text(before.end_ns)} ms) when its observation of step {k} "
+                f"reaches it, at t={_ms_text(d.t_enter_ns)} ms, so it skips that step: a busy "
+                "agent skips the steps that come while it decides (ADR-0003, decision 2). "
+                "decisions.csv marks every skipped step (status busy); this warning is not "
+                "repeated in the episode",
+                file=sys.stderr,
+            )
+        return True
 
     def grid(
         self,
@@ -280,15 +413,16 @@ class Decisions:
         wall_s: float,
     ) -> list[SentAction]:
         """The actions ``s`` decided at step ``k`` to send now; the rest are sent later."""
+        name = s.agent.name
+        calls = self._calls(name)
+        if s.agent.decision_mode == "per_task" and not actions and not calls:
+            return []  # it only looked: not a decision
         edge = self.env.edge
-        grid_ns = edge.last_grid_ns if edge is not None else None
-        t_dec = grid_ns if grid_ns is not None else k * self.period_ms * NS_PER_MS
-        if grid_ns is None:
-            t_dec += round(DECISION_OFFSET_MS * NS_PER_MS)
-        d = self._new(s, k, None, None, t_dec, delivered, wall_s)
+        d = self._new(s, k, None, None, self._grid_t_dec(k), delivered, wall_s, calls)
+        key = (name, None)
         if s.cost is None:
+            self._occupy(d, key)
             return self._send(d, s, delivered, actions)
-        key = (d.agent, None)
         if s.runs_on is None or d.d_obs_ns == 0:
             self._enter(d, key)
             return self._send(d, s, delivered, actions)
@@ -304,6 +438,7 @@ class Decisions:
         assert edge is not None, "runs_on needs the edge (checked by the loader)"
 
         def later() -> list[Request]:
+            del self._pending[key]
             self._enter(d, key)
             sent = self._send(d, s, delivered, actions)
             placements = [x for x in sent if isinstance(x.action, SetPlacement)]
@@ -311,48 +446,118 @@ class Decisions:
             if placements:
                 edge.place(placements, t_dec_ns=d.t_dec_ns)
             self.sent.extend(sent)
-            return []
+            return self._advance(key)
 
+        self._pending[key] = d
         if not edge.schedule(d.t_enter_ns, later):
             self._ended(d)
         return []
 
-    # -- at a task's arrival --------------------------------------------------------
+    # -- for a task -----------------------------------------------------------------
 
-    def task(
-        self,
-        k: int,
-        obs: Observation,
-        s: ScheduledAgent,
-        answer: PlaceTask,
-        task: TaskView,
-        wall_s: float,
+    def arrive(
+        self, k: int, obs: Observation, s: ScheduledAgent, task: TaskView, ask: Ask
     ) -> SentAction | None:
-        """The ``PlaceTask`` to send now, or None when it is sent later, at t_dec + d_obs."""
+        """A task arrives: the ``PlaceTask`` to send now, or None when it is sent later.
+
+        Later: at t_enter (d_obs > 0 on a node), or when the agent, busy now,
+        takes the task from its queue. ``ask`` calls the agent.
+        """
+        key = (s.agent.name, task.imsi if s.runs_on == DEVICE else None)
+        w = _Waiting(k, obs, s, task, ask, round(task.arrival_ms * NS_PER_MS))
+        if self.free(key, w.ready_ns):
+            return self._decide(w, key)
+        self._queue.setdefault(key, deque()).append(w)
+        taken = self._advance(key)
+        assert not taken, "a task that waits is taken after its arrival"
+        return None
+
+    def _decide(self, w: _Waiting, key: Key) -> SentAction | None:
+        """``w``, taken by a free agent at its arrival (t_dec: the edge is paused there)."""
         edge = self.env.edge
         assert edge is not None, "deciding per task needs the edge"
-        arrival_ns = round(task.arrival_ms * NS_PER_MS)  # t_dec: the edge is paused there
-        d = self._new(s, k, task.task_id, task.imsi, arrival_ns, obs, wall_s)
+        s, task = w.s, w.task
+        answer, wall = w.ask()
+        calls = self._calls(s.agent.name)
+        d = self._new(s, w.k, task.task_id, task.imsi, w.arrival_ns, w.obs, wall, calls)
         if s.cost is None:
-            (sent,) = self._send(d, s, obs, [answer])
+            self._occupy(d, key)
+            (sent,) = self._send(d, s, w.obs, [answer])
             return sent
-        key = (d.agent, task.imsi if s.runs_on == DEVICE else None)
         if s.runs_on is None or d.d_obs_ns == 0:
             self._enter(d, key)
-            (sent,) = self._send(d, s, obs, [answer])
+            (sent,) = self._send(d, s, w.obs, [answer])
             return sent
 
         def later() -> list[Request]:
+            del self._pending[key]
             self._enter(d, key)
-            (sent,) = self._send(d, s, obs, [answer])
+            (sent,) = self._send(d, s, w.obs, [answer])
             self.sent.append(sent)
-            return list(edge.decided(task.task_id, sent))
+            return [*edge.decided(task.task_id, sent), *self._advance(key)]
 
+        self._pending[key] = d
         if not edge.schedule(d.t_enter_ns, later):
             self._ended(d)
         return None
 
+    def _advance(self, key: Key) -> list[Request]:
+        """Take the tasks waiting for ``key`` that it can take now; schedule the next.
+
+        The agent takes the next task at max(its arrival + d_obs, the end of
+        the agent's last decision), at a pause ns-3 is woken for. A task it
+        would take at or after the end of the episode is never decided.
+        """
+        edge = self.env.edge
+        requests: list[Request] = []
+        queue = self._queue.get(key)
+        while queue and key not in self._pending:
+            assert edge is not None, "deciding per task needs the edge"
+            head = queue[0]
+            before = self._busy.get(key)
+            t_free = before.end_ns if before is not None and before.end_ns is not None else 0
+            t_take = max(head.ready_ns, t_free)
+            now = edge.now_ns
+            if t_take < now:
+                raise RuntimeError(
+                    f"task {head.task.task_id} would be taken at {t_take} ns, before now"
+                )
+            if t_take == now:
+                queue.popleft()
+                requests += self._take(head, key)
+                continue
+
+            def take(head: _Waiting = head, queue: deque[_Waiting] = queue) -> list[Request]:
+                del self._pending[key]
+                assert queue[0] is head, "the queue is FIFO"
+                queue.popleft()
+                return [*self._take(head, key), *self._advance(key)]
+
+            self._pending[key] = head  # what the agent does next is settled at t_take
+            edge.schedule(t_take, take)  # never, if at or after the end of the episode
+        return requests
+
+    def _take(self, w: _Waiting, key: Key) -> list[Request]:
+        """The agent takes ``w`` from its queue now; the task leaves after Δ."""
+        edge = self.env.edge
+        assert edge is not None, "deciding per task needs the edge"
+        s, task = w.s, w.task
+        answer, wall = w.ask()
+        calls = self._calls(s.agent.name)
+        wait = edge.now_ns - w.ready_ns
+        d = self._new(s, w.k, task.task_id, task.imsi, w.arrival_ns, w.obs, wall, calls, wait)
+        if s.cost is None:
+            self._occupy(d, key)
+        else:
+            self._enter(d, key)
+        (sent,) = self._send(d, s, w.obs, [answer])
+        self.sent.append(sent)
+        return list(edge.decided(task.task_id, sent))
+
     # -- the parts ------------------------------------------------------------------
+
+    def _calls(self, agent: str) -> list[LlmCall]:
+        return self.llm.take_calls(agent) if self.llm is not None else []
 
     def _new(
         self,
@@ -363,6 +568,8 @@ class Decisions:
         t_dec_ns: int,
         obs: Observation,
         wall_s: float,
+        calls: Sequence[LlmCall],
+        wait_ns: int = 0,
     ) -> Decision:
         name = s.agent.name
         node = None
@@ -373,7 +580,6 @@ class Decisions:
             node = ue_node(imsi)
         elif s.runs_on is not None:
             node = s.runs_on
-        calls = self.llm.take_calls(name) if self.llm is not None else []
         d = Decision(
             decision_id=len(self.rows) + 1,
             agent=name,
@@ -385,6 +591,7 @@ class Decisions:
             t_obs_ns=round(obs.t_ms * NS_PER_MS),
             d_obs_ns=delay_ns(obs.age_ms),
             calls=calls,
+            wait_ns=wait_ns,
             wall_s=wall_s,
         )
         invalid = [f"call {i}: {c.invalid}" for i, c in enumerate(calls, 1) if c.invalid]
@@ -394,8 +601,8 @@ class Decisions:
         self.rows.append(d)
         if s.cost is None:
             d.fixed_ms = s.decision_ms
-            d.start_ns = d.t_enter_ns
-            d.end_ns = d.t_enter_ns + delay_ns(s.decision_ms)
+            d.start_ns = d.t_take_ns
+            d.end_ns = d.t_take_ns + delay_ns(s.decision_ms)
             return d
         d.cost = s.cost.inference(calls, name, d.where)
         if s.cost.outside_fit(calls):
@@ -412,27 +619,28 @@ class Decisions:
                 )
         return d
 
-    def _enter(self, d: Decision, key: tuple[str, int | None]) -> None:
-        """The inference of ``d`` starts at t_enter: queued on its node, if it has one."""
-        assert d.cost is not None
+    def _occupy(self, d: Decision, key: Key) -> None:
+        """``key`` decides ``d`` until its end; it was free at t_take."""
         before = self._busy.get(key)
-        if before is not None and before.end_ns is not None and d.t_enter_ns < before.end_ns:
-            on = f" on UE {key[1]}" if key[1] is not None else ""
-            raise ActionError(
-                f"agent '{d.agent}'{on} is still deciding (decision {before.decision_id}, "
-                f"{before.where}, until t={_ms_text(before.end_ns)} ms) when its decision "
-                f"{d.where} starts, at t={_ms_text(d.t_enter_ns)} ms. An agent busy when its "
-                "next decision starts is not modelled yet (ADR-0003, decision 2): lengthen "
-                "the agent's period_ms, or give it a faster LLM profile"
+        if before is not None and before.end_ns is not None and d.t_take_ns < before.end_ns:
+            raise RuntimeError(
+                f"decision {d.decision_id} of agent '{d.agent}' starts at {d.t_take_ns} ns, "
+                f"while its decision {before.decision_id} runs until {before.end_ns} ns"
             )
+        self._busy[key] = d
+
+    def _enter(self, d: Decision, key: Key) -> None:
+        """The inference of ``d`` starts at t_take: queued on its node, if it has one."""
+        assert d.cost is not None
+        t_take = d.t_take_ns
         if d.node is None or d.cost.exec_ns == 0:
-            d.start_ns, d.end_ns = d.t_enter_ns, d.t_enter_ns + d.cost.exec_ns
+            d.start_ns, d.end_ns = t_take, t_take + d.cost.exec_ns
         else:
             edge = self.env.edge
             assert edge is not None, "runs_on needs the edge (checked by the loader)"
-            if edge.now_ns != d.t_enter_ns:
+            if edge.now_ns != t_take:
                 raise RuntimeError(
-                    f"decision {d.decision_id} enters at {d.t_enter_ns} ns, but the edge is "
+                    f"decision {d.decision_id} enters at {t_take} ns, but the edge is "
                     f"at {edge.now_ns} ns"
                 )
             admission = edge.submit_inference(
@@ -444,7 +652,7 @@ class Decisions:
                     f"inference ({admission.reason}: the battery is at its minimum)"
                 )
             d.start_ns, d.end_ns = admission.start_ns, admission.end_ns
-        self._busy[key] = d
+        self._occupy(d, key)
 
     def _send(
         self,
@@ -458,7 +666,15 @@ class Decisions:
         else:
             assert d.decision_ns is not None
             decision_ms = d.decision_ns / NS_PER_MS
-        sent = self.env.dispatch(d.k, obs, d.agent, decision_ms, actions, decision_id=d.decision_id)
+        sent = self.env.dispatch(
+            d.k,
+            obs,
+            d.agent,
+            decision_ms,
+            actions,
+            decision_id=d.decision_id,
+            agent_wait_ms=d.wait_ns / NS_PER_MS,
+        )
         d.actions = len(sent)
         return sent
 
@@ -473,8 +689,10 @@ class Decisions:
         """The episode's decision columns of ``summary.csv``."""
         deltas = [d.decision_ns for d in self.rows if d.decision_ns is not None]
         return {
-            "decisions": len(self.rows),
+            "decisions": sum(d.status != BUSY for d in self.rows),
             "decision_mean_ms": round(sum(deltas) / len(deltas) / NS_PER_MS, 6) if deltas else None,
+            "skipped_steps": sum(d.status == BUSY for d in self.rows),
+            "invalid_answers": sum(d.status == "invalid" for d in self.rows),
         }
 
 

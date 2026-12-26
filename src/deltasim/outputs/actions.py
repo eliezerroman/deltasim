@@ -146,6 +146,7 @@ def write_actions(
                     task_class,
                     task_id,
                     "" if s.decision_id is None else s.decision_id,
+                    format_delay(d.agent_wait_ms),
                 ]
             )
     to_ns3 = {s.action_id for s in sent if not isinstance(s.action, EDGE_ACTIONS)}

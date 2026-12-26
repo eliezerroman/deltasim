@@ -132,6 +132,7 @@ def make_backend(
             resolved.control_period_ms,
             edge=edge,
             pause_handler=pause_handler,
+            pending=getattr(pause_handler, "pending", None),
         )
     from deltasim.backends.replay import ReplayBackend
 

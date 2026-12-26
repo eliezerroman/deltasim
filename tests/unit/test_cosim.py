@@ -44,7 +44,15 @@ from deltasim.edge.sources import Sourced
 from deltasim.env import EdgeAgenticEnv
 from deltasim.outputs.schema import ACTIONS, EDGE_STATE, EDGE_SUMMARY_COLUMNS, SUMMARY, TASKS
 from deltasim.timing import Delays, SentAction
-from deltasim.types import Action, EdgeView, Observation, SetPlacement, StepResult
+from deltasim.types import (
+    Action,
+    EdgeView,
+    Observation,
+    PlaceTask,
+    SetPlacement,
+    StepResult,
+    TaskView,
+)
 from tests.conftest import CONFIGS
 from tests.unit.test_edge_config import EDGE, experiment
 from tests.unit.test_runner import ScriptedBackend
@@ -153,6 +161,11 @@ class FakeNs3:
             if reason == "grid":
                 k += 1
                 yield k, now
+                # What the runner scheduled at this grid pause, as Ns3Backend.step writes it.
+                for r in link.check(self.cosim.pending()):
+                    assert isinstance(r, Wake)
+                    self.requests.append(r)
+                    wakes.add(r.t_ns)
         self._write_transfers()
 
     def _write_pause(self, pause: Pause) -> None:
@@ -688,3 +701,117 @@ def test_with_the_edge_off_there_are_no_edge_files(
         (row,) = csv.DictReader(fh)
     assert [row[c] for c in EDGE_SUMMARY_COLUMNS] == [""] * 5
     assert json.loads((run_dir / "manifest.json").read_text())["edge"] is None
+
+
+# -- what runs at a scheduled instant (F3) -----------------------------------------------
+
+
+def test_scheduled_callbacks_run_at_their_pause(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ran: list[tuple[str, int]] = []
+
+    def at(name: str) -> Callable[[], list[Request]]:
+        def fn() -> list[Request]:
+            ran.append((name, cosim.now_ns))
+            if name == "first":  # scheduling from inside the handler works too
+                assert cosim.schedule(cosim.now_ns + 7 * MS, at("nested"))
+            return []
+
+        return fn
+
+    def decide(k: int, now: int) -> list[SetPlacement]:
+        if k == 3:
+            assert cosim.last_grid_ns == now == 305 * MS
+            assert cosim.schedule(now + 42 * MS, at("first"))
+            assert cosim.schedule(now + 42 * MS, at("second"))  # same instant: in order
+            assert not cosim.schedule(END_NS, at("never"))  # at the end: not scheduled
+        return []
+
+    ns3.run(decide)
+    assert ran == [("first", 347 * MS), ("second", 347 * MS), ("nested", 354 * MS)]
+    wake_pauses = [p.t_ns for p in ns3.pauses if p.reason == "wake"]
+    assert 347 * MS in wake_pauses and 354 * MS in wake_pauses
+    assert [r for r in ns3.requests if isinstance(r, Wake)].count(Wake(347 * MS)) == 1
+
+
+def test_a_callback_ns3_never_paused_for_is_an_error(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    cosim.reset(1)
+    cosim(Pause(1, 105 * MS, "grid", ()))
+    cosim.schedule(150 * MS, lambda: [])
+    cosim.pending()  # ns-3 is told, but pauses later than asked
+    with pytest.raises(EdgeProtocolError, match="scheduled at 150000000 ns, but ns-3 did not"):
+        cosim(Pause(2, 205 * MS, "grid", ()))
+    with pytest.raises(ValueError, match="before now"):
+        cosim.schedule(100 * MS, lambda: [])
+
+
+def test_inference_jobs_show_in_edge_state(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    ns3 = FakeNs3(cosim, tmp_path)
+
+    def decide(k: int, now: int) -> list[SetPlacement]:
+        if k <= 4:  # 50 ms of inference on mec at each of the first four grid pauses
+            admission = cosim.submit_inference("mec", k, 50 * MS, power_w=10.0)
+            assert (admission.start_ns, admission.end_ns) == (now, now + 50 * MS)
+        return every_ue_to("mec")(k, now)
+
+    ns3.run(decide)
+    finish(cosim, tmp_path)
+    mec = [r for r in state_rows(tmp_path) if r["node"] == "mec"]
+    assert [float(r["inference_utilization"]) for r in mec[1:6]] == pytest.approx(
+        [50 / (2 * 100)] * 4 + [0.0]
+    )
+    assert float(mec[-1]["inference_energy_j"]) == pytest.approx(4 * 10.0 * 0.050)
+    ue = [r for r in state_rows(tmp_path) if r["node"] == "ue-1"]
+    assert {r["inference_utilization"] for r in ue} == {"0.000000"}
+    with pytest.raises(ValueError, match="no node 'edge'"):
+        cosim.submit_inference("edge", 9, MS, 1.0)
+
+
+def test_a_per_task_decision_can_be_sent_after_the_arrival(tmp_path: Path) -> None:
+    """The decider answers None and sends the PlaceTask 20 ms later, from a callback."""
+    cosim = make_cosim(tmp_path)
+    ids = iter(range(1, 100))
+
+    def decide(task: TaskView, view: EdgeView) -> None:
+        arrival = round(task.arrival_ms * MS)
+
+        def later() -> Sequence[Request]:
+            action = PlaceTask(task.task_id, "mec", delay_ms=25)
+            sent = SentAction(0, "per-task", action, Delays(agent_ms=25), next(ids))
+            return cosim.decided(task.task_id, sent)
+
+        assert cosim.schedule(arrival + 20 * MS, later)
+
+    cosim.decide_per_task(decide)
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run()
+    outcome, rows = finish(cosim, tmp_path)
+    assert outcome.problems == []
+    arrivals = {t.task_id: t.arrival_ns for t in cosim.tasks}
+    sends = {r.task_id: r.t_ns for r in ns3.requests if isinstance(r, Send)}
+    assert sends == {i: t + 25 * MS for i, t in arrivals.items() if t + 20 * MS < END_NS}
+    assert [int(r["task_id"]) for r in rows] == sorted(arrivals)  # in id order
+    assert {r["decision_ms"] for r in rows if r["status"] == "ok"} == {"25.000000"}
+    with pytest.raises(ValueError, match="task 0 is not waiting for its decision"):
+        cosim.decided(0, SentAction(0, "x", PlaceTask(0, "mec"), Delays(), 99))
+
+
+def test_a_task_still_undecided_at_the_end_is_unfinished(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path)
+    cosim.decide_per_task(lambda task, view: None)  # never sent
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run()
+    outcome, rows = finish(cosim, tmp_path)
+    assert outcome.problems == []
+    assert len(rows) == 20
+    for r in rows:
+        assert (r["status"], r["target"], r["action_id"], r["leave_ms"]) == (
+            "unfinished",
+            "",
+            "",
+            "",
+        )
+        assert r["d_in_bytes"] != "" and r["arrival_ms"] != ""

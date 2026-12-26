@@ -488,21 +488,36 @@ EDGE_STATE = TableSchema(
         Column("node_kind", "str", "", "`ue` (a UE's own node) or `host`."),
         Column("node", "str", "", "`ue-<imsi>` or the host's name."),
         Column("slots", "int", "", "Tasks the node runs at once (c)."),
-        Column("busy_slots", "int", "", "Slots running a task at this instant."),
-        Column("queued", "int", "", "Tasks waiting for a slot at this instant."),
+        Column(
+            "busy_slots",
+            "int",
+            "",
+            "Slots running a task, or an agent's inference, at this instant.",
+        ),
+        Column(
+            "queued",
+            "int",
+            "",
+            "Tasks and inferences waiting for a slot at this instant.",
+        ),
         Column(
             "utilization",
             "float",
             "",
-            "Mean share of busy slots since the previous row (busy time / (c·Δt)).",
+            "Mean share of busy slots since the previous row (busy time / (c·Δt)), "
+            "inferences included.",
         ),
         Column(
             "in_system_mean",
             "float",
             "",
-            "Mean number of tasks on the node, running or waiting, since the previous row.",
+            "Mean number of tasks and inferences on the node, running or waiting, since the "
+            "previous row.",
         ),
-        _j_col("energy_j", "Energy of the node since time 0: idle power plus every task's."),
+        _j_col(
+            "energy_j",
+            "Energy of the node since time 0: idle power plus every task's and inference's.",
+        ),
         Column(
             "soc",
             "float",
@@ -511,12 +526,25 @@ EDGE_STATE = TableSchema(
             "empty without a battery.",
         ),
         Column("available", "bool", "", "`false` once the battery is at its minimum."),
+        Column(
+            "inference_utilization",
+            "float",
+            "",
+            "The part of `utilization` that is the inference of an agent that runs on the "
+            "node (`runs_on`); 0 without one.",
+        ),
+        _j_col(
+            "inference_energy_j",
+            "Energy above idle of the inferences on the node since time 0 (part of `energy_j`).",
+        ),
     ),
     intro=(
         "Written with the edge on. The state of every node of the edge model (the UEs\n"
         "that generate tasks, and the hosts) sampled at every decision instant. The\n"
         "two means cover the period since the previous row, so over an episode\n"
-        "`in_system_mean` and `tasks.csv` agree by Little's law."
+        "`in_system_mean` and `tasks.csv` agree by Little's law when no agent runs on\n"
+        "the node. An agent that runs on a node (`runs_on`) queues the inference of\n"
+        "each decision there, in the same queue as the tasks (`decisions.csv`)."
     ),
 )
 

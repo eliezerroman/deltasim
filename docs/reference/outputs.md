@@ -210,7 +210,9 @@ in [edge models](edge-models.md).
 Written with the edge on. The state of every node of the edge model (the UEs
 that generate tasks, and the hosts) sampled at every decision instant. The
 two means cover the period since the previous row, so over an episode
-`in_system_mean` and `tasks.csv` agree by Little's law.
+`in_system_mean` and `tasks.csv` agree by Little's law when no agent runs on
+the node. An agent that runs on a node (`runs_on`) queues the inference of
+each decision there, in the same queue as the tasks (`decisions.csv`).
 
 | Column | Type | Unit | Meaning |
 | --- | --- | --- | --- |
@@ -219,13 +221,15 @@ two means cover the period since the previous row, so over an episode
 | node_kind | str | | `ue` (a UE's own node) or `host`. |
 | node | str | | `ue-<imsi>` or the host's name. |
 | slots | int | | Tasks the node runs at once (c). |
-| busy_slots | int | | Slots running a task at this instant. |
-| queued | int | | Tasks waiting for a slot at this instant. |
-| utilization | float | | Mean share of busy slots since the previous row (busy time / (c·Δt)). |
-| in_system_mean | float | | Mean number of tasks on the node, running or waiting, since the previous row. |
-| energy_j | float | J | Energy of the node since time 0: idle power plus every task's. |
+| busy_slots | int | | Slots running a task, or an agent's inference, at this instant. |
+| queued | int | | Tasks and inferences waiting for a slot at this instant. |
+| utilization | float | | Mean share of busy slots since the previous row (busy time / (c·Δt)), inferences included. |
+| in_system_mean | float | | Mean number of tasks and inferences on the node, running or waiting, since the previous row. |
+| energy_j | float | J | Energy of the node since time 0: idle power plus every task's and inference's. |
 | soc | float | | State of charge of a UE's battery (idle and compute energy, not the radio's); empty without a battery. |
 | available | bool | | `false` once the battery is at its minimum. |
+| inference_utilization | float | | The part of `utilization` that is the inference of an agent that runs on the node (`runs_on`); 0 without one. |
+| inference_energy_j | float | J | Energy above idle of the inferences on the node since time 0 (part of `energy_j`). |
 
 ## llm_calls.jsonl · one line per LLM call
 

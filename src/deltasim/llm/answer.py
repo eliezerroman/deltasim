@@ -54,8 +54,8 @@ class LlmAnswer:
     finish_reason: str | None
     usage: Mapping[str, Any]
     """As the server sent it: ``prompt_tokens``, ``completion_tokens``, ...
-    Δ (F3, PR 4) uses ``prompt_tokens``; ``cached_tokens`` depends on the
-    server's state, not on the request."""
+    Δ (F3, PR 4) uses ``prompt_tokens``. ``cached_tokens`` is 0: every
+    request turns off the server's reuse of the previous prompt."""
     from_cache: bool
     """False when the server was asked during this call (record)."""
     response: Mapping[str, Any]

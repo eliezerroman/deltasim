@@ -580,8 +580,8 @@ LLM_CALLS = TableSchema(
             "object",
             "",
             "As the server sent it: `prompt_tokens`, `completion_tokens`, ... "
-            "`prompt_tokens` is what Δ will use (F3); `cached_tokens` depends on the "
-            "server's state.",
+            "`prompt_tokens` is what Δ will use (F3); `cached_tokens` is 0, since every "
+            "request sends `cache_prompt: false`.",
         ),
         Column("server_model", "str", "", "The `model` the server reported."),
         Column(
@@ -589,8 +589,8 @@ LLM_CALLS = TableSchema(
             "object",
             "",
             "llama.cpp's `timings`, when the server sent them: prompt and decode ms, and "
-            "`prompt_n`, the prompt tokens it processed, which leaves out the `cache_n` its "
-            "slot reused. Recorded for reference and never used.",
+            "`prompt_n`, the prompt tokens it processed (all of them: `cache_n` is 0). "
+            "Recorded for reference and never used.",
         ),
         Column(
             "wall_ms",

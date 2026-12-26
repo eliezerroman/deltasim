@@ -322,7 +322,8 @@ applies an action when its decision ends, at t_apply.
   - Run each server with `--cache-ram 0`. By default, llama.cpp's server
     keeps up to 8 GiB of past prompts in RAM, so the caches of two servers
     alone could take all of a 16 GB machine. The slot still reuses the
-    prefix it shares with the last request.
+    prefix it shares with the last request, unless the request turns that
+    off, as PR 3 does (below).
   - Take n_in from `usage.prompt_tokens`, never less `cached_tokens`: that
     field counts the prompt tokens the server reused from its previous
     request, so it depends on the server's state, and two recordings of the
@@ -361,6 +362,17 @@ applies an action when its decision ends, at t_apply.
   - In llama.cpp's `timings`, `prompt_n` leaves out the tokens the slot
     reused (`cache_n`), while `usage.prompt_tokens` counts them all: one
     more reason for n_in to come from `usage.prompt_tokens`.
+  - Every request sends `cache_prompt: false`, as part of the cached
+    request. With the default, the slot reuses the prefix the prompt shares
+    with the previous request, and the logits are then not guaranteed to be
+    bit for bit the same
+    ([the server's README at build b13597](https://github.com/ggml-org/llama.cpp/blob/b13597/tools/server/README.md),
+    `cache_prompt`). On the author's machine, two recordings of the same run
+    gave the first request the same text but 19 and 18 output tokens, and
+    n_out goes into Δ (decision 5). Without the reuse, the same request got
+    the same tokens and logprobs after three different requests. Each
+    request then processes its whole prompt, which is what the spike's fit
+    measured and what Δ charges.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

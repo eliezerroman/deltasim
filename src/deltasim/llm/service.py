@@ -27,7 +27,7 @@ __all__ = ["SCHEMA_NAME", "AgentLlm", "Llm", "build_request", "describe_cache"]
 
 SCHEMA_NAME = "answer"
 """The name of the JSON schema in ``response_format`` (part of the request)."""
-_SET_BY_CHAT = ("model", "messages", "seed", "max_tokens", "response_format")
+_SET_BY_CHAT = ("model", "messages", "seed", "max_tokens", "response_format", "cache_prompt")
 
 
 def build_request(
@@ -47,6 +47,14 @@ def build_request(
     ``chat_template_kwargs``. Neither may set a field this function sets.
     The body goes through JSON once, so that what is keyed, sent and stored is
     the same (a tuple becomes a list).
+
+    Every request carries ``cache_prompt: false``. By default llama.cpp's
+    server reuses the part of the prompt it shares with its previous request,
+    and its README warns that the logits then need not be bit-for-bit the
+    same: two recordings of one run gave a request the same text in 19 and
+    in 18 tokens (ADR-0003, what PR 3 settled). Without the reuse, an answer
+    depends on its request alone (on one machine and server build), whatever
+    came before it; each request processes its whole prompt.
     """
     if not messages or not all(
         isinstance(m, Mapping) and isinstance(m.get("role"), str) and "content" in m
@@ -62,6 +70,7 @@ def build_request(
         "messages": [dict(m) for m in messages],
         "seed": seed,
         "max_tokens": max_tokens,
+        "cache_prompt": False,
     }
     for name, fields in (("sampling", sampling), ("extra", extra)):
         for field in fields or {}:

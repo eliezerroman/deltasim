@@ -40,7 +40,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   declares the models its agents ask (name, entry of `data/registry.toml`,
   server URL) and the cache file. Agents reach the servers as `self.llm`
   (`Agent.use_llm`); an answer cut by the token limit or that is not JSON is
-  marked invalid, with no retry. `deltasim run --llm-cache record` asks the
+  marked invalid, with no retry. Every request carries `cache_prompt: false`,
+  so that llama.cpp's server does not reuse the previous request's prompt,
+  which can change an answer. `deltasim run --llm-cache record` asks the
   servers for the answers the cache lacks, after checking that each runs its
   model's file; `replay`, the default, never asks one and stops an episode at
   a request it does not have, naming the agent, the step and the key. Every

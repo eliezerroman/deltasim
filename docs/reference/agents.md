@@ -133,10 +133,12 @@ class AskTheModel(Agent):
 ```
 
 - **What `chat` sends.** `POST /v1/chat/completions` with `model`,
-  `messages`, `seed`, `max_tokens`, the `sampling` values, the `extra` fields
-  and, with `schema`, a `response_format` of type `json_schema`. Every field
-  is part of the cache key, so a request repeated in a replay finds its
-  answer.
+  `messages`, `seed`, `max_tokens`, `cache_prompt: false`, the `sampling`
+  values, the `extra` fields and, with `schema`, a `response_format` of type
+  `json_schema`. Every field is part of the cache key, so a request repeated
+  in a replay finds its answer. `cache_prompt: false` stops llama.cpp's
+  server from reusing the prompt of the previous request, which can change
+  the answer: an answer then depends on its request alone.
 - **What it returns.** `LlmAnswer`: `content`; `data`, the content read as
   JSON when a schema was asked; `invalid`, `length` (cut by the token limit)
   or `json` (not JSON), else `None`; `finish_reason`; `usage` as the server

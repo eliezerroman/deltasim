@@ -246,9 +246,9 @@ entry with the same `key`.
 | content | str | | The text of the answer. |
 | invalid | str | | `length` (cut by the token limit), `json` (a schema was asked and the text is not JSON) or null (ADR-0003, decision 7). |
 | finish_reason | str | | As the server sent it: `stop` or `length`. |
-| usage | object | | As the server sent it: `prompt_tokens`, `completion_tokens`, ... `prompt_tokens` is what Δ will use (F3); `cached_tokens` depends on the server's state. |
+| usage | object | | As the server sent it: `prompt_tokens`, `completion_tokens`, ... `prompt_tokens` is what Δ will use (F3); `cached_tokens` is 0, since every request sends `cache_prompt: false`. |
 | server_model | str | | The `model` the server reported. |
-| server_timings | object | | llama.cpp's `timings`, when the server sent them: prompt and decode ms, and `prompt_n`, the prompt tokens it processed, which leaves out the `cache_n` its slot reused. Recorded for reference and never used. |
+| server_timings | object | | llama.cpp's `timings`, when the server sent them: prompt and decode ms, and `prompt_n`, the prompt tokens it processed (all of them: `cache_n` is 0). Recorded for reference and never used. |
 | wall_ms | float | ms | Wall time of the call: the server's answer when recording, else the cache lookup. Differs between runs. |
 
 ## manifest.json

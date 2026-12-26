@@ -127,6 +127,7 @@ def test_build_request_puts_every_field_in_the_body() -> None:
         "messages": MESSAGES,
         "seed": 7,
         "max_tokens": 64,
+        "cache_prompt": False,
         "temperature": 0.7,
         "top_k": 20,
         "chat_template_kwargs": {"enable_thinking": False},
@@ -147,6 +148,7 @@ def test_build_request_puts_every_field_in_the_body() -> None:
         ({"max_tokens": 0}, "max_tokens: a positive integer"),
         ({"sampling": {"seed": 3}}, "sampling: 'seed' is set by chat"),
         ({"extra": {"response_format": {}}}, "extra: 'response_format' is set by chat"),
+        ({"extra": {"cache_prompt": True}}, "extra: 'cache_prompt' is set by chat"),
         (
             {"sampling": {"t": 1}, "extra": {"t": 2}},
             r"extra: 't' is set by chat\(\) itself or twice",

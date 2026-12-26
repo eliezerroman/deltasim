@@ -99,13 +99,16 @@ def test_real_servers_record_and_replay(tmp_path: Path) -> None:
     assert {c["model"] for c in one} == {"qwen3-1.7b", "qwen3-8b"}
     assert all(c["cache"] == "miss" for c in one + two)
     assert all(c["cache"] == "hit" for c in three)
-    # The same server build gives the same answer to the same request.
+    # The same server build gives the same answer to the same request, whatever it
+    # answered before: no request reuses the prompt of the one before it.
     assert [c["content"] for c in one] == [c["content"] for c in two]
     assert [c["usage"]["completion_tokens"] for c in one] == [
         c["usage"]["completion_tokens"] for c in two
     ]
+    for c in one + two:
+        assert c["server_timings"]["cache_n"] == 0
+        assert c["server_timings"]["prompt_n"] == c["usage"]["prompt_tokens"]
     for c in one:
-        assert c["server_timings"]["prompt_n"] >= 1
         assert c["usage"]["prompt_tokens"] > c["usage"]["completion_tokens"] > 0
         assert c["invalid"] is None or c["invalid"] == "length"
 

@@ -2,8 +2,9 @@
 """Real answers of llama.cpp (build b13597, Qwen3-1.7B and Qwen3-8B), kept as a fixture.
 
 tests/fixtures/llm/qwen3-real.jsonl holds four entries recorded by
-tests/integration/test_llm_servers.py on 2026-12-26: the first decision and
-the seventh of tests.llm_agent, for each model.
+tests/integration/test_llm_servers.py on 2026-12-26, every request with
+cache_prompt: false: the first decision and the seventh of tests.llm_agent,
+for each model.
 """
 
 from __future__ import annotations
@@ -62,6 +63,7 @@ def test_real_answers_are_valid_and_carry_usage_and_timings() -> None:
         assert answer.completion_tokens == response["timings"]["predicted_n"]
         assert response["system_fingerprint"] == "b13597-cbaade73f"
         assert response["model"].endswith(".gguf")
-    # cached_tokens depends on what the server's slot held before, not on the request
+    # cache_prompt: false, so no request reused the prompt of the one before it
     cached = [e["response"]["usage"]["prompt_tokens_details"]["cached_tokens"] for e in entries()]
-    assert cached == [0, 0, 5, 5]
+    assert cached == [0, 0, 0, 0]
+    assert all(e["response"]["timings"]["cache_n"] == 0 for e in entries())

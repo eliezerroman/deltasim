@@ -82,6 +82,13 @@ same answers give the same actions, so `kpm_sha256` matches. Both runs have
 the same `config_sha256`: the cache mode is in the manifest
 (`llm.cache_mode`), not in the configuration.
 
+Two recordings of the same run, on the same machine and server build, also
+get the same answers. Each request tells the server not to reuse the prompt
+of the request before it (`cache_prompt: false`): with that reuse,
+llama.cpp's answer to a request can depend on what it answered before, even
+in the number of tokens. Another machine may still answer differently; the
+cache, not the server, is the reference.
+
 ## With a GPU
 
 Start the same servers with CUDA instead; they answer to the same names and

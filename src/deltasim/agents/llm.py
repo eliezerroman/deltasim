@@ -92,6 +92,9 @@ class Asked:
     answer: LlmAnswer
     outcome: Any
     """JSON-compatible: what the decision chose, for every UE or for the task."""
+    at: tuple[int, float, int | None] = (0, 0.0, None)
+    """(step, t_ms, task_id) of the call in llm_calls.jsonl: a shadow of use model
+    asks under the same."""
 
 
 class AsksLlm(Agent):
@@ -198,7 +201,9 @@ class AsksLlm(Agent):
                 "params.prompt (configs/prompts/)"
             )
         prompt = self.prompt
-        answer = (llm or self.llm).chat(
+        llm = llm or self.llm
+        at = llm.logged_at
+        answer = llm.chat(
             model or self.model,
             messages(prompt, question.fields),
             seed=question.seed,
@@ -209,7 +214,7 @@ class AsksLlm(Agent):
             check=lambda data: self.problem(question, data),
         )
         outcome = self.fallback(question) if answer.invalid else self.read(question, answer.data)
-        return Asked(question, answer, outcome)
+        return Asked(question, answer, outcome, at)
 
     def make_question(
         self,

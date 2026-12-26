@@ -382,6 +382,11 @@ class AgentLlm:
         """The control step deciding now (from 1); for a task, the last step before it."""
         return self._llm.step[0]
 
+    @property
+    def logged_at(self) -> tuple[int, float, int | None]:
+        """(step, t_ms, task_id) the calls are logged under now in llm_calls.jsonl."""
+        return self._llm.step
+
     def chat(
         self,
         model: str,

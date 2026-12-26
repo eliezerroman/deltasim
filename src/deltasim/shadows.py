@@ -179,10 +179,8 @@ class Shadows:
             )  # fmt: skip
             self.rows.append(row)
             p = _Pending(row, spec, agent, asked)
-            if spec.use == "model":
-                t_obs = d.t_obs_ns / NS_PER_MS
-                t_ms = d.t_dec_ns / NS_PER_MS if d.task_id is not None else t_obs
-                self._ask(p, None, (d.k, t_ms, d.task_id), t_obs)
+            if spec.use == "model":  # the agent's question, logged as the agent's call
+                self._ask(p, None, asked.at, d.t_obs_ns / NS_PER_MS)
             elif t_apply_ns >= self.end_ns:
                 self._ended(row)
             elif d.task_id is None:

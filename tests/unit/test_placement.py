@@ -278,6 +278,8 @@ def test_ns3_backend_writes_the_given_ids_or_numbers_itself() -> None:
 
 
 def test_the_ns3_adapter_writes_the_ids_and_refuses_placements() -> None:
+    # nsoran comes with the ns3 extra; a plain `uv sync` (the replay backend) lacks it.
+    pytest.importorskip("nsoran")
     from deltasim.backends.ns3.nsoran_adapter import LockstepEnv
 
     rows = LockstepEnv._compute_action(None, [(4, SetLteSplit(1, 0.7, delay_ms=12.5))])

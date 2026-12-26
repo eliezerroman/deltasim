@@ -383,6 +383,29 @@ def test_task_decisions_use_the_newest_observation_and_its_delays(tmp_path: Path
     assert (decisions.count, decisions.wall_s > 0) == (2, True)
 
 
+def test_task_decisions_tell_the_llm_service_which_task_is_decided(tmp_path: Path) -> None:
+    from deltasim.llm import CacheMiss
+
+    class Steps:
+        def __init__(self) -> None:
+            self.at_calls: list[tuple[int, float, int | None]] = []
+
+        def at(self, step: int, t_ms: float, task_id: int | None = None) -> None:
+            self.at_calls.append((step, t_ms, task_id))
+
+    def miss(task: TaskView) -> PlaceTask:
+        raise CacheMiss("no answer for task 4")
+
+    decisions = task_decisions(tmp_path, lambda t: PlaceTask(t.task_id, "mec"))
+    decisions.llm = Steps()  # type: ignore[assignment]
+    decisions.observe(11, Observation(t_ms=1_100, kpm={}))
+    decisions(TASK, EdgeView(t_ms=1_200.0, nodes={}))
+    assert decisions.llm.at_calls == [(11, 1_200.0, 4)]  # type: ignore[attr-defined]
+    decisions.agent.params["answer"] = miss
+    with pytest.raises(CacheMiss, match="no answer for task 4"):  # not an ActionError
+        decisions(TASK, EdgeView(t_ms=1_200.0, nodes={}))
+
+
 def test_task_decisions_need_a_task_agent(tmp_path: Path) -> None:
     class Odd(NoOpAgent):
         decision_mode = "per_task"

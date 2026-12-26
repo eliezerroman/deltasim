@@ -4,6 +4,7 @@
 deltasim validate configs/experiments/f0-noop.yaml
 deltasim validate configs/profiles/jetson-nano-tensorrt.yaml
 deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
+deltasim run <experiment with an llm section> --llm-cache record
 deltasim plugins
 deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from deltasim.config import ConfigError, load_experiment
 from deltasim.config.edge import ResolvedEdge
+from deltasim.config.llm import ResolvedLlm
 from deltasim.config.schema import Experiment
 
 
@@ -51,6 +53,13 @@ def main(argv: list[str] | None = None) -> int:
                 help="built ns-O-RAN tree (default: $DELTASIM_NS3_PATH)",
             )
             p.add_argument("--output-root", type=Path, default=None)
+            p.add_argument(
+                "--llm-cache",
+                choices=["record", "replay"],
+                default=None,
+                help="for an experiment with an llm section: replay (the default) only reads "
+                "the response cache; record asks the LLM servers for what it lacks",
+            )
 
     sub.add_parser("plugins", help="list registered agents and degradations")
     sub.add_parser("config-schema", help="print the JSON Schema of experiment files")
@@ -112,14 +121,30 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {name} ({stage})")
             if resolved.edge is not None:
                 _print_edge(resolved.edge)
+            if resolved.llm is not None:
+                _print_llm(resolved.llm)
             return 0
+        from deltasim.llm import LlmError
         from deltasim.runner import missing_ns3, run_experiment
 
+        if args.llm_cache is not None and resolved.llm is None:
+            print(
+                f"--llm-cache {args.llm_cache}: {args.config} has no llm section, so it asks "
+                "no LLM; leave the option out",
+                file=sys.stderr,
+            )
+            return 2
         problem = missing_ns3(resolved, args.ns3_path)
         if problem:  # before anything is written
             print(problem, file=sys.stderr)
             return 2
-        run_dir = run_experiment(resolved, args.ns3_path, args.output_root)
+        try:
+            run_dir = run_experiment(
+                resolved, args.ns3_path, args.output_root, args.llm_cache or "replay"
+            )
+        except LlmError as exc:  # raised before the run directory is made
+            print(exc, file=sys.stderr)
+            return 2
         manifest = json.loads((run_dir / "manifest.json").read_text())
         print(f"{run_dir}: {manifest['status']}")
         return 0 if manifest["status"] == "ok" else 1
@@ -165,6 +190,15 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+def _print_llm(llm: ResolvedLlm) -> None:
+    from deltasim.llm.service import describe_cache
+
+    print("llm models:")
+    for m in llm.models:
+        print(f"  {m.name}: {m.file} (SHA-256 {m.sha256[:12]}...) at {m.url}")
+    print(f"llm cache: {describe_cache(llm)}")
 
 
 def _print_edge(edge: ResolvedEdge) -> None:

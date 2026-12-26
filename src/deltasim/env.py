@@ -26,7 +26,7 @@ like any action.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -54,7 +54,9 @@ from deltasim.types import (
 )
 
 if TYPE_CHECKING:
+    from deltasim.backends.ns3.edge_protocol import Request
     from deltasim.edge.cosim import EdgeOutcome, TaskDecider
+    from deltasim.edge.node import Admission
 
 
 @dataclass
@@ -79,8 +81,8 @@ class EdgeModel(Protocol):
         """Start an episode; called before the backend starts."""
         ...
 
-    def place(self, sent: Sequence[SentAction]) -> None:
-        """Take the ``SetPlacement`` actions sent at the current grid pause."""
+    def place(self, sent: Sequence[SentAction], t_dec_ns: int | None = None) -> None:
+        """Take ``SetPlacement`` actions decided at ``t_dec_ns`` (default: the grid pause)."""
         ...
 
     def decide_per_task(self, decider: TaskDecider | None) -> None:
@@ -97,6 +99,30 @@ class EdgeModel(Protocol):
 
     def finish(self, workdir: Path | None, episode_dir: Path) -> EdgeOutcome:
         """After the episode: write the edge's outputs into ``episode_dir``."""
+        ...
+
+    # What an agent that runs on a node needs (F3, deltasim.decisions).
+
+    @property
+    def last_grid_ns(self) -> int | None:
+        """The instant of the last grid pause: t_dec of its step."""
+        ...
+
+    @property
+    def now_ns(self) -> int:
+        """The edge's clock: the instant ns-3 is paused at."""
+        ...
+
+    def submit_inference(self, node: str, job_id: int, exec_ns: int, power_w: float) -> Admission:
+        """Queue the inference of a decision on ``node`` now."""
+        ...
+
+    def schedule(self, t_ns: int, fn: Callable[[], Sequence[Request]]) -> bool:
+        """Run ``fn`` in the pause handler at ``t_ns``; False if at or after the end."""
+        ...
+
+    def decided(self, task_id: int, sent: SentAction) -> Sequence[Request]:
+        """The ``PlaceTask`` of a task decided after its arrival (now)."""
         ...
 
 
@@ -154,6 +180,7 @@ class EdgeAgenticEnv:
         agent: str,
         decision_ms: float,
         actions: Sequence[Action],
+        decision_id: int | None = None,
     ) -> list[SentAction]:
         """What the network gets for the ``actions`` ``agent`` decided on ``delivered``.
 
@@ -161,7 +188,7 @@ class EdgeAgenticEnv:
         ``delay_ms`` becomes t_apply - t_dec: its own delay, plus d_obs
         (``delivered.age_ms``), Δ (``decision_ms``) and d_action
         (deltasim.timing). Each also gets the next ``action_id`` of the
-        episode.
+        episode, and ``decision_id``, the decision that returned it.
         """
         sent = []
         for index, action in enumerate(actions):
@@ -178,7 +205,14 @@ class EdgeAgenticEnv:
             )
             total = moved.delay_ms + delivered.age_ms + decision_ms
             sent.append(
-                SentAction(k, agent, replace(moved, delay_ms=total), delays, self._next_action_id)
+                SentAction(
+                    k,
+                    agent,
+                    replace(moved, delay_ms=total),
+                    delays,
+                    self._next_action_id,
+                    decision_id,
+                )
             )
             self._next_action_id += 1
         return sent

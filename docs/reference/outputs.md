@@ -18,6 +18,7 @@ runs/<experiment>/<UTC timestamp>-<first 7 chars of config_sha256>/
     ├── observations.csv       what the agents received, next to the truth
     ├── outcome.csv            what each UE received, per period
     ├── actions.csv            every action sent and what became of it
+    ├── decisions.csv          every decision of every agent and its Δ
     ├── tasks.csv              every task, its latency and energy (edge on)
     ├── edge_state.csv         every node of the edge model at every decision instant (edge on)
     ├── llm_calls.jsonl        one JSON line per LLM call
@@ -47,12 +48,17 @@ experiment with an `llm` section writes `llm_calls.jsonl`.
 | latency_mean_ms | float | ms | Mean latency of the `ok` tasks. |
 | deadline_met_share | float | | Share of the tasks with a known `deadline_met` that met it (0–1). |
 | ue_energy_j | float | J | Energy the UEs spent on tasks: the sum of `ue_total_j` in `tasks.csv`. |
+| decisions | int | | Decisions of every agent (`decisions.csv`). |
+| decision_mean_ms | float | ms | Mean Δ of the decisions that started (`decision_ms` of `decisions.csv`). |
+| llm_cache_hits | int | | LLM calls answered from the cache; empty without an `llm` section. |
+| llm_cache_misses | int | | LLM calls asked of a server (`--llm-cache record`); empty without an `llm` section. |
 
 The three `dl_` columns are the outcome of the episode, measured at the UEs
 (see `outcome.csv`); they are what agents are compared by. They are empty when
 the scenario has no `OutcomeRecorder`, and for a replay, where they would
-describe the recorded network, not the agents. The last five columns summarise
-`tasks.csv` and are empty with the edge off.
+describe the recorded network, not the agents. The five columns from `tasks`
+to `ue_energy_j` summarise `tasks.csv` and are empty with the edge off; the
+next two summarise `decisions.csv`.
 
 ## steps.csv · one row per control step
 
@@ -150,7 +156,7 @@ the episode fails; so it does if an action was scheduled at another time than
 | delay_ms | float | ms | Time from the decision instant to `t_apply_ms`: the sum of the next four columns. |
 | agent_delay_ms | float | ms | Delay the agent put on the action itself. |
 | obs_delay_ms | float | ms | d_obs: how late the observation reached the agent (its `age_ms`). |
-| decision_ms | float | ms | Δ: the agent's decision time. |
+| decision_ms | float | ms | Δ: the time of the decision that returned it (`decision_ms` of `decisions.csv`). |
 | action_delay_ms | float | ms | d_action: time added by the action degradations on the way to the network. |
 | t_obs_ms | int | ms | Newest KPM timestamp the agent had seen; empty for the edge's actions. |
 | t_dec_ms | float | ms | Decision instant, k × T + 5 ms; for `PlaceTask`, the task's arrival. |
@@ -160,6 +166,46 @@ the episode fails; so it does if an action was scheduled at another time than
 | target | str | | `SetPlacement` and `PlaceTask`: where the tasks run, `device` or a host of `edge.hosts`. |
 | task_class | str | | `SetPlacement`: the task class it applies to; empty for all of the UE's tasks. |
 | task_id | int | | `PlaceTask`: the task it places (the `task_id` of `tasks.csv`). |
+| decision_id | int | | The decision that returned it (the `decision_id` of `decisions.csv`). |
+
+## decisions.csv · one row per decision
+
+Every decision of every agent: each call of `decide` at a step and of
+`decide_task` at a task's arrival. With a fixed `decision_ms`, Δ is that
+number; with `decision_ms: profile`, Δ is the time of the tokens of the
+decision's LLM calls on its LLM profile, plus the wait for a slot of the node
+it runs on (`runs_on`). See the [time model](../explanation/time-model.md).
+
+| Column | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| decision_id | int | | 1, 2, ... in the order the decisions were made; `decision_id` in `actions.csv`. |
+| agent | str | | Name of the agent. |
+| k | int | | Control step of the decision, or, per task, of the newest observation the agent had. |
+| task_id | int | | The task decided (`tasks.csv`); empty at a step. |
+| imsi | int | | The task's UE; with `runs_on: device`, the instance that decided. Empty at a step. |
+| node | str | | Node the agent runs on (`runs_on`): a host, or `ue-<imsi>`; empty for none. |
+| t_dec_ms | float | ms | Decision instant: k × T + 5 ms, or the task's arrival. |
+| t_obs_ms | float | ms | Instant of the observation the agent decided on (`obs.t_ms`). |
+| t_enter_ms | float | ms | When the observation reached the agent, t_dec + d_obs: its inference enters the node's queue then. |
+| start_ms | float | ms | When the decision started: its inference took a slot; t_enter_ms without a node. |
+| end_ms | float | ms | When the decision ended, t_enter + Δ; empty if it never started (status `episode_ended`). |
+| queue_ms | float | ms | t_queue: wait for a slot of the node; 0 without a node, empty with a fixed `decision_ms`. |
+| t0_ms | float | ms | calls × t_0 of the LLM profile (0 in the theoretical mode). |
+| prefill_ms | float | ms | Time of the input tokens: Σn_in / r_p, or 2·P·Σn_in / (η_F·F). |
+| decode_ms | float | ms | Time of the output tokens: Σn_out / r_d, or Σn_out·S / (η_B·B). |
+| decision_ms | float | ms | Δ: the fixed `decision_ms`, or queue + t0 + prefill + decode, each part rounded to the nanosecond. `decision_ms` of each of its actions in `actions.csv`. |
+| calls | int | | LLM calls the agent made during the decision. |
+| n_in | int | tokens | Σ `usage.prompt_tokens` of its calls. |
+| n_out | int | tokens | Σ `usage.completion_tokens` of its calls. |
+| cache_hits | int | | Calls answered from the cache. |
+| cache_misses | int | | Calls asked of a server (`--llm-cache record`). |
+| energy_j | float | J | Energy of the inference above the idle power of its device: p_i × Δ_inf. In the node's energy (`edge_state.csv`) when the agent runs on one. Empty with a fixed `decision_ms`. |
+| obs_age_ms | float | ms | Age of the observation when the decision ends, end − t_obs: as old as it is when the decision's actions take effect, unless they carry their own delays (their `t_apply_ms` is in `actions.csv`). |
+| outside_fit | bool | | A call's tokens are outside the range a measured LLM profile was fitted on (`fitted_n_in`, `fitted_n_out`): Δ is extrapolated. Empty with a fixed `decision_ms`. |
+| actions | int | | Actions the decision sent. |
+| status | str | | `ok`; `invalid`, an answer was invalid and the agent fell back (ADR-0003, decision 7); or `episode_ended`, its observation reached the agent at or after the end, so nothing was sent. |
+| reason | str | | Why the status is not `ok`: `call 1: length`, ... |
+| wall_ms | float | ms | Wall time the agent took to decide (not simulated time). |
 
 ## tasks.csv · one row per task
 

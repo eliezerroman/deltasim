@@ -1,0 +1,11 @@
+schema_version: 1
+name: llm-rapp-placement
+kind: llm-rapp
+description: >-
+  An rApp of the non-RT RIC that asks an LLM where the tasks of every UE run
+  (scenario B) and sends the placements that change. An invalid answer
+  changes nothing. Needs an edge section. See docs/reference/agents.md.
+params:
+  action: placement      # SetPlacement
+  model: qwen3-1.7b      # a name of the experiment's llm.models
+  prompt: rapp-placement # configs/prompts/rapp-placement.yaml

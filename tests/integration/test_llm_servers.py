@@ -140,7 +140,8 @@ def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
 
     With the 8B model a decision takes about 4 s, longer than the period of
     1 s: in 3 s, the agent is still deciding at its steps 11 and 21, which it
-    skips (status busy), asking nothing (ADR-0003, decision 2).
+    skips (status busy), asking nothing (ADR-0003, decision 2). The 1.7B
+    model may finish within the period, and then decides at those steps.
     """
     timing = ", period_ms: 1000, decision_ms: profile, llm_profile: {profile}"
     exp = write_configs(tmp_path, tmp_path / "c.jsonl", timing)
@@ -159,7 +160,8 @@ def test_real_tokens_give_the_measured_decision_time(tmp_path: Path) -> None:
                 end = float(d["end_ms"])
     decisions = [d for d in rows if d["calls"] == "1"]
     lines = calls(run_dir)
-    assert [d["agent"] for d in decisions] == [c["agent"] for c in lines] == ["small", "large"]
+    assert [d["agent"] for d in decisions] == [c["agent"] for c in lines]
+    assert [d["agent"] for d in decisions if d["k"] == "1"] == ["small", "large"]
     rates = {"small": (1.722, 224.0, 27.81), "large": (1.659, 49.34, 6.945)}
     for d, c in zip(decisions, lines, strict=True):
         t0, r_p, r_d = rates[d["agent"]]

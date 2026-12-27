@@ -14,7 +14,9 @@ instance of each schema). Functional checks:
   amendment of PR 7): an rApp decision that finds its node full waits in its
   queue, and the tasks that find its inference there wait until it ends. The
   MEC here is a Raspberry Pi 4 (one slot, 193 ms a task) under 4 tasks/s per
-  UE, with a test LLM profile of round rates.
+  UE, with a test LLM profile of round rates;
+- the cache of tutorial 04 (data/cache/tutorial) replays its recording with
+  no server: the same kpm_sha256, every answer from the cache.
 
 Run inside the container: pytest -m ns3 tests/integration
 """
@@ -181,3 +183,23 @@ def test_a_decision_that_finds_its_node_full_waits_and_holds_the_tasks(
                 assert t["start_ms"] == "" or ms(t, "start_ms") >= end
                 held += 1
     assert held > 0
+
+
+TUTORIAL_CACHE = REPO / "data" / "cache" / "tutorial" / "f3-b-rapp-mec-30s.jsonl"
+TUTORIAL_KPM = "8cae1125ada0afe1000cee3627523fb9961cb0982ff432ccc157ca7d400954ff"
+"""The kpm_sha256 of the recording (docs/tutorials/04-scenario-b-from-the-cache.md)."""
+
+
+def test_the_cache_of_tutorial_04_replays_its_recording(tmp_path: Path, tree: Path) -> None:
+    """f3-b-rapp-mec for 30 s, as the tutorial runs it: no server, the same network."""
+    cache = tmp_path / TUTORIAL_CACHE.name
+    shutil.copy(TUTORIAL_CACHE, cache)
+    overrides = ["scenario.params.sim_time_s=30", f"llm.cache={cache}"]
+    resolved = load_experiment(CONFIGS / "experiments" / "f3-b-rapp-mec.yaml", overrides)
+    run_dir = run_experiment(resolved, ns3_path=tree, output_root=tmp_path)  # replay
+    (summary,) = read(run_dir / SUMMARY.file)
+    assert summary["status"] == "ok"
+    assert summary["kpm_sha256"] == TUTORIAL_KPM
+    assert (summary["llm_cache_hits"], summary["llm_cache_misses"]) == ("5", "0")
+    assert (summary["decisions"], summary["invalid_answers"]) == ("2", "0")
+    assert cache.read_bytes() == TUTORIAL_CACHE.read_bytes()  # a replay writes nothing

@@ -42,7 +42,9 @@ edge:
   # The same table over LTE gives 1.76 ms and 6.1 ms: where the tunnel ends
   # changes the result, so the advisor reviews these values.
   # The rate is a hypothesis: 10 Gb/s, far above the radio's, so that the
-  # link never limits a transfer.
+  # link never limits a transfer. It is not neutral, though: at 1 Gb/s the
+  # uploads that stall for seconds (the stalls of G2) are others (ADR-0003,
+  # what PR 7 settled); this goes into the review with the advisor.
   hosts:
     mec:   {rate_mbps: 10000, delay_ms: 0.123}
     cloud: {rate_mbps: 10000, delay_ms: 1.406}

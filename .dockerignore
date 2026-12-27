@@ -2,6 +2,7 @@
 .venv
 runs
 data/cache
+!data/cache/tutorial
 data/models
 **/__pycache__
 .mypy_cache

@@ -27,6 +27,18 @@ size = 5027783488
 license = "Apache-2.0"
 description = "Qwen3-8B in Q4_K_M: the model of the model shadow (ADR-0003)"
 
+# --------------------------------------------------- LLM caches kept in git
+# Small enough for git, so that a tutorial works offline; the URL names the
+# commit that added the file, and `deltasim data fetch <key>` checks the copy
+# in your clone against its SHA-256.
+
+["cache/tutorial/f3-b-rapp-mec-30s.jsonl"]
+url = "https://raw.githubusercontent.com/eliezerroman/deltasim/76da54d837dd141ebfa3f1f9a4c5d795745e9168/data/cache/tutorial/f3-b-rapp-mec-30s.jsonl"
+sha256 = "bce56520ca8338303e0cda348907a6e52bfb8e6735efae90c15e1ad962da1665"
+size = 14496
+license = "CC-BY-4.0"
+description = "LLM answers of f3-b-rapp-mec for 30 s simulated, with both shadows: the cache of tutorial 04"
+
 # ------------------------------------------------------- published LLM caches
 # Added with the first published cache (F3, PR 8). Example:
 # ["cache/llm/scenario-b.jsonl.gz"]

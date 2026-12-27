@@ -161,6 +161,7 @@ experiment picks which hosts to build and what device each one is.
 | `radio.nr`, `radio.lte` | slug | required | Radio profile of each radio of the UE. |
 | `hosts` | mapping host → slug | required | Hosts of the scenario to build, each with its device profile. A host the scenario declares but the experiment leaves out is not built. |
 | `start_ms` | int ≥ 0 | required | Tasks arrive from here on: at least the scenario's `connect_at_ms`, and before the end of the episode. |
+| `initial_target` | `device` or a host of `hosts` | `device` | Where a UE's tasks run until an action places them (`SetPlacement` or `PlaceTask`). Scenario B's rApp variants start at `mec`. |
 | `tasks` | list of `{task_class, arrival, ues}` | required | One stream of tasks per entry and UE. |
 | `tasks.N.task_class` | slug | required | `configs/task-classes/<name>.yaml`. |
 | `tasks.N.arrival` | `{kind: periodic, rate_hz, offset_ms}` or `{kind: poisson, rate_hz}` | required | Arrival process ([edge models](edge-models.md#arrivals)); `offset_ms` defaults to 0. |
@@ -182,7 +183,8 @@ edge:
 profile and task class exists and validates, and is of the right kind (device
 or radio); that each host is one of the scenario's; that each profile can run
 each task class (a measured profile needs a time for it); that `start_ms` is
-between `connect_at_ms` and the end of the episode; that the IMSIs exist; that
+between `connect_at_ms` and the end of the episode; that `initial_target` is
+`device` or one of `hosts`; that the IMSIs exist; that
 no UE has the same task class twice; and that the backend is `ns3` (a replay
 has no network to carry tasks). It then prints the hosts, the task streams and
 the fingerprint of every file used.

@@ -126,6 +126,33 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - Tests: the fake LLM server answers an instance of an agent's schema; an
   ns-3 test of the rApp and the device agent with their shadows; a test of
   the example's rApp against the real servers (`-m llm`).
+- Scenario B (F3 step 7, `configs/scenarios/scenario-b.yaml`): scenario A's
+  ns-3 program for 120 s with a MEC and a cloud host, both Xeon E5645, whose
+  link delays are half the 5G RTT past the first three hops measured by Xu et
+  al. (IMC '21): 0.123 ms and 1.406 ms. Its five experiments, one per
+  variant: `f3-b-rapp-cloud`, `f3-b-rapp-mec` and `f3-b-device`, the LLM
+  agents with both shadows, and the baselines `f3-b-fixed-placement` and
+  `f3-b-greedy-latency`, with a fixed Δ by `--set`. Its UEs are Raspberry Pi
+  4 boards, and its defaults (6 UEs, 200 m, 1 task/s per UE, the rApp every
+  2 s) are provisional.
+- `edge.initial_target`: where a UE's tasks run until an action places them,
+  `device` (the default) or a host of `edge.hosts`. The placement rApp's
+  values in force start there, and `deltasim validate` prints it when it is
+  not `device`.
+- LLM profiles `qwen3-1-7b-xeon-e5645` and `qwen3-1-7b-raspberry-pi-4`,
+  theoretical, with η calibrated on the author's measurement of Qwen3-1.7B
+  on the Ryzen 5 5500 and checked on the measured Qwen3-8B (−9 % prefill,
+  +2 % decode). A decision of the rApp takes about 17.2 s on the Xeon, and
+  one of the device agent about 19.5 s on the Raspberry Pi 4.
+- Tutorial 04, scenario B from the cache: 30 s of the rApp at the MEC,
+  replayed from five recorded answers kept in git
+  (`data/cache/tutorial/`, in `data/registry.toml`), with no server and no
+  GPU, to the recording's `kpm_sha256`.
+- Tests: the profiles and links of scenario B against their sources; every
+  `f3-b-*` variant in ns-3 with the fake server, a decision that finds its
+  node full and waits, and the replay of tutorial 04's cache; short runs of
+  the rApp at the MEC and of the device agent against the real servers
+  (`-m llm`, in the container).
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -172,6 +199,12 @@ break compatibility; configs and outputs carry their own `schema_version`.
   prompt and shadows.
 - ADR-0003: the rows of the shadows are a file of their own, `shadows.csv`,
   not rows of `decisions.csv`; what PR 6 settled is in its consequences.
+- ADR-0003: check G3.4 is amended. The 12 runs of the gate check that
+  tasks that find an inference at the MEC wait longer; that a decision that
+  finds its node full waits is an ns-3 test with a load set by `--set`,
+  since a realistic load fills the MEC for about 0.7 % of the decisions.
+  What PR 7 settled is in its consequences.
+- `deltasim data fetch` says sizes in the unit that fits (kB, MB or GB).
 - The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
   are AMD's specification, as the author gave them; the idle and maximum
   power stay hypotheses, with no power meter.

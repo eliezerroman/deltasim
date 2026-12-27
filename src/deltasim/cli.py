@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:
     """``deltasim data fetch``: the named entries, and those the experiment uses."""
-    from deltasim.data import DataError, fetch, load_registry
+    from deltasim.data import DataError, fetch, human_size, load_registry
 
     try:
         registry = load_registry(data_dir)
@@ -256,7 +256,7 @@ def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:
     if not wanted:
         print("name the entries to fetch, or --experiment; the registry has:", file=sys.stderr)
         for key, entry in registry.items():
-            size = f"{entry.size / 1e9:.2f} GB" if entry.size else "size unknown"
+            size = human_size(entry.size) if entry.size else "size unknown"
             here = "here" if (data_dir / key).exists() else "not here"
             print(f"  {key}  ({size}, {here}): {entry.description}", file=sys.stderr)
         return 2
@@ -316,6 +316,8 @@ def _print_edge(edge: ResolvedEdge) -> None:
     from deltasim.edge.resolved import edge_fingerprints
 
     print(f"edge: tasks from {edge.start_ms} ms; every UE is {edge.ue_profile}")
+    if edge.initial_target != "device":
+        print(f"  until an action places them, tasks run on {edge.initial_target}")
     for host in edge.hosts:
         print(
             f"  host {host.name}: {host.profile}, link {host.rate_bps / 1e6:g} Mb/s, "

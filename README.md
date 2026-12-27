@@ -27,8 +27,10 @@ package.
 > latency by part and its energy. LLM agents decide in the simulated time of
 > their calls on a hardware profile, from answers recorded once and replayed
 > without a server, with shadows that ask their questions again
-> ([agents](docs/reference/agents.md#llm-agents)). Scenario B (F3) comes
-> next, see [ROADMAP.md](ROADMAP.md).
+> ([agents](docs/reference/agents.md#llm-agents)). Scenario B puts an LLM
+> rApp at the MEC or in the cloud, or an agent on each UE, and replays from a
+> cache with no GPU ([tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md));
+> gate G3 comes next, see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need

@@ -108,7 +108,9 @@ A UE cannot have the same task class twice.
 
 ## 3. Decide where the tasks run
 
-Before any decision, every task runs on its UE. The agent `fixed-placement`
+Before any decision, every task runs on its UE, or on the host that
+`edge.initial_target` names (`initial_target: mec`, as in scenario B's rApp
+variants). The agent `fixed-placement`
 sends each UE to one place for the whole episode, the baselines of offloading
 studies: all on the device, all on the MEC host, all in the cloud. In the
 example its `target` is `mec`; the other two need one option:

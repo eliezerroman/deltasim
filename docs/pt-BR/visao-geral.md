@@ -49,7 +49,13 @@ no seu próprio instante simulado.
   agir: com a observação verdadeira quando a decisão entra em vigor, ou com
   outro modelo ([agentes](../reference/agents.md#llm-agents), em inglês).
 
-O cenário B vem a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
+- **Cenário B** (F3): a rede do cenário A com um MEC e uma nuvem, o rApp LLM
+  num dos dois ou um agente em cada UE, e enlaces com atrasos medidos em 5G.
+  O tutorial 04 reproduz uma execução a partir de um cache pequeno, sem GPU e
+  sem servidor ([tutorial 04](../tutorials/04-scenario-b-from-the-cache.md),
+  em inglês).
+
+O gate G3 vem a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
 
 ## Por onde começar
 

@@ -102,8 +102,12 @@ the work allows. When time runs short, scope is cut in the order of the
      `configs/prompts/`, `shadows.csv`, the example
      `configs/experiments/f3-llm-rapp-split.yaml`;
      [agents](docs/reference/agents.md#llm-agents));
-  7. scenario B and tutorial 04 (scenario B from the published cache, with
-     no GPU);
+  7. scenario B and tutorial 04 (done on 2026-12-27:
+     `configs/scenarios/scenario-b.yaml`, `edge.initial_target`, the LLM
+     profiles of the Xeon E5645 and the Raspberry Pi 4, the five
+     `configs/experiments/f3-b-*.yaml`, and tutorial 04 from a small cache in
+     git, with no GPU and no server;
+     [tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md));
   8. gate G3 (`studies/f3-gate`) and v0.4.0, with the cache on Zenodo.
 
 ## Cut list (first to go first)

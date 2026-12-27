@@ -14,6 +14,8 @@ runs/*
 # The folder is kept, so that the container's writable mount of it is yours
 data/cache/*
 !data/cache/.gitkeep
+# ...except the small cache of tutorial 04, kept in git (data/registry.toml)
+!data/cache/tutorial/
 # GGUF files of the LLM servers (data/registry.toml)
 data/models/
 # Editors / OS

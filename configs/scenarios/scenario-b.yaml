@@ -1,0 +1,48 @@
+# Scenario B: scenario A's ns-3 program with the edge on, a MEC and a cloud
+# whose links have sourced delays (ADR-0003, decision 8). The program is the
+# same: ns3/scenarios/deltasim-scenario-a.cc. What runs on the edge (the
+# tasks, their rate, the hardware) belongs to the experiments, f3-b-*.yaml.
+#
+# Provisional defaults: the number of UEs, the radius and the simulated time
+# are closed in the review of scenario A with the advisor (ADR-0003, decision
+# 8); until then they are scenario A's, with 120 s of simulated time, so that
+# an LLM rApp whose decisions take about 17 s decides several times.
+schema_version: 1
+name: scenario-b
+description: >
+  Scenario A's EN-DC cell (1 LTE eNB and 1 co-located NR gNB, UEs with
+  random-walk mobility and one UDP downlink flow each), with a MEC host and a
+  cloud host behind the core network.
+program: deltasim-scenario-a
+period_arg: indicationPeriodicity   # receives episode.control_period_ms / 1000
+params:
+  sim_time_s:     {ns3: simTime, type: float, default: 120.0, min: 0.3, max: 600, unit: s, description: Simulated time of one episode (provisional).}
+  ues:            {ns3: ues, type: int, default: 6, min: 1, max: 32, description: UEs attached to the gNB (provisional).}
+  cell_radius_m:  {ns3: cellRadius, type: float, default: 200.0, min: 10, max: 2000, unit: m, description: Half side of the square where UEs walk (provisional).}
+  min_speed_mps:  {ns3: minSpeed, type: float, default: 2.0, min: 0, max: 40, unit: m/s, description: Minimum UE speed.}
+  max_speed_mps:  {ns3: maxSpeed, type: float, default: 4.0, min: 0, max: 40, unit: m/s, description: Maximum UE speed.}
+  udp_interval_us: {ns3: udpIntervalUs, type: int, default: 1000, min: 100, max: 1000000, unit: us, description: Interval between 1280-byte downlink packets per UE (provisional).}
+fixed:                               # set by DeltaSim, not editable from experiments
+  enableE2FileLogging: true
+  useSemaphores: true
+  actionsFileName: deltasim_actions.csv   # read by the ControlBridge
+  fixedStartTime: true
+edge:
+  connect_at_ms: 500                 # every UE opens its TCP connection to every host
+  tcp_min_rto_ms: 200                # minimum TCP retransmission timeout of the edge
+  # Link from the core network (PGW) to each host. ns-3 already carries the
+  # radio and the core, so the delay of a link is half the round-trip time of
+  # the part of the path after them: Xu et al., IMC '21 (xu2021cloud), over 5G.
+  # The median RTT to the nearest edge site is 11.7 ms and 1.35 times that to
+  # the nearest cloud site (section 1, findings; section 3.1, Fig. 2a); after
+  # the first three hops, the radio and the GTP tunnel, come 2.1 % and 17.8 %
+  # of them (Table 3). So:
+  #   mec:   11.7 ms x 0.021 / 2                    = 0.123 ms
+  #   cloud: 11.7 ms x 1.35 x 0.178 / 2             = 1.406 ms
+  # The same table over LTE gives 1.76 ms and 6.1 ms: where the tunnel ends
+  # changes the result, so the advisor reviews these values.
+  # The rate is a hypothesis: 10 Gb/s, far above the radio's, so that the
+  # link never limits a transfer.
+  hosts:
+    mec:   {rate_mbps: 10000, delay_ms: 0.123}
+    cloud: {rate_mbps: 10000, delay_ms: 1.406}

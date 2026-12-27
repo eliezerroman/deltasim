@@ -11,8 +11,9 @@ again. A list cost 46 output tokens where one object per UE cost 122 (the
 F3 spike, studies/f3-spike).
 
 The policy in force is what the rApp last sent; before its first action, the
-defaults: a fraction of 0.5, ns-3's own split, and the target ``device``, where
-every task runs before any placement. The rApp sends actions only for the UEs
+defaults: a fraction of 0.5, ns-3's own split, and the edge's initial target
+(``edge.initial_target``, ``device`` unless the experiment says otherwise),
+where every task runs before any placement. The rApp sends actions only for the UEs
 whose value changes. An invalid answer changes nothing (ADR-0003, decision 7).
 """
 
@@ -94,10 +95,13 @@ class LlmRapp(LlmAgent):
     def reset(self, seed: int) -> None:
         super().reset(seed)
         self.policy = {}
+        self.default = DEFAULTS[self.action]
 
     # -- the question -----------------------------------------------------------------
 
     def context(self, obs: Observation, k: int) -> Policy:
+        if self.action == PLACEMENT and obs.edge is not None:
+            self.default = obs.edge.initial_target  # the same at every step of a run
         imsis = sorted(set(self.policy) | set(obs.ues))
         return Policy(k, {i: self.policy.get(i, self.default) for i in imsis})
 
@@ -236,7 +240,7 @@ def placement_table(obs: Observation, policy: Policy, order: Sequence[int]) -> s
     lines = [PLACEMENT_HEADER]
     for imsi in order:
         ue = obs.ues[imsi]
-        target = str(policy.values.get(imsi, DEFAULTS[PLACEMENT]))
+        target = str(policy.values.get(imsi, obs.edge.initial_target if obs.edge else DEVICE))
         lines.append(
             ",".join(
                 [

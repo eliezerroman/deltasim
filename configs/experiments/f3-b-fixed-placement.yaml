@@ -1,0 +1,36 @@
+# Scenario B (ADR-0003, decision 8): scenario A's cell with a MEC and a cloud
+# host, MobileNetV2 tasks at every UE, and the same hardware in every variant.
+# The task rate and the scenario's defaults are provisional, closed in the
+# review of scenario A with the advisor.
+#
+# Baseline: every UE's tasks on the MEC host, set once, with Δ = 0. The other
+# targets and a fixed Δ, here the rApp's on the Xeon (about 17 s), change only
+# the command:
+#   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.params.target=device
+#   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.params.target=cloud
+#   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.decision_ms=17180
+schema_version: 1
+name: f3-b-fixed-placement
+description: Scenario B with every UE's tasks sent to the MEC host, set once.
+backend: ns3
+scenario:
+  ref: scenario-b
+episode:
+  control_period_ms: 100
+agents:
+  - ref: fixed-placement
+    params:
+      target: mec
+edge:
+  ue_profile: raspberry-pi-4-fp32   # MobileNetV2 in 193 ms on the UE, so offloading can pay off
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}   # the same server at both sites
+  start_ms: 1000          # after the UEs open their connections (connect_at_ms: 500)
+  initial_target: mec     # where tasks run until an action places them
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 1}   # provisional: closed with the advisor
+      ues: all
+seeds: [1]
+output:
+  root: runs

@@ -117,6 +117,11 @@ def test_every_task_runs_on_the_device_before_any_action() -> None:
     assert PlacementTable().target(1, "c", 10 * MS) == ("device", None)
 
 
+def test_the_initial_target_holds_until_an_action() -> None:
+    table = PlacementTable(initial="mec")
+    assert table.target(1, "c", 10 * MS) == ("mec", None)
+
+
 def test_an_action_holds_for_arrivals_strictly_after_t_apply() -> None:
     table = PlacementTable()
     table.add([sent(SetPlacement(1, "mec", delay_ms=20), 4)], t_dec_ns=105 * MS)

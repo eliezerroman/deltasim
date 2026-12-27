@@ -17,6 +17,7 @@ What runs on it belongs to the experiment::
       radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
       hosts: {mec: xeon-e5645}                  # scenario host -> device profile
       start_ms: 1000                            # tasks arrive from here on
+      initial_target: device                    # where tasks run before any action
       tasks:
         - task_class: mobilenetv2-224           # configs/task-classes/<name>.yaml
           arrival: {kind: poisson, rate_hz: 2}
@@ -145,6 +146,11 @@ class EdgeSpec(StrictModel):
     start_ms: int = Field(
         ge=0, description="Tasks arrive from here on; at least the scenario's connect_at_ms."
     )
+    initial_target: HostName = Field(
+        default=DEVICE,
+        description="Where a UE's tasks run until an action places them: 'device' (the "
+        "UE itself) or a host of edge.hosts.",
+    )
     tasks: list[TaskSource] = Field(min_length=1)
 
     _hosts_not_device = field_validator("hosts")(_not_device)
@@ -177,6 +183,7 @@ class ResolvedEdge(StrictModel):
     connect_at_ms: int
     tcp_min_rto_ms: int
     start_ms: int
+    initial_target: str = DEVICE
     ue_profile: str
     radio: dict[Literal["nr", "lte"], str]
     hosts: list[ResolvedHost]

@@ -710,6 +710,7 @@ def _resolve_edge(
     Every problem of the section is reported at once; a profile or task class
     file that does not validate raises its own error, naming that file.
     """
+    from deltasim.config.edge import DEVICE
     from deltasim.edge.compute import EdgeModelError, task_cost
     from deltasim.edge.loader import (
         PROFILES_DIR,
@@ -742,6 +743,11 @@ def _resolve_edge(
                 f"edge.hosts.{host}: not a host of scenario '{scenario.name}', which has "
                 f"{', '.join(net.hosts)}"
             )
+    if spec.initial_target != DEVICE and spec.initial_target not in spec.hosts:
+        problems.append(
+            f"edge.initial_target: '{spec.initial_target}' is neither '{DEVICE}' nor a host "
+            f"of edge.hosts ({', '.join(spec.hosts)})"
+        )
     if spec.start_ms < net.connect_at_ms:
         problems.append(
             f"edge.start_ms: {spec.start_ms} ms is before the scenario's connect_at_ms "
@@ -845,6 +851,7 @@ def _resolve_edge(
         connect_at_ms=net.connect_at_ms,
         tcp_min_rto_ms=net.tcp_min_rto_ms,
         start_ms=spec.start_ms,
+        initial_target=spec.initial_target,
         ue_profile=spec.ue_profile,
         radio={"nr": spec.radio.nr, "lte": spec.radio.lte},
         hosts=hosts,

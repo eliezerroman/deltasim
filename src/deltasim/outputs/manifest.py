@@ -33,10 +33,11 @@ def canonical_config(resolved: ResolvedExperiment) -> str:
     """YAML text of the resolved config, stable across runs (sorted keys).
 
     ``replay``, ``degradations``, ``edge``, ``llm`` and ``llm.profiles`` are
-    left out when empty, and an agent's ``period_ms``, ``decision_ms``,
-    ``llm_profile``, ``runs_on``, ``prompt`` and ``shadows`` when they are the
-    defaults (every control period, 0, none, none, none, none), so that
-    experiments keep the hash they had before these existed.
+    left out when empty, ``edge.initial_target`` when it is ``device``, and an
+    agent's ``period_ms``, ``decision_ms``, ``llm_profile``, ``runs_on``,
+    ``prompt`` and ``shadows`` when they are the defaults (every control
+    period, 0, none, none, none, none), so that experiments keep the hash they
+    had before these existed.
     """
     data = resolved.model_dump(mode="json")
     for key in ("replay", "edge", "llm"):
@@ -44,6 +45,8 @@ def canonical_config(resolved: ResolvedExperiment) -> str:
             data.pop(key, None)
     if not data.get("degradations"):
         data.pop("degradations", None)
+    if "edge" in data and data["edge"].get("initial_target") == "device":
+        data["edge"].pop("initial_target")
     if "llm" in data and not data["llm"].get("profiles"):
         data["llm"].pop("profiles", None)
     for agent in data["agents"]:

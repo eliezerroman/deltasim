@@ -34,7 +34,15 @@ from deltasim.config.base import StrictModel
 REGISTRY = "registry.toml"
 CHUNK = 1 << 20
 
-__all__ = ["REGISTRY", "DataError", "RegistryEntry", "fetch", "load_registry", "sha256_file"]
+__all__ = [
+    "REGISTRY",
+    "DataError",
+    "RegistryEntry",
+    "fetch",
+    "human_size",
+    "load_registry",
+    "sha256_file",
+]
 
 
 class DataError(RuntimeError):
@@ -78,6 +86,14 @@ def load_registry(data_dir: Path) -> dict[str, RegistryEntry]:
     if problems:
         raise DataError(f"{path}:\n" + "\n".join(f"  - {p}" for p in problems))
     return entries
+
+
+def human_size(n: float) -> str:
+    """``n`` bytes in GB, MB or kB (powers of 1000), or in bytes when smaller."""
+    for unit, scale in (("GB", 1e9), ("MB", 1e6), ("kB", 1e3)):
+        if n >= scale:
+            return f"{n / scale:.2f} {unit}"
+    return f"{int(n)} B"
 
 
 def sha256_file(path: Path, h: Any = None) -> Any:
@@ -144,8 +160,8 @@ def fetch(
                 out.truncate(0)
                 done, h = 0, hashlib.sha256()
             total = entry.size or int(response.headers.get("Content-Length") or 0) + done
-            resumed = f", resuming at {done / 1e9:.2f} GB" if done else ""
-            size = f" ({total / 1e9:.2f} GB)" if total else ""
+            resumed = f", resuming at {human_size(done)}" if done else ""
+            size = f" ({human_size(total)})" if total else ""
             say(f"get     {key}{size} from {entry.url}{resumed}")
             step = max(total // 10, CHUNK) if total else 0
             mark = done // step if step else 0

@@ -1,0 +1,54 @@
+schema_version: 1
+name: qwen3-1-7b-xeon-e5645
+type: llm
+mode: theoretical
+description: >-
+  Qwen3-1.7B in Q4_K_M on one of the two CPUs of xeon-e5645, the slot a task
+  would take: the MEC and the cloud of scenario B. A roofline whose two
+  efficiencies were fitted on the author's desktop (qwen3-1-7b-ryzen-5-5500)
+  and are assumed to carry over to this CPU. llama.cpp's fastest kernels use
+  AVX2, which this CPU lacks, so the Δ it gives is a lower bound.
+model:
+  file: models/Qwen3-1.7B-Q4_K_M.gguf
+  params:
+    value: 1.4e+9
+    source:
+      datasheet: "https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/README.md"
+      where: "Model Overview, Number of Paramaters (Non-Embedding): 1.4B"
+      note: "accessed on 2026-12-26; S, the bytes of the weights, is the registry's size"
+device: xeon-e5645
+peak_flops:
+  value: 1.152e+11
+  source:
+    hypothesis: >-
+      6 cores x 2.4 GHz (one CPU of xeon-e5645, whose cores and frequency are
+      sourced there) x 8 FP32 FLOP per cycle, a 4-wide SSE add and a 4-wide
+      SSE multiply each cycle. The 8 is not read in a source: Intel publishes
+      no FLOP per cycle, and its documents refused the container.
+memory_bandwidth_bytes_per_s:
+  value: 3.2e+10
+  source:
+    hypothesis: >-
+      32 GB/s per CPU, three DDR3-1333 channels: the maximum memory bandwidth
+      of Intel ARK's page of the E5645, as a web search quoted it on
+      2026-12-27. The page refused the container, so the value awaits the
+      author's check of the page.
+efficiency_flops:
+  value: 0.907
+  source:
+    derived: >-
+      η_F = 2·P·r_p / F_Ryzen = 2 x 1.4e9 x 224.0 / 6.912e11, with r_p of
+      qwen3-1-7b-ryzen-5-5500 (the author's measurement) and F_Ryzen = 6 cores
+      x 3.6 GHz x 32 FP32 FLOP per cycle (two 256-bit FMA units of Zen 3, a
+      hypothesis); assumed to carry over from the Ryzen to this CPU. On the
+      8B, the same η predicts r_p within 9 % of the measurement
+      (docs/reference/edge-models.md).
+efficiency_bandwidth:
+  value: 0.697
+  source:
+    derived: >-
+      η_B = r_d·S / B_Ryzen = 27.81 x 1282439264 / 5.12e10, with r_d of
+      qwen3-1-7b-ryzen-5-5500 and B_Ryzen = 2 channels x 8 B x 3200 MT/s
+      (DDR4-3200, the fastest memory AMD specifies for the Ryzen 5 5500; the
+      speed of the author's modules is to be confirmed); assumed to carry over
+      to this CPU. On the 8B, the same η predicts r_d within 2 %.

@@ -177,11 +177,14 @@ class EdgeView:
             (``ue-<imsi>``) and the hosts of the experiment.
         finished: the tasks that finished since the previous control step,
             in the order they finished.
+        initial_target: where a UE's tasks run until an action places them
+            (``edge.initial_target``): ``device`` or a host.
     """
 
     t_ms: float
     nodes: Mapping[str, NodeView]
     finished: Sequence[TaskResult] = ()
+    initial_target: str = "device"
 
     def ue(self, imsi: int) -> NodeView:
         """The UE's own node."""

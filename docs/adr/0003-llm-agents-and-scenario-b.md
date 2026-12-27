@@ -4,8 +4,10 @@
   the consequences on 2026-12-22, its measurement on the author's machine on
   2026-12-25, what PR 3 settled (the client and the cache) on
   2026-12-26, what PR 4 settled (LLM profiles and Δ from tokens) on
-  2026-12-26, and what PR 5 settled (the busy agent, with an amendment of
-  decision 2's formula) on 2026-12-26.
+  2026-12-26, what PR 5 settled (the busy agent, with an amendment of
+  decision 2's formula) on 2026-12-26, what PR 6 settled (the LLM agents and
+  their shadows) on 2026-12-26, and what PR 7 settled (scenario B, with an
+  amendment of check G3.4) on 2026-12-27.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -218,7 +220,7 @@ goes into simulated time. Facts checked before deciding:
    | G3.1 End to end | scenario A with the LLM rApp on `SetLteSplit`; scenario B's rApp-cloud, rApp-MEC and device variants; 3 seeds each, in `record` | all 12 runs end `ok` |
    | G3.2 Reproduction without the server | the same 12 runs in `replay`, with no LLM server reachable | zero cache misses, and every file byte-identical except the wall-time columns and the fields that say whether an answer came from the cache |
    | G3.3 Every decision is consistent | Δ = wait + t_0 + prefill + decode, in ns; n_in and n_out equal the cache's; every t_apply follows the formula; no decision starts while its agent is busy; the energy matches the profile; every invalid answer fell back and was logged; every shadow used the model and the observation of its use | zero problems |
-   | G3.4 The node's queue shows in Δ | in rApp-MEC, decisions that find tasks queued wait, and tasks that find an inference wait longer | both waits show in the data, with no rule written for them |
+   | G3.4 The node's queue shows in Δ | in rApp-MEC, decisions that find tasks queued wait, and tasks that find an inference wait longer (PR 7 amended this check: see what PR 7 settled) | both waits show in the data, with no rule written for them |
 
    The agreement with each shadow is reported, with no threshold. Both
    shadows run in the rApp variants; in the device variant, which calls the
@@ -503,7 +505,8 @@ applies an action when its decision ends, at t_apply.
     beside `length` and `json`. An invalid answer falls back (decision 7):
     the rApp to the values in force, `llm-device` to the device.
   - The rApp sends only the values that change from those in force, which
-    start at ns-3's 50/50 split and at `device`.
+    start at ns-3's 50/50 split and at `device` (at `edge.initial_target`
+    since PR 7).
   - An LLM agent decides with `decision_ms: profile` by default. Without an
     `llm_profile` the experiment is refused, and the message names
     `decision_ms: 0` for the ideal agent; the profile must be of the model
@@ -529,6 +532,77 @@ applies an action when its decision ends, at t_apply.
     planned: the rApp's first decision takes about 3.1 s on the author's
     profile, so only a longer run has a decision whose observation shadow
     asks and one that ends after the episode.
+- What PR 7 settled, with scenario B (`configs/scenarios/scenario-b.yaml`
+  and the five `configs/experiments/f3-b-*.yaml`):
+  - **Amendment of check G3.4.** A decision waits in the queue only if both
+    of the MEC's slots are busy when it starts. With 20.8 ms tasks and
+    6 tasks/s at the MEC, that happens to about 0.7 % of the decisions
+    (Erlang C with two servers); with about 7 decisions a run and 3 seeds,
+    the chance of seeing one is about 14 %. Filling the MEC would take about
+    10 tasks/s per UE, some 12 Mb/s of uplink each, far beyond G2. So the 12
+    runs check the half that a realistic load shows: tasks that find an
+    inference at the MEC wait longer (rApp-MEC against rApp-cloud, with the
+    same seed), and each wait has its cause in the node's log. The other
+    half, a decision that finds its node full waits, is an ns-3 test with the
+    fake server and a load set with `--set`
+    (`tests/integration/test_scenario_b_ns3.py`: the MEC as a Raspberry Pi 4,
+    one slot, under 4 tasks/s per UE). Rejected: a higher load in the gate's
+    runs, far from any realistic scenario and into the TCP stalls seen in
+    G2.
+  - `edge.initial_target` says where a UE's tasks run until an action places
+    them: `device` by default, as before (left out of the canonical config,
+    so older runs keep their hash), or a host of `edge.hosts`. The rApp
+    variants start at `mec`: in a short run, the rApp with Qwen3-1.7B kept
+    every UE where it was, and with no task at the MEC, G3.4 would have
+    nothing to measure. The rApp's values in force start there.
+  - The MEC and the cloud are the same `xeon-e5645`, so between rApp-cloud
+    and rApp-MEC, Δ changes only through the node's queue and the links. The
+    UE is `raspberry-pi-4-fp32`: MobileNetV2 takes 193 ms on it and 20.8 ms
+    on the Xeon, plus the upload, so where to run is a real choice.
+  - Each link's delay is half the RTT past the first three hops of a 5G
+    path, from the crowd-sourced medians of `xu2021cloud` (Section 3.1:
+    11.7 ms to the nearest edge, 1.35 times that to the nearest cloud, and
+    2.1 % and 17.8 % of each past the first three hops, Table 3): 0.123 ms to
+    the MEC and 1.406 ms to the cloud. The rate stays 10 Gb/s, a hypothesis
+    far above the radio's. A check with 1 Gb/s (`f3-b-fixed-placement`, all
+    tasks to one host, 10 s, seed 1) did not give the same uploads, as
+    planned: the median upload changed little (208 to 221 ms to the MEC, 321
+    to 380 ms to the cloud), but to the MEC, UEs 5 and 6 finished 3 and 1 of
+    their 10 uploads at 10 Gb/s and 9 and 10 at 1 Gb/s. Which uploads stall
+    for seconds (the stalls of G2, `studies/f2-gate`) moves with small
+    changes of timing; it goes into the review of scenario A with the
+    advisor, with the stalls.
+  - The LLM profiles of scenario B are theoretical, with η_F and η_B from
+    the author's measurement of Qwen3-1.7B on the Ryzen 5 5500; the same η
+    predicts the measured Qwen3-8B within 9 % (prefill) and 2 % (decode)
+    ([edge models](../reference/edge-models.md#llm-profiles-1)). A
+    Cortex-A72 does 8 FP32 FLOP per cycle (Arm's optimization guide), not
+    the 16 first assumed, so a decision of the device agent takes about
+    19.5 s, not about 10 s. On the Xeon, a decision of the rApp takes about
+    17.2 s. Both are lower bounds: llama.cpp's kernels for those cores are
+    slower than for the Ryzen's.
+  - The defaults are provisional, marked so in the YAML and closed with the
+    advisor: 6 UEs, a radius of 200 m, scenario A's speeds and downlink
+    flow, tasks at 1 Hz per UE from 1000 ms, and 120 s. The rApp asks every
+    2000 ms, not the 1000 ms first planned: a loop longer than 1 s, as for a
+    non-RT rApp (`polese2023understanding`, Section IV-A), and the period of
+    the example `f3-llm-rapp-split`.
+  - Every variant has the same task rate, so that they compare. The device
+    agent, at about 19.5 s a task and 1 task/s, is saturated (ρ = λΔ ≈ 19):
+    its queue grows for the whole run and most tasks are never decided. That
+    is reported, not tuned away.
+  - Both shadows run in every LLM variant, the device's included: with a Δ
+    this long there are few decisions: the calls of a 120 s run of the
+    device variant take an estimated 12 min on the author's machine.
+  - One experiment file per variant, `f3-b-rapp-cloud`, `f3-b-rapp-mec`,
+    `f3-b-device`, `f3-b-fixed-placement` and `f3-b-greedy-latency`. The
+    baselines decide with Δ = 0; each header gives the `--set` for a fixed
+    Δ (17180 ms, the rApp's; 19450 ms, the device agent's) and for the
+    other targets.
+  - Tutorial 04 replays 30 s of rApp-MEC from a cache of five answers kept
+    in git (`data/cache/tutorial/`, listed in `data/registry.toml` with its
+    SHA-256 at the commit that added it). The cache of G3 is published with
+    PR 8.
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

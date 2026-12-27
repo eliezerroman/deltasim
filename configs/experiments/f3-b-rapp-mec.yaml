@@ -1,0 +1,53 @@
+# Scenario B (ADR-0003, decision 8): scenario A's cell with a MEC and a cloud
+# host, MobileNetV2 tasks at every UE, and the same hardware in every variant.
+# The task rate and the scenario's defaults are provisional, closed in the
+# review of scenario A with the advisor.
+#
+# The LLM rApp on the MEC host decides where the tasks of every UE run
+# (SetPlacement per UE). Its inference is a job on that host, in one of its two
+# slots, for about 17 s a decision (qwen3-1-7b-xeon-e5645, a lower bound); the
+# rApp asks every 2 s, longer than 1 s like the loop of a non-RT rApp (Polese et
+# al., 2023), and skips the steps that come while it decides. Tasks on the MEC
+# share its slots with the inference, so the node's queue shows in Δ and in the
+# tasks' waits (gate G3.4).
+#
+# Record the answers (both LLM servers running, docs/how-to/record-llm-answers.md):
+#   deltasim run configs/experiments/f3-b-rapp-mec.yaml --llm-cache record
+# Then every run replays them. For the ideal agent, which decides in no time:
+#   deltasim run configs/experiments/f3-b-rapp-mec.yaml --set agents.0.decision_ms=0
+schema_version: 1
+name: f3-b-rapp-mec
+description: >-
+  Scenario B with the LLM rApp on the MEC host placing every UE's tasks every
+  2 s, in the time of its inference on that host, with its two shadows.
+backend: ns3
+scenario:
+  ref: scenario-b
+episode:
+  control_period_ms: 100
+agents:
+  - ref: llm-rapp-placement
+    period_ms: 2000
+    runs_on: mec
+    llm_profile: qwen3-1-7b-xeon-e5645
+    shadows:
+      - {use: observation}                 # its model on the true observation at t_apply
+      - {use: model, model: qwen3-8b}      # another model on its own observation
+edge:
+  ue_profile: raspberry-pi-4-fp32   # MobileNetV2 in 193 ms on the UE, so offloading can pay off
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}   # the same server at both sites
+  start_ms: 1000          # after the UEs open their connections (connect_at_ms: 500)
+  initial_target: mec     # where tasks run until an action places them
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 1}   # provisional: closed with the advisor
+      ues: all
+llm:
+  models:
+    - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+    - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
+  cache: data/cache/llm/f3-b-rapp-mec.jsonl
+seeds: [1]
+output:
+  root: runs

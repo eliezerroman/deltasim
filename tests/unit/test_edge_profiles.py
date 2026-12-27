@@ -38,6 +38,8 @@ LIBRARY = {
     "qwen3-1-7b-ryzen-5-5500": MeasuredLlmProfile,
     "qwen3-8b-ryzen-5-5500": MeasuredLlmProfile,
     "example-llm-theoretical": TheoreticalLlmProfile,
+    "qwen3-1-7b-xeon-e5645": TheoreticalLlmProfile,
+    "qwen3-1-7b-raspberry-pi-4": TheoreticalLlmProfile,
     "lte-huang2012": RadioProfile,
     "nr-mmwave-narayanan2021": RadioProfile,
 }

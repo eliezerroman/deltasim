@@ -19,9 +19,12 @@ size or SHA-256 is deleted. Downloaded files stay out of git (`.gitignore`).
 - `cache/`: LLM response caches. A run records into the file its experiment
   names (`llm.cache`), and the cache of gate G3 will be published on Zenodo
   and listed in the registry ([how-to](../docs/how-to/record-llm-answers.md)).
+  `cache/tutorial/` is kept in git: the five answers that
+  [tutorial 04](../docs/tutorials/04-scenario-b-from-the-cache.md) replays
+  (15 kB), listed in the registry with their SHA-256.
 
-One exception: [recordings/](recordings/README.md) keeps a small recorded run
-(under 300 KB) in git, so that the replay backend, its tutorial and the CI
+One more exception: [recordings/](recordings/README.md) keeps a small recorded
+run (under 300 KB) in git, so that the replay backend, its tutorial and the CI
 test work offline and without ns-3. The DNN replay tables once planned for F2
 are no longer part of the plan
 ([ADR-0002](../docs/adr/0002-edge-and-offloading.md)).

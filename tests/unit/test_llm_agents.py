@@ -294,6 +294,23 @@ def test_the_placement_question_has_the_ues_the_nodes_and_the_targets() -> None:
     assert agent.distance({1: "mec", 2: "device"}, {1: "mec", 2: "cloud"}) == 0.5
 
 
+def test_before_its_first_action_the_policy_is_the_edge_initial_target() -> None:
+    agent = rapp("placement")
+    edge = EdgeView(t_ms=EDGE.t_ms, nodes=EDGE.nodes, initial_target="mec")
+    o = obs(1, 2, edge=edge)
+    q = agent.question(o, agent.context(o, 2))
+    assert q is not None
+    assert [row.rsplit(",", 1)[1] for row in q.fields["ue_table"].splitlines()[1:]] == [
+        "mec",
+        "mec",
+    ]
+    # keeping a UE where it is sends nothing; moving it to the device does
+    assert agent.actions(q, agent.read(q, {"target": ["mec", "device"]})) == [
+        SetPlacement(2, "device")
+    ]
+    assert agent.fallback(q) == {1: "mec", 2: "mec"}
+
+
 def test_placement_asks_nothing_before_the_edge() -> None:
     agent = rapp("placement")
     assert agent.question(obs(1), Policy(1, {})) is None

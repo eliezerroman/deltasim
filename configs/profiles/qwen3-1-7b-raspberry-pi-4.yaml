@@ -1,0 +1,56 @@
+schema_version: 1
+name: qwen3-1-7b-raspberry-pi-4
+type: llm
+mode: theoretical
+description: >-
+  Qwen3-1.7B in Q4_K_M on the four cores of a Raspberry Pi 4, the UE of
+  scenario B (raspberry-pi-4-fp32), for the agent that decides each task on
+  its device. A roofline whose two efficiencies were fitted on the author's
+  desktop (qwen3-1-7b-ryzen-5-5500) and are assumed to carry over to the
+  Cortex-A72; its power was not measured with an LLM.
+model:
+  file: models/Qwen3-1.7B-Q4_K_M.gguf
+  params:
+    value: 1.4e+9
+    source:
+      datasheet: "https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/README.md"
+      where: "Model Overview, Number of Paramaters (Non-Embedding): 1.4B"
+      note: "accessed on 2026-12-26; S, the bytes of the weights, is the registry's size"
+device: raspberry-pi-4-fp32
+power_w:
+  value: 3.85
+  source:
+    hypothesis: >-
+      the board's average power while it ran MobileNetV2 on its CPU in
+      DeepEdgeBench, 0.743 J / 0.193 s (raspberry-pi-4-fp32), taken for the
+      LLM as well
+peak_flops:
+  value: 4.8e+10
+  source:
+    derived: >-
+      4 cores x 1.5 GHz x 8 FP32 FLOP per cycle. The cores and clock of the
+      board DeepEdgeBench measured: Table I, "BCM2711, Quad-core Cortex A72
+      @1.5GHz" (doi 10.1109/IC2E52221.2021.00016). The 8: a 4-lane FP32
+      fused multiply-add (FMLA, Q-form) at a throughput of 1 per cycle, Arm's
+      Cortex-A72 Software Optimization Guide (ARM UAN 0016A, section 3.15,
+      page 27; https://documentation-service.arm.com/static/5ed75eeeca06a95ce53f93c7).
+memory_bandwidth_bytes_per_s:
+  value: 1.28e+10
+  source:
+    hypothesis: >-
+      3200 MT/s x 4 B: LPDDR4 at 3200 (DeepEdgeBench, Table I) on a 32-bit
+      bus. No source read states the width of the bus, and the Raspberry Pi
+      documentation of the BCM2711 says LPDDR4-2400, which would give
+      9.6 GB/s.
+efficiency_flops:
+  value: 0.907
+  source:
+    derived: >-
+      η_F of the Ryzen 5 5500 with Qwen3-1.7B, worked out in
+      qwen3-1-7b-xeon-e5645; assumed to carry over to the Cortex-A72
+efficiency_bandwidth:
+  value: 0.697
+  source:
+    derived: >-
+      η_B of the Ryzen 5 5500 with Qwen3-1.7B, worked out in
+      qwen3-1-7b-xeon-e5645; assumed to carry over to the Cortex-A72

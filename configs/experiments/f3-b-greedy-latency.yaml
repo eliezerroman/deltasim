@@ -1,0 +1,32 @@
+# Scenario B (ADR-0003, decision 8): scenario A's cell with a MEC and a cloud
+# host, MobileNetV2 tasks at every UE, and the same hardware in every variant.
+# The task rate and the scenario's defaults are provisional, closed in the
+# review of scenario A with the advisor.
+#
+# Baseline: each task placed when it arrives where its estimated completion
+# time is smallest (greedy-latency, per task), with Δ = 0. With a fixed Δ,
+# here the LLM device agent's on the Raspberry Pi 4 (about 19 s a task):
+#   deltasim run configs/experiments/f3-b-greedy-latency.yaml --set agents.0.decision_ms=19450
+schema_version: 1
+name: f3-b-greedy-latency
+description: Scenario B with every task placed when it arrives by greedy-latency.
+backend: ns3
+scenario:
+  ref: scenario-b
+episode:
+  control_period_ms: 100
+agents:
+  - ref: greedy-latency
+edge:
+  ue_profile: raspberry-pi-4-fp32   # MobileNetV2 in 193 ms on the UE, so offloading can pay off
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}   # the same server at both sites
+  start_ms: 1000          # after the UEs open their connections (connect_at_ms: 500)
+  initial_target: mec     # where tasks run until an action places them
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 1}   # provisional: closed with the advisor
+      ues: all
+seeds: [1]
+output:
+  root: runs

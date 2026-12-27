@@ -1,0 +1,51 @@
+# Scenario B (ADR-0003, decision 8): scenario A's cell with a MEC and a cloud
+# host, MobileNetV2 tasks at every UE, and the same hardware in every variant.
+# The task rate and the scenario's defaults are provisional, closed in the
+# review of scenario A with the advisor.
+#
+# The LLM agent on each UE decides where each of its tasks runs, when it
+# arrives (per task). Its inference is a job on the UE's single slot, for about
+# 19 s a task (qwen3-1-7b-raspberry-pi-4, a lower bound): at 1 task/s it cannot
+# keep up (ρ = λ·Δ ≈ 19), its tasks wait in its queue, and many are still
+# undecided at the end. That is the result, not a failure: every variant has
+# the same task rate, so that they compare.
+#
+# Record the answers (both LLM servers running, docs/how-to/record-llm-answers.md):
+#   deltasim run configs/experiments/f3-b-device.yaml --llm-cache record
+# Then every run replays them. For the ideal agent, which decides in no time:
+#   deltasim run configs/experiments/f3-b-device.yaml --set agents.0.decision_ms=0
+schema_version: 1
+name: f3-b-device
+description: >-
+  Scenario B with an LLM agent on every UE deciding where each of its tasks
+  runs, in the time of its inference on the UE, with its two shadows.
+backend: ns3
+scenario:
+  ref: scenario-b
+episode:
+  control_period_ms: 100
+agents:
+  - ref: llm-device
+    runs_on: device
+    llm_profile: qwen3-1-7b-raspberry-pi-4
+    shadows:
+      - {use: observation}                 # its model on the true observation at t_apply
+      - {use: model, model: qwen3-8b}      # another model on its own observation
+edge:
+  ue_profile: raspberry-pi-4-fp32   # MobileNetV2 in 193 ms on the UE, so offloading can pay off
+  radio: {nr: nr-mmwave-narayanan2021, lte: lte-huang2012}
+  hosts: {mec: xeon-e5645, cloud: xeon-e5645}   # the same server at both sites
+  start_ms: 1000          # after the UEs open their connections (connect_at_ms: 500)
+  initial_target: mec     # where tasks run until an action places them
+  tasks:
+    - task_class: mobilenetv2-224
+      arrival: {kind: poisson, rate_hz: 1}   # provisional: closed with the advisor
+      ues: all
+llm:
+  models:
+    - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
+    - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
+  cache: data/cache/llm/f3-b-device.jsonl
+seeds: [1]
+output:
+  root: runs

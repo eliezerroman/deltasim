@@ -65,3 +65,15 @@ def test_set_and_run_are_for_experiments(capsys: pytest.CaptureFixture[str]) -> 
     _, err = capsys.readouterr()
     assert "--set works on experiment files only" in err
     assert "is not an experiment" in err
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [("f2-fixed-placement", False), ("f3-b-rapp-mec", True)],
+)
+def test_validate_says_where_tasks_run_before_any_action(
+    name: str, said: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["validate", str(CONFIGS / "experiments" / f"{name}.yaml")]) == 0
+    line = "  until an action places them, tasks run on mec\n"
+    assert (line in capsys.readouterr().out) is said  # silent for the default, device

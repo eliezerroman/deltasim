@@ -193,7 +193,7 @@ class EdgeCoSim:
             self.sim.add_node(host, self.models.hosts[host])
         drawn = draw_tasks(self._sources, episode_seed=seed, until_ns=self.end_ns - self.start_ns)
         self.tasks = [replace(t, arrival_ns=t.arrival_ns + self.start_ns) for t in drawn]
-        self.placements = PlacementTable()
+        self.placements = PlacementTable(initial=self.edge.initial_target)
         self._next = 0  # index in self.tasks of the next arrival
         self._traces: dict[int, _Trace] = {}
         self._grid_pauses = 0
@@ -331,7 +331,12 @@ class EdgeCoSim:
             )
         window = sorted(self._finished[self._window_from :])
         finished = tuple(self._result(self._traces[task_id], t) for t, task_id in window)
-        return EdgeView(t_ms=now / NS_PER_MS, nodes=nodes, finished=finished)
+        return EdgeView(
+            t_ms=now / NS_PER_MS,
+            nodes=nodes,
+            finished=finished,
+            initial_target=self.edge.initial_target,
+        )
 
     # -- the pause handler -------------------------------------------------------------
 

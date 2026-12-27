@@ -112,6 +112,7 @@ def test_a_list_of_ues(tmp_path: Path) -> None:
         (["edge.tasks.0.ues=[1, 9]"], "IMSI 9 is not in the scenario, which has 6 UEs"),
         (["edge.tasks.0.ues=[1, 1]"], "an IMSI appears twice"),
         (["edge.tasks.0.arrival={kind: poisson, rate_hz: 0}"], "greater than 0"),
+        (["edge.initial_target=edge"], "'edge' is neither 'device' nor a host of edge.hosts"),
         (["edge.radio.nr=xeon-e5645"], "a radio profile is needed here"),
         (["edge.ue_profile=lte-huang2012"], "a device profile is needed here"),
         (
@@ -153,3 +154,13 @@ def test_a_scenario_without_hosts(tmp_path: Path) -> None:
     scenario.write_text(yaml.safe_dump(data))
     with pytest.raises(ConfigError, match="scenario 'scenario-a' has no edge hosts"):
         load_experiment(experiment(tmp_path), configs_dir=configs)
+
+
+def test_tasks_start_on_the_device_unless_the_experiment_says_otherwise(tmp_path: Path) -> None:
+    default = load_experiment(experiment(tmp_path), configs_dir=CONFIGS)
+    assert default.edge is not None and default.edge.initial_target == "device"
+    # the default is left out of config.resolved.yaml: older runs keep their hash
+    assert "initial_target" not in canonical_config(default)
+    mec = load_experiment(experiment(tmp_path), ["edge.initial_target=mec"], configs_dir=CONFIGS)
+    assert mec.edge is not None and mec.edge.initial_target == "mec"
+    assert "initial_target: mec" in canonical_config(mec)

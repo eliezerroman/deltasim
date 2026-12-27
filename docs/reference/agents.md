@@ -40,7 +40,7 @@ model, under that number.
 | Action | Fields | Goes to | Effect |
 | --- | --- | --- | --- |
 | `SetLteSplit` | `imsi`, `lte_fraction` (0 to 1) | ns-3 (`ControlBridge`) | Share of the UE's downlink packets sent over LTE, at the eNB's PDCP. 0.5 is ns-3's default. |
-| `SetPlacement` | `imsi`, `target` (`device` or a host), `task_class` (default `None`: all) | the edge model | Where the UE's tasks (of that class) run. It holds for the tasks that arrive strictly after t_apply; a task already on its way keeps its target. Before any `SetPlacement` every task runs on the device, and when several match a task, the one applied last wins. Needs the edge on. |
+| `SetPlacement` | `imsi`, `target` (`device` or a host), `task_class` (default `None`: all) | the edge model | Where the UE's tasks (of that class) run. It holds for the tasks that arrive strictly after t_apply; a task already on its way keeps its target. Before any `SetPlacement` every task runs on `edge.initial_target` (the device by default), and when several match a task, the one applied last wins. Needs the edge on. |
 | `PlaceTask` | `task_id`, `target` (`device` or a host) | the edge model | Where one task runs: the answer of `decide_task`, never returned by `decide` ([below](#deciding-per-task)). The task leaves its UE at t_apply. |
 
 The runner checks each action against the episode before sending it: the IMSI
@@ -220,7 +220,8 @@ Each prompt is a file of `configs/prompts/` named by `params.prompt`; the
 1. **The question.** The agent fills its prompt's fields from the
    observation: the rApp writes a table of the UEs as CSV, one row per UE by
    IMSI, with the value in force (the split it last sent, 0.5 before; or the
-   target, `device` before); with the edge, a table of the nodes. With no UE
+   target, `edge.initial_target` before, the device by default); with the
+   edge, a table of the nodes. With no UE
    to decide for, or the edge not yet reported, it asks nothing and the
    decision takes no time.
 2. **The schema.** The answer must be JSON with one list of one value per UE

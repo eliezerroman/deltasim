@@ -302,6 +302,20 @@ def test_offloaded_tasks_go_to_the_host_and_back(tmp_path: Path) -> None:
         assert int(r["up_nr_tb_bytes"]) == 3 * (TASK_HEADER_BYTES + task.d_in_bytes.value)
 
 
+def test_with_an_initial_target_tasks_go_there_before_any_action(tmp_path: Path) -> None:
+    cosim = make_cosim(tmp_path, initial_target="mec")
+    ns3 = FakeNs3(cosim, tmp_path)
+    ns3.run(every_ue_to("device", at_k=15))  # applied at 1500 ms
+    outcome, rows = finish(cosim, tmp_path)
+    assert outcome.problems == []
+    before = [r for r in rows if f(r, "arrival_ms") <= 1500]
+    after = [r for r in rows if f(r, "arrival_ms") > 1500]
+    assert before and after
+    assert {(r["target"], r["action_id"]) for r in before} == {("mec", "")}
+    assert {r["target"] for r in after} == {"device"}
+    assert cosim.view().initial_target == "mec"
+
+
 def test_each_arrival_gets_one_wake_and_its_own_pause(tmp_path: Path) -> None:
     cosim = make_cosim(tmp_path)
     ns3 = FakeNs3(cosim, tmp_path)

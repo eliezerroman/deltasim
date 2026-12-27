@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from deltasim.cli import main
-from deltasim.data import DataError, RegistryEntry, fetch
+from deltasim.data import DataError, RegistryEntry, fetch, human_size, load_registry
+from tests.conftest import REPO
 
 CONTENT = bytes(range(256)) * 4096  # 1 MiB
 SHA = hashlib.sha256(CONTENT).hexdigest()
@@ -79,7 +80,7 @@ def test_a_download_is_checked_and_moved_into_place(tmp_path: Path) -> None:
         path = fetch(tmp_path, "models/a.bin", entry(server["url"]), said.append)
         assert path.read_bytes() == CONTENT
         assert not path.with_name("a.bin.part").exists()
-        assert said[0].startswith("get     models/a.bin (0.00 GB) from http://127.0.0.1")
+        assert said[0].startswith("get     models/a.bin (1.05 MB) from http://127.0.0.1")
         assert said[-1] == "ok      models/a.bin (SHA-256 checked)"
         fetch(tmp_path, "models/a.bin", entry(server["url"]), said.append)
     assert said[-1] == "ok      models/a.bin (already here, SHA-256 checked)"
@@ -141,7 +142,7 @@ def test_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     with file_server() as server:
         data = registry(tmp_path, server["url"])
         assert main(["data", "fetch", "--data-dir", str(data)]) == 2
-        assert "models/a.bin  (0.00 GB, not here): a test file" in capsys.readouterr().err
+        assert "models/a.bin  (1.05 MB, not here): a test file" in capsys.readouterr().err
         assert main(["data", "fetch", "models/b.bin", "--data-dir", str(data)]) == 2
         assert "not in " in capsys.readouterr().err
         assert main(["data", "fetch", "models/a.bin", "--data-dir", str(data)]) == 0
@@ -183,3 +184,27 @@ def test_a_published_cache_the_experiment_names_is_fetched_too(tmp_path: Path) -
         )
         assert main(["data", "fetch", "--experiment", str(exp), "--data-dir", str(data)]) == 0
     assert cache.read_bytes() == CONTENT
+
+
+def test_sizes_are_said_in_the_unit_that_fits() -> None:
+    assert [human_size(n) for n in (512, 14_496, 1_048_576, 5_027_783_488)] == [
+        "512 B",
+        "14.50 kB",
+        "1.05 MB",
+        "5.03 GB",
+    ]
+
+
+def test_the_files_kept_in_git_are_those_of_the_registry() -> None:
+    """An entry served from this repository's own history is in the clone, unchanged."""
+    kept = {
+        key: entry
+        for key, entry in load_registry(REPO / "data").items()
+        if entry.url.startswith("https://raw.githubusercontent.com/eliezerroman/deltasim/")
+    }
+    assert "cache/tutorial/f3-b-rapp-mec-30s.jsonl" in kept
+    for key, entry in kept.items():
+        path = REPO / "data" / key
+        assert path.stat().st_size == entry.size, key
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry.sha256, key
+        assert f"/data/{key}" in entry.url  # the same path, at a fixed commit

@@ -33,9 +33,9 @@ description = "Qwen3-8B in Q4_K_M: the model of the model shadow (ADR-0003)"
 # in your clone against its SHA-256.
 
 ["cache/tutorial/f3-b-rapp-mec-30s.jsonl"]
-url = "https://raw.githubusercontent.com/eliezerroman/deltasim/76da54d837dd141ebfa3f1f9a4c5d795745e9168/data/cache/tutorial/f3-b-rapp-mec-30s.jsonl"
-sha256 = "bce56520ca8338303e0cda348907a6e52bfb8e6735efae90c15e1ad962da1665"
-size = 14496
+url = "https://raw.githubusercontent.com/eliezerroman/deltasim/248123c4eac7949a903a6c1accd0bb52dbf323b8/data/cache/tutorial/f3-b-rapp-mec-30s.jsonl"
+sha256 = "57d9c536d95f3a4ad9e481112ac62852c1d041dff51a27fa64938c3a8734a56b"
+size = 14839
 license = "CC-BY-4.0"
 description = "LLM answers of f3-b-rapp-mec for 30 s simulated, with both shadows: the cache of tutorial 04"
 

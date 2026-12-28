@@ -28,7 +28,9 @@ from matplotlib.patches import Patch
 
 # The reference palette of the figures (one series, on a light surface).
 SERIES = "#257de0"
-BAND = "#e3e3e3"
+BAND = "#e3e3e3"  # the rApp at the MEC: its inference holds a slot
+BAND_LIGHT = "#f2f2f2"  # the same intervals in the other run
+EDGE = "#bdbdbd"
 TEXT = "#191919"
 SECONDARY = "#666666"
 GRID = "#ececec"
@@ -81,11 +83,11 @@ def main() -> int:
             "ytick.color": SECONDARY,
         }
     )
-    fig, axes = plt.subplots(2, 1, figsize=(7.5, 4.6), sharex=True, sharey=True, dpi=200)
+    fig, axes = plt.subplots(2, 1, figsize=(7.5, 4.9), sharex=True, sharey=True, dpi=200)
     top = max([float(r["queue_ms"]) for r in rows] + [1.0]) * 1.12
-    for ax, (experiment, title) in zip(axes, VARIANTS, strict=True):
+    for ax, (experiment, title), band in zip(axes, VARIANTS, (BAND, BAND_LIGHT), strict=True):
         for a, b in bands:
-            ax.axvspan(a, b, color=BAND, lw=0, zorder=0)
+            ax.axvspan(a, b, color=band, lw=0, zorder=0)
         mine = [r for r in rows if r["experiment"] == experiment]
         ax.scatter(
             [float(r["arrive_ms"]) / 1000 for r in mine],
@@ -110,23 +112,37 @@ def main() -> int:
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
         for side in ("left", "bottom"):
-            ax.spines[side].set_color("#bdbdbd")
+            ax.spines[side].set_color(EDGE)
         ax.set_ylabel("wait for a slot (ms)")
     axes[-1].set_xlabel("instant the task reached the MEC (s)")
-    axes[0].legend(
-        handles=[Patch(color=BAND, label="the rApp's inference holds a MEC slot (upper run)")],
-        loc="upper right",
-        frameon=False,
-        fontsize=8,
-    )
     fig.suptitle(
-        f"Scenario B, seed {args.seed}: the MEC's queue with and without the rApp",
+        f"Scenario B, seed {args.seed}: each task's wait for one of the MEC's two slots",
         x=0.01,
+        y=0.985,
         ha="left",
         fontsize=10,
         color=TEXT,
     )
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.09, right=0.98, bottom=0.1, top=0.84, hspace=0.32)
+    fig.legend(
+        handles=[
+            Patch(
+                facecolor=BAND, edgecolor=EDGE, lw=0.6, label="the rApp's inference holds a slot"
+            ),
+            Patch(
+                facecolor=BAND_LIGHT,
+                edgecolor=EDGE,
+                lw=0.6,
+                label="the same intervals, in the other run",
+            ),
+        ],
+        loc="upper left",
+        bbox_to_anchor=(0.005, 0.96),
+        ncols=2,
+        frameon=False,
+        fontsize=8,
+        handlelength=1.4,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, metadata={"Software": None})
     data = args.out.with_suffix(".csv")

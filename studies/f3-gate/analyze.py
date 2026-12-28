@@ -57,6 +57,7 @@ RUNS = REPO / "runs" / "f3-gate"
 RESULTS = HERE / "results"
 EXPERIMENTS = ("f3-llm-rapp-split", "f3-b-rapp-cloud", "f3-b-rapp-mec", "f3-b-device")
 SEEDS = (1, 2, 3)
+MODES = ("record", "replay")
 DECISION_DELAY_MS = 5  # t_dec = k·T + 5 ms (time-model.md)
 
 # ---------------------------------------------------------------- G3.2's closed list
@@ -731,14 +732,20 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def run_status(path: Path | None) -> str:
+    """The status in a run's manifest, or missing."""
+    return json.loads((path / "manifest.json").read_text())["status"] if path else "missing"
+
+
 def self_check(root: Path) -> bool:
-    """G3.3 must find exactly two planted errors in a copy of a recorded run."""
+    """G3.3 must find exactly two planted errors in a copy of a run (recorded, else replayed)."""
     source = next(
         (
             p
+            for mode in MODES
             for e in EXPERIMENTS
             for s in SEEDS
-            if (p := run_dir(root, "record", e, s))
+            if (p := run_dir(root, mode, e, s))
             and any(a["t_apply_ms"] for a in read_csv(p / f"seed-{s:04d}" / "actions.csv"))
         ),
         None,
@@ -796,14 +803,15 @@ def main() -> int:
         for seed in args.seeds:
             record = run_dir(args.runs, "record", experiment, seed)
             replay = run_dir(args.runs, "replay", experiment, seed)
-            summary = read_csv(record / "summary.csv")[0] if record else {}
-            status = (
-                json.loads((record / "manifest.json").read_text())["status"]
-                if record
-                else "missing"
-            )
+            status = run_status(record)
             if status != "ok":
                 g31.append(f"{experiment} seed {seed}: {status}")
+            # G3.3 and G3.4 check the recording; with none (a replay of the
+            # published caches), the replay.
+            checked_mode, source = ("record", record) if status == "ok" else ("replay", replay)
+            if checked_mode == "replay" and run_status(replay) != "ok":
+                checked_mode, source = "", None
+            summary = read_csv(source / "summary.csv")[0] if source else {}
             differences = (
                 replay_problems(replay, seed) + compare(record, replay)
                 if record and replay
@@ -811,8 +819,8 @@ def main() -> int:
             )
             g32 += [f"{experiment} seed {seed}: {p}" for p in differences]
             checked = []
-            if record and status == "ok":
-                run = loaded[(experiment, seed)] = Run.load(experiment, seed, record)
+            if source is not None:
+                run = loaded[(experiment, seed)] = Run.load(experiment, seed, source)
                 checked = check_decisions(run)
                 decision_rows += checked
                 g33 += [
@@ -825,6 +833,7 @@ def main() -> int:
                     "experiment": experiment,
                     "seed": seed,
                     "status": status,
+                    "checked": checked_mode,
                     "kpm_sha256": summary.get("kpm_sha256", ""),
                     "decisions": sum(r["status"] in ("ok", "invalid") for r in checked),
                     "skipped_steps": summary.get("skipped_steps", ""),
@@ -904,6 +913,7 @@ def report(
             "experiment",
             "seed",
             "status",
+            "checked",
             "decisions",
             "skipped_steps",
             "invalid_answers",

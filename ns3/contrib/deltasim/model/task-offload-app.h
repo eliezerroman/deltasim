@@ -61,13 +61,16 @@ class TaskOffloadApp : public Application
      * \param notify passes events to the ControlBridge
      * \param segmentSize TCP segment size of the connections (bytes)
      * \param minRto TCP minimum retransmission timeout of the connections
+     * \param dataRetries TCP retransmission timeouts in a row after which a
+     *        connection gives up
      */
     void Setup(uint64_t imsi,
                const std::vector<EdgeHostAddress>& hosts,
                Ptr<EdgeRecorder> recorder,
                EdgeNotify notify,
                uint32_t segmentSize,
-               Time minRto);
+               Time minRto,
+               uint32_t dataRetries);
 
     /// Write a task on the connection to \p host now.
     void Send(uint64_t taskId, const std::string& host, uint32_t dIn, uint32_t dOut);
@@ -100,6 +103,7 @@ class TaskOffloadApp : public Application
     EdgeNotify m_notify;
     uint32_t m_segmentSize;
     Time m_minRto;
+    uint32_t m_dataRetries;
     std::vector<Conn> m_conns; // one per host, same order as m_hosts
     bool m_started;
 };

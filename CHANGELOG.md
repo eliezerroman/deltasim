@@ -216,6 +216,14 @@ break compatibility; configs and outputs carry their own `schema_version`.
 ### Fixed
 - `uv run pytest` after a plain `uv sync`, without the ns3 extra, failed on a
   test of the ns-3 adapter that needs nsoran; it is now skipped there.
+- The edge's TCP sockets gave up on a connection after ns-3's 6
+  retransmission timeouts in a row, too few beside Linux's minimum
+  retransmission timeout of 200 ms that F2 took: in gate G3, the MEC's
+  connection to a UE gave up during a radio outage of scenario B, and the
+  run stopped (a lost connection is fatal, so that no task vanishes). They
+  now take Linux's 15 (`tcp_retries2`, the attribute
+  `ns3::deltasim::EdgeOffload::TcpDataRetries`); runs without such an outage
+  are unchanged. The fatal message names the UE and the instant.
 
 ## [0.3.0] - 2026-12-21
 

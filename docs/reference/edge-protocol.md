@@ -29,15 +29,19 @@ business: the result leaves at the instant of Python's `return` request.
 
 The edge's sockets are the only TCP in scenario A. They use ns-3's defaults
 (Cubic, SACK, an initial window of 10 segments, a delayed ACK every 2
-segments) except for two settings:
+segments) except for three settings:
 
 | Setting | Value | Why |
 | --- | --- | --- |
 | Segment size | 1400 B | As in the F2 spike; ns-3's default is 536 B. |
 | Minimum retransmission timeout (`MinRto`) | 200 ms | Linux's `TCP_RTO_MIN`, `HZ/5` (`include/net/tcp.h`), what servers and Android phones run. ns-3's default is 1 s, the minimum that RFC 6298 recommends ([doi:10.17487/rfc6298](https://doi.org/10.17487/rfc6298)). A result lost in a congested downlink waits for this timeout, so the choice shows in task latency. |
+| Retransmission timeouts before giving up (`DataRetries`) | 15 | Linux's `tcp_retries2` default (`TCP_RETR2`, `include/net/tcp.h`), a hypothetical 924.6 s with Linux's timers; RFC 1122 asks for at least 100 s (both in Linux's `Documentation/networking/ip-sysctl.rst`). ns-3 doubles the RTO at each timeout, up to 60 s, so 15 timeouts from a first RTO of 200 ms take 522.2 s. ns-3's default, 6, is too few beside a `MinRto` of 200 ms: in gate G3 the MEC's connection to a UE gave up during a radio outage of scenario B. |
 
-Connections accepted by a server copy both settings from its listening
-socket.
+Connections accepted by a server copy all three from its listening socket.
+A connection that gives up all the same stops the run with a message that
+names the UE and the instant, so that no task vanishes. `DataRetries` is the
+attribute `ns3::deltasim::EdgeOffload::TcpDataRetries`; no program argument
+or YAML field sets it.
 
 ### Program arguments
 

@@ -49,7 +49,7 @@ empty cell in a table.
 | Field | Holds |
 | --- | --- |
 | `t_ms` | The observation's instant, in ms. |
-| `ue_table` | CSV, one row per UE in IMSI order: `imsi,nr_sinr_db,nr_buffer_bytes,lte_sinr_db,pdcp_mbps,pdcp_delay_ms,lte_packets,nr_packets,lte_fraction`. The radio over the last period ([observation](observation.md)) and the LTE fraction in force: the last one the agent sent, 0.5 before. |
+| `ue_table` | CSV, one row per UE in IMSI order: `imsi,nr_sinr_db,nr_buffer_bytes,pdcp_mbps,pdcp_delay_ms,lte_packets,nr_packets,lte_fraction`. The radio over the last period ([observation](observation.md)) and the LTE fraction in force: the last one the agent sent, 0.5 before. The LTE SINR is left out: this build of ns-O-RAN never measures it. |
 
 The answer is `{"lte_fraction": [...]}`, one number from 0 to 1 per row, in
 the order of the table.
@@ -59,7 +59,7 @@ the order of the table.
 | Field | Holds |
 | --- | --- |
 | `t_ms` | The observation's instant, in ms. |
-| `ue_table` | CSV, one row per UE in IMSI order: `imsi,node,nr_sinr_db,lte_sinr_db,pdcp_mbps,target`, with the UE's node (`ue-<imsi>`) and the target in force (`device` before the first). |
+| `ue_table` | CSV, one row per UE in IMSI order: `imsi,node,nr_sinr_db,pdcp_mbps,target`, with the UE's node (`ue-<imsi>`) and the target in force (`edge.initial_target` before the first). The LTE SINR is left out, as in the split's table. |
 | `node_table` | CSV, one row per node of the edge, the UEs first: `node,slots,busy,queued,wait_ms`, then `exec_ms_<class>` for each task class (the execution time of a task of that class on the node), `soc` (the battery's state of charge, empty without one) and `available` (`yes` or `no`). |
 
 The answer is `{"target": [...]}`, one of `device` and the hosts per row.
@@ -72,7 +72,7 @@ The answer is `{"target": [...]}`, one of `device` and the hosts per row.
 | `task_id`, `task_class` | The task. |
 | `d_in_bytes`, `d_out_bytes` | The sizes of its input and result. |
 | `deadline` | `<ms> ms`, or `none`. |
-| `nr_sinr_db`, `lte_sinr_db`, `pdcp_mbps` | The UE's radio over the last period; `unknown` before its first report. |
+| `nr_sinr_db`, `pdcp_mbps` | The UE's radio over the last period; `unknown` before its first report. There is no LTE SINR: this build of ns-O-RAN never measures it. |
 | `node_table` | CSV, `node,slots,busy,queued,wait_ms,exec_ms`: the UE's own node as `device`, then each host, with the execution time of this task's class. |
 
 The answer is `{"target": ...}`, `device` or a host.
@@ -81,9 +81,14 @@ The answer is `{"target": ...}`, `device` or a host.
 
 | File | Agent | Text |
 | --- | --- | --- |
-| `rapp-split.yaml` | `llm-rapp-split` | The F3 spike's (`studies/f3-spike`), where it took 358 to 426 tokens with 6 UEs. |
-| `rapp-placement.yaml` | `llm-rapp-placement` | Written for PR 6, after the split's. |
-| `device.yaml` | `llm-device` | The F3 spike's, where it took 279 to 285 tokens. |
+| `rapp-split.yaml` | `llm-rapp-split` | The F3 spike's (`studies/f3-spike`), where it took 358 to 426 tokens with 6 UEs. Its goal: the highest downlink throughput of every UE with the lowest PDCP delay. |
+| `rapp-placement.yaml` | `llm-rapp-placement` | Written for PR 6, after the split's. Its goal: the lowest latency of every task, from its arrival to its result. |
+| `device.yaml` | `llm-device` | The F3 spike's, where it took 279 to 285 tokens. Its goal: the same as the placement rApp's. |
+
+Each system message has stated the agent's goal since PR 8 (gate G3), and
+none has the LTE SINR: before, the answers looked arbitrary, and a column
+that is always empty only costs tokens. The goal is one sentence, so a study
+can change it in a copy of the file.
 
 To try another text, copy a file under a new name and point the agent at
 it with `--set agents.0.params.prompt=<name>`; `deltasim validate` with the

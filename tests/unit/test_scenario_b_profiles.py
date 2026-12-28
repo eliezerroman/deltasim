@@ -20,7 +20,7 @@ from tests.conftest import CONFIGS, REPO
 
 PROFILES = CONFIGS / "profiles"
 F_RYZEN = 6 * 3.6e9 * 32  # cores x base clock x FP32 FLOP per cycle (two 256-bit FMA)
-B_RYZEN = 2 * 8 * 3200e6  # two channels of DDR4-3200, 8 B each
+B_RYZEN = 2 * 8 * 2400e6  # the author's two channels of DDR4-2400, 8 B each
 PARAMS = {"Qwen3-1.7B": 1.4e9, "Qwen3-8B": 6.95e9}  # non-embedding, the model cards
 
 

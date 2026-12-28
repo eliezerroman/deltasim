@@ -210,7 +210,7 @@ ideal agent, which decides in no time.
 | --- | --- | --- | --- |
 | `llm-rapp-split` | `llm-rapp`, `action: split` | at its steps, the LTE fraction of every UE (`SetLteSplit`) | `t_ms`, `ue_table` |
 | `llm-rapp-placement` | `llm-rapp`, `action: placement` | at its steps, the target of every UE's tasks (`SetPlacement`); needs the edge | `t_ms`, `ue_table`, `node_table` |
-| `llm-device` | `llm-device` | per task, where it runs (`PlaceTask`); needs the edge | `t_ms`, `task_id`, `task_class`, `d_in_bytes`, `d_out_bytes`, `deadline`, `nr_sinr_db`, `lte_sinr_db`, `pdcp_mbps`, `node_table` |
+| `llm-device` | `llm-device` | per task, where it runs (`PlaceTask`); needs the edge | `t_ms`, `task_id`, `task_class`, `d_in_bytes`, `d_out_bytes`, `deadline`, `nr_sinr_db`, `pdcp_mbps`, `node_table` |
 
 Each prompt is a file of `configs/prompts/` named by `params.prompt`; the
 [prompts reference](prompts.md) gives its format and what each field holds.

@@ -36,8 +36,9 @@ class LlmDevice(LlmTaskAgent):
 
     Prompt fields: ``t_ms`` (the task's arrival, ms), ``task_id``,
     ``task_class``, ``d_in_bytes``, ``d_out_bytes``, ``deadline`` (``<ms> ms``
-    or ``none``), the UE's ``nr_sinr_db``, ``lte_sinr_db`` and ``pdcp_mbps``
-    (``unknown`` before its first report), and ``node_table``: the UE's own
+    or ``none``), the UE's ``nr_sinr_db`` and ``pdcp_mbps`` (``unknown``
+    before its first report; not the LTE SINR, which this build of ns-O-RAN
+    never measures), and ``node_table``: the UE's own
     node, as ``device``, and the hosts, with their slots, load, wait for a
     free slot and the execution time of this task's class.
     """
@@ -51,7 +52,6 @@ class LlmDevice(LlmTaskAgent):
             "d_out_bytes",
             "deadline",
             "nr_sinr_db",
-            "lte_sinr_db",
             "pdcp_mbps",
             "node_table",
         }
@@ -83,7 +83,6 @@ class LlmDevice(LlmTaskAgent):
             "d_out_bytes": str(task.d_out_bytes),
             "deadline": "none" if task.deadline_ms is None else f"{task.deadline_ms:g} ms",
             "nr_sinr_db": radio(ue.nr.sinr_db if ue else None),
-            "lte_sinr_db": radio(ue.lte.sinr_db if ue else None),
             "pdcp_mbps": radio(ue.pdcp.tx_mbps if ue else None, 2),
             "node_table": "\n".join(lines),
         }

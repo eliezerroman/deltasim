@@ -361,8 +361,8 @@ classes.
 | `qwen3-1-7b-ryzen-5-5500` | measured | Qwen3-1.7B, Q4_K_M | `ryzen-5-5500` | t_0 1.722 ms, r_p 224 tokens/s, r_d 27.81 tokens/s, fitted on 128–512 tokens in and 16–128 out |
 | `qwen3-8b-ryzen-5-5500` | measured | Qwen3-8B, Q4_K_M | `ryzen-5-5500` | t_0 1.659 ms, r_p 49.34 tokens/s, r_d 6.945 tokens/s, fitted on the same ranges |
 | `example-llm-theoretical` | theoretical | Qwen3-1.7B, Q4_K_M | `example-theoretical` | P 1.4 × 10⁹ (model card), F 2.4 × 10¹⁰ FLOP/s, B 1.7 × 10¹⁰ bytes/s, η_F 0.5, η_B 0.6 |
-| `qwen3-1-7b-xeon-e5645` | theoretical | Qwen3-1.7B, Q4_K_M | `xeon-e5645` | F 1.152 × 10¹¹ FLOP/s and B 3.2 × 10¹⁰ bytes/s (hypotheses), η_F 0.907, η_B 0.697: r_p 37.3 tokens/s, r_d 17.4 tokens/s |
-| `qwen3-1-7b-raspberry-pi-4` | theoretical | Qwen3-1.7B, Q4_K_M | `raspberry-pi-4-fp32` | F 4.8 × 10¹⁰ FLOP/s, B 1.28 × 10¹⁰ bytes/s (a hypothesis), the same η, `power_w` 3.85 W (a hypothesis): r_p 15.5 tokens/s, r_d 6.96 tokens/s |
+| `qwen3-1-7b-xeon-e5645` | theoretical | Qwen3-1.7B, Q4_K_M | `xeon-e5645` | F 1.152 × 10¹¹ FLOP/s and B 3.2 × 10¹⁰ bytes/s (hypotheses), η_F 0.907, η_B 0.929: r_p 37.3 tokens/s, r_d 23.2 tokens/s |
+| `qwen3-1-7b-raspberry-pi-4` | theoretical | Qwen3-1.7B, Q4_K_M | `raspberry-pi-4-fp32` | F 4.8 × 10¹⁰ FLOP/s, B 1.28 × 10¹⁰ bytes/s (a hypothesis), the same η, `power_w` 3.85 W (a hypothesis): r_p 15.5 tokens/s, r_d 9.27 tokens/s |
 
 The measured values come from the spike's fit, `{study, where}` sources into
 `studies/f3-spike/results/author-machine/fit-128-512.json`; llama.cpp build
@@ -376,8 +376,8 @@ The two profiles of scenario B take their efficiencies from the author's
 measurement of Qwen3-1.7B on the Ryzen 5 5500: η_F = 2 · P · r_p / F_Ryzen
 and η_B = r_d · S / B_Ryzen, with F_Ryzen = 6 cores × 3.6 GHz × 32 FP32 FLOP
 per cycle (two 256-bit FMA units, a hypothesis) and B_Ryzen = two channels of
-DDR4-3200, 51.2 GB/s (the fastest memory AMD specifies; the author's modules
-are to be confirmed). The same η predicts the measured Qwen3-8B (P 6.95 ×
+DDR4-2400, 38.4 GB/s (the author's two modules, read with `dmidecode`): the
+measured decode reads the weights at 93 % of that peak. The same η predicts the measured Qwen3-8B (P 6.95 ×
 10⁹, its model card): 45.1 tokens/s of prefill against 49.3 measured (−9 %)
 and 7.09 tokens/s of decode against 6.95 (+2 %)
 (`tests/unit/test_scenario_b_profiles.py`). Carried to the Xeon E5645, which
@@ -386,9 +386,10 @@ assumption: llama.cpp's kernels for those cores are slower, so the Δ they
 give is a lower bound. The A72's 8 FP32 FLOP per cycle come from Arm's
 optimization guide (a 4-lane fused multiply-add per cycle); the other device
 values are hypotheses, each saying why in its source. With the token counts
-measured in scenario B, a decision of the placement rApp (about 568 tokens
-in, 34 out) takes 17.2 s on the Xeon, and one of the device agent (280 in,
-10 out) 19.5 s on the Raspberry Pi 4.
+of gate G3 (`studies/f3-gate`), a decision of the placement rApp (577 to 588
+tokens in, 39 to 42 out) takes 17.2 to 17.5 s on the Xeon, and one of the
+device agent (298 to 304 in, 10 or 11 out) 20.4 to 20.7 s on the Raspberry
+Pi 4.
 
 ### Radios
 

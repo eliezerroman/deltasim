@@ -122,10 +122,17 @@ same servers; the cache, not the server, is the reference.
   file locks are not reliable on network file systems.
 - A line cut by an interrupted run stops the next reading with its number:
   delete that last line, and the answer is asked again when recording.
-- To publish a cache, compress it (`gzip -k`); a replay reads the `.jsonl.gz`
-  directly. The cache of gate G3 will be published on Zenodo and listed in
-  `data/registry.toml`, so that `deltasim data fetch --experiment` downloads
-  it with the models.
+- To publish a cache, compress it with `gzip -n -9 -k` (`-n` leaves out the
+  file's name and time, so the same answers give the same bytes); a replay
+  reads the `.jsonl.gz` directly. Recording appends to a plain `.jsonl` and
+  refuses a `.gz`, so to record an experiment whose `llm.cache` is a
+  published `.jsonl.gz`, give it a file of your own:
+  `--set llm.cache=data/cache/llm/<name>.jsonl`.
+- The caches of gate G3 are on Zenodo and in `data/registry.toml`:
+  `deltasim data fetch cache/llm/<experiment>.jsonl.gz` downloads one, and
+  `deltasim data fetch --experiment` downloads it with the models
+  ([reproduce a figure of scenario B from the published
+  cache](reproduce-scenario-b-from-the-cache.md)).
 
 ## Check your setup
 

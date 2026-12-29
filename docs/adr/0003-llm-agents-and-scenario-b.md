@@ -6,8 +6,9 @@
   2026-12-26, what PR 4 settled (LLM profiles and Δ from tokens) on
   2026-12-26, what PR 5 settled (the busy agent, with an amendment of
   decision 2's formula) on 2026-12-26, what PR 6 settled (the LLM agents and
-  their shadows) on 2026-12-26, and what PR 7 settled (scenario B, with an
-  amendment of check G3.4) on 2026-12-27.
+  their shadows) on 2026-12-26, what PR 7 settled (scenario B, with an
+  amendment of check G3.4) on 2026-12-27, and what PR 8 settled (gate G3,
+  the edge's TCP and the published cache) on 2026-12-28.
 - Date: 2026-12-22
 - Deciders: Eliezer
 
@@ -580,7 +581,8 @@ applies an action when its decision ends, at t_apply.
     the 16 first assumed, so a decision of the device agent takes about
     19.5 s, not about 10 s. On the Xeon, a decision of the rApp takes about
     17.2 s. Both are lower bounds: llama.cpp's kernels for those cores are
-    slower than for the Ryzen's.
+    slower than for the Ryzen's. (PR 8 took η_B from the author's DDR4-2400:
+    20.6 and 17.4 s in gate G3; see what PR 8 settled.)
   - The defaults are provisional, marked so in the YAML and closed with the
     advisor: 6 UEs, a radius of 200 m, scenario A's speeds and downlink
     flow, tasks at 1 Hz per UE from 1000 ms, and 120 s. The rApp asks every
@@ -588,7 +590,8 @@ applies an action when its decision ends, at t_apply.
     non-RT rApp (`polese2023understanding`, Section IV-A), and the period of
     the example `f3-llm-rapp-split`.
   - Every variant has the same task rate, so that they compare. The device
-    agent, at about 19.5 s a task and 1 task/s, is saturated (ρ = λΔ ≈ 19):
+    agent, at about 19.5 s a task and 1 task/s, is saturated (ρ = λΔ ≈ 19;
+    20.6 in gate G3):
     its queue grows for the whole run and most tasks are never decided. That
     is reported, not tuned away.
   - Both shadows run in every LLM variant, the device's included: with a Δ
@@ -597,12 +600,62 @@ applies an action when its decision ends, at t_apply.
   - One experiment file per variant, `f3-b-rapp-cloud`, `f3-b-rapp-mec`,
     `f3-b-device`, `f3-b-fixed-placement` and `f3-b-greedy-latency`. The
     baselines decide with Δ = 0; each header gives the `--set` for a fixed
-    Δ (17180 ms, the rApp's; 19450 ms, the device agent's) and for the
-    other targets.
+    Δ (17180 ms, the rApp's; 19450 ms, the device agent's; PR 8 set them to
+    gate G3's means, 17404 and 20645 ms) and for the other targets.
   - Tutorial 04 replays 30 s of rApp-MEC from a cache of five answers kept
     in git (`data/cache/tutorial/`, listed in `data/registry.toml` with its
     SHA-256 at the commit that added it). The cache of G3 is published with
     PR 8.
+- What PR 8 settled, with gate G3 (`studies/f3-gate`):
+  - **G3 passed.** The 12 runs of decision 9 were recorded on 2026-12-28 in
+    a Linux container with 4 vCPUs and no GPU, against the two llama.cpp
+    servers on CPU, and replayed with the servers down. All 12 ended ok
+    (G3.1), and each replay is its recording, byte for byte outside a
+    closed list of wall times and cache counts (G3.2).
+    `analyze.py` works every decision out again from the profiles, the
+    cache and the time model, with no code of `deltasim`: 0 problems in
+    558 decisions, the skipped steps included, and `--self-check` finds
+    the two errors it plants. G3.4 as amended by PR 7: tasks that reach the
+    MEC during an inference wait 0.9 to 1.3 ms on average with the rApp
+    there, and 0.015 to 0.025 ms with it in the cloud, each wait with its
+    cause in the node's log.
+  - **Δ, as measured.** The theoretical profiles take η_B = 0.929 from the
+    author's two DDR4-2400 modules in dual channel (38.4 GB/s): a decision
+    of the rApp takes 17.2 to 17.5 s on the Xeon (mean 17.4 s, 577 to 588
+    tokens in, 39 to 42 out), one of the device agent 20.4 to 20.7 s on the
+    Raspberry Pi 4 (mean 20.6 s, 298 to 304 in, 10 or 11 out). Both are
+    still lower bounds. The rApp skips 53 of its 60 steps; the device
+    agent, at ρ ≈ 20.6, decides 36 tasks a run and 28 to 30 finish.
+  - **The prompts state a goal** in one sentence and leave out the LTE
+    SINR, which this build of ns-O-RAN never measures; both were settled
+    when the prompts were reviewed before the recording. Uplink rates and
+    feedback from the tasks wait for F4: the placement rApp, which sees
+    neither, kept every UE at the MEC in 39 of its 42 decisions, and the
+    split rApp answered 0.5 for every UE in all 45 of its own; the gate
+    reports both.
+  - **The edge's TCP gives up after Linux's 15 retransmission timeouts.** A
+    first recording stopped when the MEC's connection to a UE gave up after
+    ns-3's 6, during a radio outage of scenario B, 9.2 s after its last new
+    ACK. 6 is not Linux's 15 (`tcp_retries2`), and ns-3's backoff is not
+    Linux's: `TcpSocketBase::SendEmptyPacket` sets the RTO back to its
+    estimate whenever the socket sends an empty segment, as the MEC did to
+    acknowledge the UE's uploads, so the timeouts came 0.4 to 3.5 s apart.
+    The edge's sockets now take 15
+    (`ns3::deltasim::EdgeOffload::TcpDataRetries`, in DeltaSim's own
+    module; nothing in ns-3 or ns-O-RAN changed). It gives more room, not
+    Linux's 924.6 s; a lost connection still stops the run, naming the UE
+    and the instant. The 11 other runs came out as before (compared as
+    G3.2 compares a replay), and the run that had stopped lived through
+    that outage and a longer one. ns-3's backoff goes to the review of scenario A with the advisor,
+    with the stalls of G2.
+  - **The cache is published.** The four caches are on Zenodo
+    (@@ZENODO@@), CC-BY-4.0, as `.jsonl.gz` written with `gzip -n -9`,
+    listed in `data/registry.toml`, which `deltasim data fetch` downloads
+    and checks. A replay reads them as they are; recording reads and
+    appends to a plain `.jsonl`, so recording again takes `--set
+    llm.cache=<file>.jsonl`. DeltaSim's own DOI for this version comes with
+    the release (decision 10 of PR 8's plan: 0.4.0 in PR 9, the DOI in
+    PR 10).
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

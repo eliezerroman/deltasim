@@ -107,7 +107,7 @@ docker compose -f docker/compose.yaml run --rm deltasim \
     --set scenario.params.sim_time_s=30 --set llm.cache=data/cache/tutorial/f3-b-rapp-mec-30s.jsonl
 ```
 
-A few minutes (285 s in a 4-core container). The run ends with:
+About five minutes (311 s in a container with 4 vCPUs). The run ends with:
 
 ```text
 warning: agent 'llm-rapp-placement' is still deciding (decision 1, until t=17346.5 ms) when its observation of step 21 reaches it, at t=2105 ms, so it skips that step: a busy agent skips the steps that come while it decides (ADR-0003, decision 2). decisions.csv marks every skipped step (status busy); this warning is not repeated in the episode

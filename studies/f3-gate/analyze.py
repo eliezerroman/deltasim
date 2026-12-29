@@ -28,6 +28,13 @@ decisions.csv (G3.3, one row per decision), mec_tasks.csv and inferences.csv
   inference holds one of its slots wait longer with the rApp at the MEC than
   with it in the cloud, and every wait of a job at the MEC has its cause:
   every slot was busy when the job arrived, and it started when a job ended.
+
+With no recording under --runs, as after replaying the published caches,
+G3.1 and G3.2 are not checked, the results go to <runs>/analysis/, not
+results/, and each run is compared with the published results/ instead: its
+KPM hash and counts in runs.csv, its rows of decisions.csv and, per seed,
+the rows of mec_tasks.csv. Any --out other than results/ gets the same
+comparison.
 """
 
 from __future__ import annotations
@@ -732,6 +739,42 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+# Columns of runs.csv that a replay shares with its recording.
+AS_PUBLISHED = (
+    "kpm_sha256", "decisions", "skipped_steps", "invalid_answers", "decision_mean_ms",
+    "calls", "tasks", "tasks_ok", "agreement_observation", "agreement_model", "decisions_failed",
+)  # fmt: skip
+
+
+def against_published(out: Path) -> list[str] | None:
+    """How the runs analysed into out differ from results/; None if out is results/ or none."""
+    if out.resolve() == RESULTS or not (RESULTS / "runs.csv").exists():
+        return None
+    problems = []
+    published = {(r["experiment"], r["seed"]): r for r in read_csv(RESULTS / "runs.csv")}
+    for r in read_csv(out / "runs.csv"):
+        if not r["checked"]:
+            continue
+        p = published.get((r["experiment"], r["seed"]))
+        if p is None:
+            problems.append(f"{r['experiment']} seed {r['seed']}: not in results/runs.csv")
+        elif columns := [c for c in AS_PUBLISHED if r[c] != p[c]]:
+            problems.append(f"{r['experiment']} seed {r['seed']}: {', '.join(columns)} differ")
+    for name, by in (("decisions.csv", ("experiment", "seed")), ("mec_tasks.csv", ("seed",))):
+        mine, theirs = read_csv(out / name), read_csv(RESULTS / name)
+        for group in sorted({tuple(r[k] for k in by) for r in mine}):
+            a = [r for r in mine if tuple(r[k] for k in by) == group]
+            b = [r for r in theirs if tuple(r[k] for k in by) == group]
+            if a != b:
+                pairs = enumerate(zip(a, b, strict=False))
+                first = next((i for i, (x, y) in pairs if x != y), min(len(a), len(b)))
+                problems.append(
+                    f"{name}, {' seed '.join(group)}: differs from row {first + 1} "
+                    f"({len(a)} rows here, {len(b)} in results/)"
+                )
+    return problems
+
+
 def run_status(path: Path | None) -> str:
     """The status in a run's manifest, or missing."""
     return json.loads((path / "manifest.json").read_text())["status"] if path else "missing"
@@ -789,13 +832,16 @@ def self_check(root: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=Path, default=RUNS)
-    parser.add_argument("--out", type=Path, default=RESULTS)
+    parser.add_argument("--out", type=Path, help="results/, or <runs>/analysis with no recording")
     parser.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
     parser.add_argument("--self-check", action="store_true", help="only the check of G3.3 itself")
     args = parser.parse_args()
     if args.self_check:
         return 0 if self_check(args.runs) else 1
 
+    recorded = any(run_dir(args.runs, "record", e, s) for e in EXPERIMENTS for s in args.seeds)
+    if args.out is None:
+        args.out = RESULTS if recorded else args.runs / "analysis"
     runs_rows, decision_rows, task_rows, inference_rows = [], [], [], []
     g31, g32, g33, g34 = [], [], [], []
     loaded: dict[tuple[str, int], Run] = {}
@@ -872,11 +918,21 @@ def main() -> int:
     write_csv(args.out / "decisions.csv", decision_rows)
     write_csv(args.out / "mec_tasks.csv", task_rows)
     write_csv(args.out / "inferences.csv", inference_rows)
-    verdicts = {"G3.1": g31, "G3.2": g32, "G3.3": g33, "G3.4": g34}
+    verdicts: dict[str, list[str] | None] = {
+        "G3.1": g31 if recorded else None,
+        "G3.2": g32 if recorded else None,
+        "G3.3": g33,
+        "G3.4": g34,
+        "as published": against_published(args.out),
+    }
     report(args.out / "report.md", runs_rows, comparison, verdicts)
-    for name, problems in verdicts.items():
-        print(f"{name}: {'pass' if not problems else f'FAIL ({len(problems)})'}")
-        for p in problems[:10]:
+    for name, found in verdicts.items():
+        if found is None:
+            if name.startswith("G3."):
+                print(f"{name}: not checked (no recording here; the gate's is in results/)")
+            continue
+        print(f"{name}: {'pass' if not found else f'FAIL ({len(found)})'}")
+        for p in found[:10]:
             print(f"  {p}")
     print(f"wrote {args.out.relative_to(REPO) if args.out.is_relative_to(REPO) else args.out}")
     return 0 if not any(verdicts.values()) else 1
@@ -893,7 +949,7 @@ def report(
     path: Path,
     runs_rows: list[dict[str, Any]],
     comparison: list[tuple[Any, ...]],
-    verdicts: dict[str, list[str]],
+    verdicts: dict[str, list[str] | None],
 ) -> None:
     """results/report.md: the verdicts and the numbers behind them."""
     lines = [
@@ -903,9 +959,10 @@ def report(
         "",
     ]
     lines += ["| Check | Verdict |", "| --- | --- |"]
-    lines += [
-        f"| {k} | {'pass' if not v else f'fail, {len(v)} problems'} |" for k, v in verdicts.items()
-    ]
+    for k, v in verdicts.items():
+        if v is not None or k.startswith("G3."):
+            verdict = "pass" if not v else f"fail, {len(v)} problems"
+            lines.append(f"| {k} | {'not checked' if v is None else verdict} |")
     lines += ["", "## Runs", ""]
     lines += table(
         runs_rows,

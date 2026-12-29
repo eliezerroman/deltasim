@@ -113,4 +113,71 @@ fails G3.1 and G3.2 by construction; G3.3 and G3.4 hold on it, and its files
 should match the recording's that the Zenodo record and
 [results/](results/) describe.
 
-@@RESULTS@@
+## Results
+
+Recorded on 2026-12-28 in a Linux container with 4 vCPUs and no GPU, in the
+image built from commit `9afc3f2`, against llama.cpp's server b13597 on CPU
+(two servers, 2 threads each), with `gate.py record --jobs 3` (81 min); then
+replayed with the servers down (`gate.py replay --jobs 3`, 76 min). The full report is in
+[results/report.md](results/report.md), the numbers in
+[results/runs.csv](results/runs.csv) and
+[results/decisions.csv](results/decisions.csv). The answers are published
+on Zenodo (@@ZENODO@@).
+
+A first recording, in the image of commit `248123c`, stopped in
+`f3-b-rapp-cloud`, seed 1: at 41.05 s the MEC's TCP connection to UE 2 gave
+up after ns-3's 6 retransmission timeouts, during a radio outage, and a lost
+connection stops the run. Commit `9afc3f2` gives the edge's sockets Linux's
+15 ([edge protocol](../../docs/reference/edge-protocol.md#tcp)). Recorded
+again in that image, the other 11 runs are identical to the first
+recording's, compared as G3.2 compares a replay (wall times and cache
+counts left out), except for the commit in `manifest.json`; they reused
+its answers: only `f3-b-rapp-cloud`, seed 1, asked the servers again, 12 answers
+after 41 s. In that run the result held at 41.05 s arrived at 41.06 s, and
+the connection also lived through a second, longer outage of UE 2 (uploads
+of 23 to 31 s, from 43 to 78 s).
+
+| Experiment | Decisions per run (and steps skipped while busy) | Δ of a decision | Tasks finished | Agreement: observation / model shadow | What the agent did |
+| --- | --- | --- | --- | --- | --- |
+| `f3-llm-rapp-split` | 15 (15) | 3.26 to 3.93 s, mean 3.70 s | no tasks | 1.0 / 1.0 | 0.5 for every UE, every time: no change |
+| `f3-b-rapp-cloud` | 7 (53) | 17.19 to 17.48 s, mean 17.40 s | 614, 623, 669 of 705, 733, 729 | 1.0, 0.67, 1.0 / 1.0, 0.86, 1.0 | `mec` for every UE in 18 of 21 decisions; on seed 2, UE 1 to `device` at 72.1, 90.1 and 108.1 s: one action, applied at 89.46 s |
+| `f3-b-rapp-mec` | 7 (53) | 17.19 to 17.54 s, mean 17.41 s | 700, 659, 674 of 705, 733, 729 | 1.0 / 1.0 | `mec` for every UE, always: no action |
+| `f3-b-device` | 36 (none; tasks wait) | 20.35 to 20.74 s, mean 20.65 s | 29, 28, 30 of 705, 733, 729 | 0.87, 0.77, 0.87 / 0.72, 0.69, 0.72 | `mec` 90 times and `cloud` 18 times, never `device` |
+
+Every check passed:
+
+1. **G3.1:** the 12 runs ended `ok`.
+2. **G3.2:** the 12 replays asked no server, missed no answer, and each
+   of their files is the recording's outside the closed list (0
+   differences in 12 runs).
+3. **G3.3:** 0 problems in 558 decisions, the skipped steps included.
+   `--self-check` found exactly the two planted errors.
+4. **G3.4:** the tasks that reached the MEC during an inference of the rApp
+   waited 0.93, 1.31 and 1.06 ms on average with the rApp at the MEC
+   (680, 681 and 664 tasks, seeds 1 to 3), and 0.015, 0.022 and 0.025 ms
+   with it in the cloud (658, 635 and 678). Each of the 62, 73 and 69 jobs
+   that waited at the MEC with the rApp there has its cause in the node's
+   log.
+
+![Each task's wait at the MEC, seed 1](results/figure-g3-4.png)
+
+What else the runs show, reported and not tuned:
+
+1. **The placement rApp keeps the UEs where they start.** Scenario B puts
+   every UE's tasks on the MEC (`edge.initial_target`), and the rApp
+   confirms it. Its table has each UE's position, radio and queue, but no
+   uplink rate and no feedback from the tasks, so it cannot see an upload
+   that stalls. Both were left for F4 when the prompts were reviewed
+   before the recording, and this is that limitation, as foreseen.
+2. **A decision of the rApp outlives 8 of its periods.** With Δ of about
+   17.4 s and a period of 2 s, the rApp skips 53 of its 60 steps.
+3. **The device agent is saturated, as ADR-0003 foresaw.** One decision
+   per task at about 20.6 s each and 1 task/s per UE: 36 decisions per run
+   and 28 to 30 tasks finished of more than 700.
+4. **Where the shadows disagree.** For the rApp, only at the `device`
+   answers of rApp-cloud seed 2 (twice for the observation shadow, once
+   for the model shadow). For the device agent, the observation shadow
+   disagrees at 15 of the agent's `cloud` answers; the model shadow
+   (Qwen3-8B) at all 18 `cloud` answers, and at 13 `mec` answers where it
+   keeps the task on the UE.
+

@@ -35,13 +35,15 @@ experiment with an `llm:` section.
    docker compose -f docker/compose.yaml up -d --wait llm-agent llm-shadow
    ```
 
-3. Run the experiment with `--llm-cache record`. In the container, the
+3. Run the experiment with `--llm-cache record`, into a cache file of your
+   own: the example's `llm.cache` names the published answers of gate G3,
+   compressed, which a recording does not write. In the container, the
    servers answer to their names (`http://llm-agent:8080`,
    `http://llm-shadow:8080`), and the answers go to `data/cache/`, which the
    container can write:
 
    ```bash
-   docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml --llm-cache record
+   docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml --set llm.cache=data/cache/llm/my-f3-llm-rapp-split.jsonl --llm-cache record
    ```
 
    Before the first episode, DeltaSim asks each server which model file it
@@ -72,8 +74,11 @@ Run the same command without `--llm-cache`: `replay` is the default. No server
 is asked:
 
 ```bash
-docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml
+docker compose -f docker/compose.yaml run --rm deltasim deltasim run configs/experiments/f3-llm-rapp-split.yaml --set llm.cache=data/cache/llm/my-f3-llm-rapp-split.jsonl
 ```
+
+Without the `--set`, the run replays the published answers of gate G3
+instead, which step 1 downloaded with the models.
 
 A request the cache does not have stops its episode with a `CacheMiss` that
 names the agent, the step and the key. That means the run asks something the

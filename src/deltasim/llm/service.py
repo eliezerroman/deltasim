@@ -21,7 +21,7 @@ from typing import IO, Any
 
 from deltasim.config.llm import ResolvedLlm, ResolvedLlmModel
 from deltasim.llm.answer import Check, LlmAnswer
-from deltasim.llm.cache import KEY_VERSION, CacheMode, LlmCache, request_key
+from deltasim.llm.cache import KEY_VERSION, CacheMode, LlmCache, fetch_command, request_key
 from deltasim.llm.client import ChatClient
 from deltasim.llm.errors import CacheMiss, LlmServerError
 from deltasim.outputs.schema import LLM_CALLS
@@ -440,6 +440,8 @@ def describe_cache(spec: ResolvedLlm) -> str:
     """One line for ``deltasim validate``: where the cache is and how many answers it has."""
     path = spec.cache
     if not path.is_file():
+        if path.suffix == ".gz":
+            return f"{path}, not downloaded yet ({fetch_command(path)})"
         return f"{path}, not recorded yet (record it with --llm-cache record)"
     try:
         entries = len(LlmCache(path, "replay"))

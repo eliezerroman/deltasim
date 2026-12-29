@@ -25,6 +25,12 @@ Every agent asks Qwen3-1.7B and has both shadows: the observation shadow
 model shadow (Qwen3-8B on the agent's own observation). Seeds 1, 2 and 3:
 12 runs.
 
+**The rApp is a decision loop, not an O-RAN deployment.** "rApp" names the
+agent's loop (longer than 1 s, at the cloud or the MEC host); its actions
+reach ns-3 and the edge model directly, with no A1 policy and no xApp in
+between ([what "rApp" means here](../../docs/reference/agents.md#llm-agents)).
+G3 checks the cost of that loop, not how an rApp acts in O-RAN.
+
 **The criterion, fixed before the runs** (in the plan of PR 8, 2026-12-28):
 
 1. **G3.1 End to end.** The 12 runs, recorded against the two llama.cpp
@@ -78,9 +84,10 @@ uv run python studies/f3-gate/gate.py record --jobs 3
 docker compose -f docker/compose.yaml --profile llm down
 ```
 
-Recording writes `data/cache/llm/<experiment>.jsonl`. To replay the
-published caches instead, download them (no model is needed) and replay;
-then check and draw:
+Recording writes `data/cache/llm/<experiment>.jsonl`, never a `.gz`. To
+replay the published caches instead, download them (no model is needed) and
+replay: the experiments name them in `llm.cache`
+(`data/cache/llm/<experiment>.jsonl.gz`). Then check and draw:
 
 ```bash
 uv run deltasim data fetch cache/llm/f3-llm-rapp-split.jsonl.gz cache/llm/f3-b-rapp-cloud.jsonl.gz cache/llm/f3-b-rapp-mec.jsonl.gz cache/llm/f3-b-device.jsonl.gz
@@ -107,11 +114,14 @@ uv run --group plots python studies/f3-gate/figure.py
 what it runs (`--help`); set `DELTASIM_IMAGE=deltasim:local` to use an image
 built from your tree. `analyze.py` reads `runs/f3-gate/`, writes
 `runs.csv`, `decisions.csv`, `mec_tasks.csv`, `inferences.csv` and
-`report.md` in `results/`, prints the verdicts, and exits with status 1 if a
-check fails. A replay alone (no recording under `runs/f3-gate/record/`)
-fails G3.1 and G3.2 by construction; G3.3 and G3.4 hold on it, and its files
-should match the recording's that the Zenodo record and
-[results/](results/) describe.
+`report.md`, prints the verdicts, and exits with status 1 if a check fails.
+With a recording under `runs/f3-gate/record/` it writes them in `results/`.
+With a replay alone it writes them in `runs/f3-gate/analysis/`, leaves G3.1
+and G3.2 unchecked, as they need the recording, and adds a check, **as
+published**: each run's KPM hash and counts, each decision and each task's
+wait at the MEC are those of [results/](results/). The
+[how-to](../../docs/how-to/reproduce-scenario-b-from-the-cache.md) walks
+through it for the figure.
 
 ## Results
 
@@ -122,7 +132,10 @@ replayed with the servers down (`gate.py replay --jobs 3`, 76 min). The full rep
 [results/report.md](results/report.md), the numbers in
 [results/runs.csv](results/runs.csv) and
 [results/decisions.csv](results/decisions.csv). The answers are published
-on Zenodo (@@ZENODO@@).
+on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
+On 2026-12-29 the figure's two runs (`f3-b-rapp-mec` and `f3-b-rapp-cloud`,
+seed 1) were replayed again from the files downloaded from that record, in
+the same image, in 25.7 min: G3.3, G3.4 and *as published* pass.
 
 A first recording, in the image of commit `248123c`, stopped in
 `f3-b-rapp-cloud`, seed 1: at 41.05 s the MEC's TCP connection to UE 2 gave

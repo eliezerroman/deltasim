@@ -48,6 +48,10 @@ no seu próprio instante simulado.
   vez e reproduzidas sem servidor. Sombras repetem a pergunta do agente, sem
   agir: com a observação verdadeira quando a decisão entra em vigor, ou com
   outro modelo ([agentes](../reference/agents.md#llm-agents), em inglês).
+  Aqui, "rApp" nomeia o laço de decisão (mais longo que 1 s, na nuvem ou no
+  MEC), não as interfaces: as ações chegam direto ao ns-3 e ao modelo da
+  borda, sem política A1 nem xApp no caminho. Os experimentos medem o custo
+  de um laço de decisão lento, não uma implantação O-RAN.
 
 - **Cenário B** (F3): a rede do cenário A com um MEC e uma nuvem, o rApp LLM
   num dos dois ou um agente em cada UE, e enlaces com atrasos medidos em 5G.
@@ -55,7 +59,14 @@ no seu próprio instante simulado.
   sem servidor ([tutorial 04](../tutorials/04-scenario-b-from-the-cache.md),
   em inglês).
 
-O gate G3 vem a seguir, no F3 ([ROADMAP](../../ROADMAP.md)).
+O gate G3 passou em 2026-12-28: as 12 execuções dos agentes LLM, gravadas
+uma vez e reproduzidas sem servidor, com cada decisão conferida pelo modelo
+de tempo ([estudo](../../studies/f3-gate/README.md), em inglês). As respostas
+gravadas estão no Zenodo
+([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), e um
+how-to mostra como reproduzir uma figura a partir delas
+([how-to](../how-to/reproduce-scenario-b-from-the-cache.md), em inglês). A
+versão 0.4.0 vem a seguir ([ROADMAP](../../ROADMAP.md)).
 
 ## Por onde começar
 

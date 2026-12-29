@@ -105,6 +105,14 @@ def test_replay_needs_the_file(tmp_path: Path) -> None:
         LlmCache(tmp_path / "none.jsonl", "replay")
 
 
+def test_a_published_cache_that_is_missing_names_its_download(tmp_path: Path) -> None:
+    path = tmp_path / "data" / "cache" / "llm" / "x.jsonl.gz"
+    with pytest.raises(
+        CacheFileError, match=r"download it with deltasim data fetch cache/llm/x\.jsonl\.gz"
+    ):
+        LlmCache(path, "replay")
+
+
 def test_replay_reads_gzip(tmp_path: Path) -> None:
     path = tmp_path / "cache.jsonl.gz"
     with gzip.open(path, "wt", encoding="utf-8") as fh:

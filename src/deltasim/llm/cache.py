@@ -32,6 +32,23 @@ from typing import IO, Any, Literal
 
 from deltasim.llm.errors import CacheFileError
 
+
+def fetch_command(path: Path) -> str:
+    """The download of a published cache: its key in data/registry.toml is its path from cache/."""
+    parts = path.parts
+    if "cache" not in parts:
+        return "deltasim data fetch <its key in data/registry.toml>"
+    start = len(parts) - 1 - parts[::-1].index("cache")
+    return "deltasim data fetch " + "/".join(parts[start:])
+
+
+def missing(path: Path) -> str:
+    """How to get a cache that does not exist: record a .jsonl, download a published .jsonl.gz."""
+    if path.suffix != ".gz":
+        return "record it first with --llm-cache record, which asks the LLM servers"
+    return f"a .jsonl.gz is a published cache: download it with {fetch_command(path)}"
+
+
 CacheMode = Literal["record", "replay"]
 CACHE_MODES: tuple[CacheMode, ...] = ("record", "replay")
 KEY_VERSION = 1
@@ -73,8 +90,7 @@ class LlmCache:
         if mode == "replay":
             if not self.path.is_file():
                 raise CacheFileError(
-                    f"the LLM cache {self.path} does not exist; record it first with "
-                    "--llm-cache record, which asks the LLM servers"
+                    f"the LLM cache {self.path} does not exist; {missing(self.path)}"
                 )
             if self.compressed:
                 with gzip.open(self.path, "rb") as fh:

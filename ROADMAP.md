@@ -108,7 +108,12 @@ the work allows. When time runs short, scope is cut in the order of the
      `configs/experiments/f3-b-*.yaml`, and tutorial 04 from a small cache in
      git, with no GPU and no server;
      [tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md));
-  8. gate G3 (`studies/f3-gate`) and v0.4.0, with the cache on Zenodo.
+  8. gate G3 and v0.4.0: G3 passed on 2026-12-28, its 12 runs recorded once
+     and replayed with no server, with the cache on Zenodo
+     ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608);
+     [studies/f3-gate](studies/f3-gate/README.md),
+     [how-to](docs/how-to/reproduce-scenario-b-from-the-cache.md)); v0.4.0
+     comes next, and its DOI after it.
 
 ## Cut list (first to go first)
 

@@ -160,7 +160,7 @@ break compatibility; configs and outputs carry their own `schema_version`.
   out again from the profiles, the cache and the time model with no code of
   `deltasim`, and `--self-check` finds two planted errors; `figure.py`
   draws each task's wait at the MEC (G3.4). All four checks pass. The recorded
-  answers are on Zenodo (@@ZENODO@@), CC-BY-4.0, as four `.jsonl.gz` files
+  answers are on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), CC-BY-4.0, as four `.jsonl.gz` files
   listed in `data/registry.toml`; a replay reads them as they are.
 - The dependency group `plots` (matplotlib), for `figure.py`:
   `uv run --group plots python studies/f3-gate/figure.py`.
@@ -233,6 +233,18 @@ break compatibility; configs and outputs carry their own `schema_version`.
   20645 ms).
 - ADR-0003: what PR 8 settled (gate G3, the edge's TCP, the published
   cache) is in its consequences.
+- The four experiments of gate G3 name the published caches in
+  `llm.cache` (`data/cache/llm/<experiment>.jsonl.gz`): `deltasim data fetch
+  cache/llm/<experiment>.jsonl.gz` downloads one, and a run of seeds 1 to 3
+  replays it. To record, give a plain file: `--set
+  llm.cache=data/cache/llm/<name>.jsonl`. A replay or `deltasim validate` of
+  a published cache not yet downloaded names the `deltasim data fetch`
+  command.
+- The agents reference, ADR-0003 and the study of G3 say what "rApp" means
+  in DeltaSim: the agent's loop (longer than 1 s) and where it runs, not
+  its interfaces. Its actions reach ns-3 and the edge model directly, with
+  no A1 policy and no xApp in between, so the rApp variants measure the
+  cost of a slow decision loop, not an O-RAN deployment.
 - The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
   are AMD's specification, as the author gave them; the idle and maximum
   power stay hypotheses, with no power meter.

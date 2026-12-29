@@ -2,9 +2,9 @@
 
 Gate G3 ([studies/f3-gate](../../studies/f3-gate/README.md)) ran its LLM
 agents once against real LLM servers and published every answer they got
-on Zenodo (@@ZENODO@@). With those answers, anyone can run the same runs
-again, with no LLM server, no model and no GPU, and get the same results.
-This guide does it for the figure of check G3.4, the wait at the MEC with
+on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
+With those answers, anyone can run the same runs again, with no LLM
+server, no model and no GPU, and get the same results. This guide does it for the figure of check G3.4, the wait at the MEC with
 the rApp there and in the cloud, and then for all 12 runs of the gate.
 
 ## What you need
@@ -15,7 +15,9 @@ the rApp there and in the cloud, and then for all 12 runs of the gate.
   12.
 - Network access to zenodo.org, for the answers (27 kB for the figure,
   113 kB for the 12 runs).
-- @@TIME2@@ for the figure; @@TIME12@@ for the 12 runs.
+- About 26 minutes for the figure, its two runs side by side, and about
+  76 minutes for the 12, three at a time (25.7 and 75.6 minutes in a
+  container with 4 vCPUs).
 
 ## 1. Download the answers
 
@@ -24,7 +26,10 @@ uv run deltasim data fetch cache/llm/f3-b-rapp-mec.jsonl.gz cache/llm/f3-b-rapp-
 ```
 
 ```text
-@@FETCHOUT@@
+get     cache/llm/f3-b-rapp-mec.jsonl.gz (13.53 kB) from https://zenodo.org/records/25761608/files/f3-b-rapp-mec.jsonl.gz
+ok      cache/llm/f3-b-rapp-mec.jsonl.gz (SHA-256 checked)
+get     cache/llm/f3-b-rapp-cloud.jsonl.gz (13.54 kB) from https://zenodo.org/records/25761608/files/f3-b-rapp-cloud.jsonl.gz
+ok      cache/llm/f3-b-rapp-cloud.jsonl.gz (SHA-256 checked)
 ```
 
 `data/registry.toml` gives each file's URL and SHA-256, and `data fetch`
@@ -42,10 +47,12 @@ uv run python studies/f3-gate/gate.py replay --experiments f3-b-rapp-mec f3-b-ra
 
 ```text
 2 runs, 0 already done, 2 to run
-[  ... min] replay f3-b-rapp-cloud-s1: runs/f3-gate/replay/f3-b-rapp-cloud-s1/f3-b-rapp-cloud/<time>-<hash>: ok
-[  ... min] replay f3-b-rapp-mec-s1: runs/f3-gate/replay/f3-b-rapp-mec-s1/f3-b-rapp-mec/<time>-<hash>: ok
+[  24.6 min] replay f3-b-rapp-mec-s1: runs/f3-gate/replay/f3-b-rapp-mec-s1/f3-b-rapp-mec/<time>-<hash>: ok
+[  25.7 min] replay f3-b-rapp-cloud-s1: runs/f3-gate/replay/f3-b-rapp-cloud-s1/f3-b-rapp-cloud/<time>-<hash>: ok
 all 2 runs ok
 ```
+
+A line comes when its run ends, so the order and the minutes can differ.
 
 Each run goes through the `deltasim` service of `docker/compose.yaml`,
 with `--llm-cache replay`: an answer missing from the cache would stop the
@@ -115,7 +122,8 @@ uv run python studies/f3-gate/analyze.py
 ```
 
 `--jobs 3` runs three at a time, each on one core with about 200 MB of
-RAM; set it to the cores you can spare. The two runs of the figure are not run again.
+RAM; set it to the cores you can spare. The two runs of the figure are
+not run again.
 
 ## When a check fails
 

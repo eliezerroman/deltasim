@@ -648,8 +648,22 @@ applies an action when its decision ends, at t_apply.
     G3.2 compares a replay), and the run that had stopped lived through
     that outage and a longer one. ns-3's backoff goes to the review of scenario A with the advisor,
     with the stalls of G2.
+  - **What "rApp" means in DeltaSim.** The name gives the agent's loop
+    (longer than 1 s, as in the non-RT RIC) and where it runs (the cloud or
+    the MEC), not its interfaces: its actions reach ns-3 and the edge model
+    directly, at t_apply. In O-RAN, an rApp would state a policy over A1,
+    an xApp in the near-RT RIC would enforce it over E2, and where a UE's
+    tasks run would be a decision of the edge's orchestration, outside the
+    RAN. Those steps are left out, as the real RIC with A1 is (below):
+    an xApp in between would be a second agent with a Δ of its own, and G3
+    measures one. Their delay can be given as the action's `delay_ms`; what
+    is lost is the xApp's translation of the policy into control. The rApp
+    variants measure the cost of a slow decision loop, not an O-RAN
+    deployment. Whether the dissertation keeps the name, and whether an xApp
+    between the rApp and the network comes in a later phase, go to the
+    advisor.
   - **The cache is published.** The four caches are on Zenodo
-    (@@ZENODO@@), CC-BY-4.0, as `.jsonl.gz` written with `gzip -n -9`,
+    ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), CC-BY-4.0, as `.jsonl.gz` written with `gzip -n -9`,
     listed in `data/registry.toml`, which `deltasim data fetch` downloads
     and checks. A replay reads them as they are; recording reads and
     appends to a plain `.jsonl`, so recording again takes `--set

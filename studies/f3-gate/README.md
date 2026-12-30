@@ -31,7 +31,8 @@ reach ns-3 and the edge model directly, with no A1 policy and no xApp in
 between ([what "rApp" means here](../../docs/reference/agents.md#llm-agents)).
 G3 checks the cost of that loop, not how an rApp acts in O-RAN.
 
-**The criterion, fixed before the runs** (in the plan of PR 8, 2026-12-28):
+**The criterion, fixed before the runs** (on 2026-12-28, from the four checks
+of ADR-0003, decision 9):
 
 1. **G3.1 End to end.** The 12 runs, recorded against the two llama.cpp
    servers of `docker/compose.yaml`, all end `ok`.
@@ -119,7 +120,9 @@ With a recording under `runs/f3-gate/record/` it writes them in `results/`.
 With a replay alone it writes them in `runs/f3-gate/analysis/`, leaves G3.1
 and G3.2 unchecked, as they need the recording, and adds a check, **as
 published**: each run's KPM hash and counts, each decision and each task's
-wait at the MEC are those of [results/](results/). The
+wait at the MEC are those of [results/](results/), which holds only with
+the clone and the image of release v0.4.0
+(`DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.4.0`). The
 [how-to](../../docs/how-to/reproduce-scenario-b-from-the-cache.md) walks
 through it for the figure.
 
@@ -128,14 +131,18 @@ through it for the figure.
 Recorded on 2026-12-28 in a Linux container with 4 vCPUs and no GPU, in the
 image built from commit `9afc3f2`, against llama.cpp's server b13597 on CPU
 (two servers, 2 threads each), with `gate.py record --jobs 3` (81 min); then
-replayed with the servers down (`gate.py replay --jobs 3`, 76 min). The full report is in
+replayed with the servers down (`gate.py replay --jobs 3`, 76 min). The full
+report is in
 [results/report.md](results/report.md), the numbers in
 [results/runs.csv](results/runs.csv) and
 [results/decisions.csv](results/decisions.csv). The answers are published
 on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
 On 2026-12-29 the figure's two runs (`f3-b-rapp-mec` and `f3-b-rapp-cloud`,
 seed 1) were replayed again from the files downloaded from that record, in
-the same image, in 25.7 min: G3.3, G3.4 and *as published* pass.
+the same image, in 25.7 min: G3.3, G3.4 and *as published* pass. On
+2026-12-30 the author ran the how-to on their own machine (Ryzen 5 5500, no
+GPU), in an image built from commit `a453568`: the two runs took 17.7 min,
+G3.3, G3.4 and *as published* pass, and the figure is the published one.
 
 A first recording, in the image of commit `248123c`, stopped in
 `f3-b-rapp-cloud`, seed 1: at 41.05 s the MEC's TCP connection to UE 2 gave

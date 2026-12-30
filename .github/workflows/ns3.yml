@@ -36,8 +36,11 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The runtime image holds src/ and configs/ only. The tests also read data/
+      # (the registry, the recorded runs, the cache of tutorial 04), as the test
+      # image of docker/Dockerfile has them: copy both from the checkout.
       - name: Integration + G0
         run: >
           docker run --rm --shm-size=256m -v "$PWD:/opt/deltasim-src:ro" -w /opt/deltasim
-          deltasim:ci bash -c "cp -r /opt/deltasim-src/tests . && uv sync --frozen --all-extras
+          deltasim:ci bash -c "cp -r /opt/deltasim-src/tests /opt/deltasim-src/data . && uv sync --frozen --all-extras
           && uv run pytest -m ns3 -s tests/integration tests/regression"

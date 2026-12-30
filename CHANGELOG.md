@@ -7,6 +7,35 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+Phase F3 (LLM agents and scenario B): agents can ask an LLM, and a decision
+costs, in simulated time, what its tokens take on the hardware it runs on.
+An LLM profile gives that time from the `usage` of each answer, measured on
+a machine or worked out from a roofline, so Δ is the same on any machine
+that replays it. An agent placed on a node (`runs_on`: the UE or a host)
+decides as a job in that node's FIFO queue, so its inference and the node's
+tasks wait for each other; an agent still deciding skips the steps that
+reach it, or queues the tasks. Answers are recorded once against llama.cpp's
+server on CPU and replayed with no server, and shadow agents ask the same
+question with the true observation or a larger model, without acting.
+Scenario B runs scenario A's ns-3 program with a MEC and a cloud host at
+link delays measured by Xu et al. (IMC '21). Gate G3 passed
+(`studies/f3-gate`): 12 runs of four experiments, seeds 1 to 3, were
+recorded end to end and replayed with no server, byte for byte outside a
+closed list of fields; every decision was worked out again to the
+nanosecond; and tasks at the MEC waited 0.93 to 1.31 ms on average with the
+rApp there, against 0.015 to 0.025 ms with it in the cloud. The recorded
+answers are on Zenodo
+([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), and
+the author reproduced the gate's figure from them on a machine with no GPU.
+In DeltaSim, an rApp is a decision loop longer than 1 s and the place where
+it runs: its actions reach ns-3 with no A1 policy and no xApp in between.
+Left out, as F3's cut list allows: joules per token in the LLM profile (a
+designed extension; the node's power times the inference time stays). The
+LLM servers for an NVIDIA GPU are in compose but not tested. ns-O-RAN and
+nsoran are not modified.
+
 ### Added
 - ADR-0003, the decisions of F3: the shadow agent as a measuring instrument
   with two uses (the agent's model with the true observation at t_apply, and
@@ -17,7 +46,15 @@ break compatibility; configs and outputs carry their own `schema_version`.
   mode, the inference client with a response cache (`record` and `replay`)
   and llama.cpp's server on CPU as the reference, no retry after an invalid
   answer, scenario B on scenario A's ns-3 program, the four checks of gate
-  G3, and the new outputs.
+  G3, and the new outputs. Its consequences record what each step settled,
+  with three amendments: decision 2's formula is t_leave =
+  max(t_arrival + d_obs, t_free) + agent delay + Δ + d_action, so that a
+  task does not wait for its observation once more after a busy agent is
+  free; the rows of the shadows are a file of their own, `shadows.csv`, not
+  rows of `decisions.csv`; and check G3.4 asks that tasks that find an
+  inference at the MEC wait longer, while a decision that finds its node
+  full and waits is an ns-3 test with a load set by `--set`, since a
+  realistic load fills the MEC for about 0.7 % of the decisions.
 - `docs/references.bib`: the references of F3 (Splitwise, a roofline survey
   of LLM inference, Kaplan et al.'s scaling laws, MELTing Point, From Words to
   Watts, Wilkins et al.'s energy models, Understanding O-RAN and Pazzaglia et
@@ -39,40 +76,48 @@ break compatibility; configs and outputs carry their own `schema_version`.
   model's file, written under a file lock. An experiment's new `llm:` section
   declares the models its agents ask (name, entry of `data/registry.toml`,
   server URL) and the cache file. Agents reach the servers as `self.llm`
-  (`Agent.use_llm`); an answer cut by the token limit or that is not JSON is
-  marked invalid, with no retry. Every request carries `cache_prompt: false`,
-  so that llama.cpp's server does not reuse the previous request's prompt,
-  which can change an answer. `deltasim run --llm-cache record` asks the
-  servers for the answers the cache lacks, after checking that each runs its
-  model's file; `replay`, the default, never asks one and stops an episode at
-  a request it does not have, naming the agent, the step and the key. Every
-  call is a line of the episode's `llm_calls.jsonl`, and the manifest gains
-  an `llm` section; `episode.json` counts the calls, hits and misses. How-to
-  [record and replay LLM answers](docs/how-to/record-llm-answers.md).
+  (`Agent.use_llm`); an answer cut by the token limit, that is not JSON or
+  that fails the agent's own check (`chat(..., check=f)`) is marked invalid,
+  with no retry, and the reason is its `invalid` in `llm_calls.jsonl`
+  (`length`, `json` or the check's). Every request carries `cache_prompt:
+  false`, so that llama.cpp's server does not reuse the previous request's
+  prompt, which can change an answer. `deltasim run --llm-cache record` asks
+  the servers for the answers the cache lacks, after checking that each runs
+  its model's file; `replay`, the default, never asks one and stops an
+  episode at a request it does not have, naming the agent, the step and the
+  key. Every call is a line of the episode's `llm_calls.jsonl`, and the
+  manifest gains an `llm` section; `episode.json` counts the calls, hits and
+  misses. How-to [record and replay LLM
+  answers](docs/how-to/record-llm-answers.md).
 - `deltasim data fetch`: downloads entries of `data/registry.toml`, or every
   file an experiment's `llm` section uses, resumes an interrupted download
-  and checks size and SHA-256. The registry lists Qwen3-1.7B and Qwen3-8B.
+  and checks size and SHA-256, giving sizes in the unit that fits (kB, MB or
+  GB). The registry lists Qwen3-1.7B and Qwen3-8B.
 - `docker/compose.yaml`: the LLM servers `llm-agent` and `llm-shadow`
   (llama.cpp b13597 on CPU, pinned by digest, as measured by the F3 spike),
   and `llm-agent-cuda` and `llm-shadow-cuda` for an NVIDIA GPU, not tested
   yet. Start them with `docker compose -f docker/compose.yaml up -d --wait
   llm-agent llm-shadow`.
-- The pytest marker `llm`, for a test against the real servers that records
-  a short run twice and replays it (`uv run pytest -m llm`), outside CI.
 - LLM profiles and Δ from tokens (F3 step 4, `deltasim.decisions`). A
   profile of the new kind `llm` (`configs/profiles/`) ties a model's file
   to a device profile, in a measured mode (t_0, prefill and decode rates,
   and the token ranges they were fitted on) or a theoretical one (a
   roofline from P, S, the device's peak compute and memory bandwidth and
-  two efficiencies). An agent entry takes `decision_ms: profile` with
-  `llm_profile`, and then Δ of each decision is the time of the tokens of
-  its LLM calls on that profile. With `runs_on` (`device` or a host of
-  `edge.hosts`) the inference is a job in that node's FIFO queue, beside
-  the tasks, from t_dec + d_obs, and its wait is part of Δ; `runs_on:
-  device` gives each UE its own instance of a per-task agent. Profiles of
-  Qwen3-1.7B and Qwen3-8B on the author's machine, from the spike, and a
-  theoretical example. A fifth kind of source, `{study, where}`, which
-  `deltasim validate` checks against the study's JSON file.
+  two efficiencies). An agent entry's `decision_ms` takes a number, as
+  before, or `profile` with `llm_profile`, and then Δ of each decision is
+  the time of the tokens of its LLM calls on that profile, and
+  `decision_ms` in `actions.csv` and `tasks.csv` varies per decision. With
+  `runs_on` (`device` or a host of `edge.hosts`) the inference is a job in
+  that node's FIFO queue, beside the tasks, from t_dec + d_obs, and its wait
+  is part of Δ; a `SetPlacement` decided there is taken by the edge model at
+  t_dec + d_obs, with its `t_apply` unchanged; `runs_on: device` gives each
+  UE its own instance of a per-task agent. Profiles of Qwen3-1.7B and
+  Qwen3-8B on the author's machine, from the spike, on the new device
+  profile `ryzen-5-5500` (its base clock, 3.6 GHz, and TDP, 65 W, are AMD's
+  specification, as the author gave them; the idle and maximum power stay
+  hypotheses, with no power meter), and a theoretical example. A fifth kind
+  of source, `{study, where}`, which `deltasim validate` checks against the
+  study's JSON file.
 - `decisions.csv`: one row per decision of every agent, with its instants,
   queue wait, t_0, prefill, decode, Δ, tokens, cache hits, energy and the
   observation's age. `actions.csv` gains `decision_id`; `summary.csv` gains
@@ -103,14 +148,29 @@ break compatibility; configs and outputs carry their own `schema_version`.
   and a JSON schema of one value per UE; checks the answer a second time
   (one value per UE, fractions from 0 to 1, targets that exist); and falls
   back to the values in force, or to the device, after an invalid answer.
-  The seed of a question comes from the step or the task. The bases
-  `LlmAgent` and `LlmTaskAgent` are for agents of your own.
+  The seed of a question comes from the step or the task. They decide with
+  `decision_ms: profile` by default: without an `llm_profile` the
+  experiment is refused, with `decision_ms: 0` named as the way to the ideal
+  agent, and the profile must be of the model the agent asks (other agents
+  still default to `decision_ms: 0`). `deltasim validate` prints each LLM
+  agent's prompt and shadows. The bases `LlmAgent` and `LlmTaskAgent` are
+  for agents of your own. The agents reference, ADR-0003 and the study of
+  G3 say what "rApp" means in DeltaSim: the agent's loop (longer than 1 s)
+  and where it runs, not its interfaces. Its actions reach ns-3 and the edge
+  model directly, with no A1 policy and no xApp in between, so the rApp
+  variants measure the cost of a slow decision loop, not an O-RAN
+  deployment.
 - Prompts (`configs/prompts/`): YAML files with the system and user
   templates, `max_tokens` and the sampling, checked against the fields of
   their agent when the experiment loads. The resolved config holds each
   prompt with the SHA-256 of its file, and the manifest names it. The
-  repository's prompts are the F3 spike's, with the sampling Qwen suggests
-  for the non-thinking mode. Reference [prompts](docs/reference/prompts.md).
+  repository's prompts come from the F3 spike, with the sampling Qwen
+  suggests for the non-thinking mode, and state the agent's goal in one
+  sentence: the lowest latency of every task (scenario B), or the highest
+  downlink throughput with the lowest PDCP delay (the split). The rApps'
+  tables and the device agent's fields leave out the LTE SINR, which this
+  build of ns-O-RAN never measures; the observation keeps the field.
+  Reference [prompts](docs/reference/prompts.md).
 - Shadows (ADR-0003 decision 1): an LLM agent's entry takes `shadows`, of
   `use: observation` (its model on the true observation when the decision
   takes effect: the step of t_apply, or the edge at t_leave per task) and
@@ -123,18 +183,16 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - `configs/experiments/f3-llm-rapp-split.yaml`: the LLM rApp of gate G3.1 on
   scenario A, every 2 s, on the profile of Qwen3-1.7B on the author's
   machine, with both shadows.
-- Tests: the fake LLM server answers an instance of an agent's schema; an
-  ns-3 test of the rApp and the device agent with their shadows; a test of
-  the example's rApp against the real servers (`-m llm`).
 - Scenario B (F3 step 7, `configs/scenarios/scenario-b.yaml`): scenario A's
   ns-3 program for 120 s with a MEC and a cloud host, both Xeon E5645, whose
   link delays are half the 5G RTT past the first three hops measured by Xu et
   al. (IMC '21): 0.123 ms and 1.406 ms. Its five experiments, one per
   variant: `f3-b-rapp-cloud`, `f3-b-rapp-mec` and `f3-b-device`, the LLM
   agents with both shadows, and the baselines `f3-b-fixed-placement` and
-  `f3-b-greedy-latency`, with a fixed Δ by `--set`. Its UEs are Raspberry Pi
-  4 boards, and its defaults (6 UEs, 200 m, 1 task/s per UE, the rApp every
-  2 s) are provisional.
+  `f3-b-greedy-latency`, with a fixed Δ by `--set` (their headers give gate
+  G3's, 17404 and 20645 ms). Its UEs are Raspberry Pi 4 boards, and its
+  defaults (6 UEs, 200 m, 1 task/s per UE, the rApp every 2 s) are
+  provisional.
 - `edge.initial_target`: where a UE's tasks run until an action places them,
   `device` (the default) or a host of `edge.hosts`. The placement rApp's
   values in force start there, and `deltasim validate` prints it when it is
@@ -142,30 +200,44 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - LLM profiles `qwen3-1-7b-xeon-e5645` and `qwen3-1-7b-raspberry-pi-4`,
   theoretical, with η calibrated on the author's measurement of Qwen3-1.7B
   on the Ryzen 5 5500 and checked on the measured Qwen3-8B (−9 % prefill,
-  +2 % decode). A decision of the rApp takes about 17.4 s on the Xeon, and
-  one of the device agent about 20.6 s on the Raspberry Pi 4 (gate G3).
+  +2 % decode). η_B = 0.929 comes from the author's two DDR4-2400 modules in
+  dual channel (38.4 GB/s): r_d is 23.2 tokens/s on the Xeon and 9.27 on the
+  Raspberry Pi 4. The Xeon's 32 GB/s is Intel ARK's, as the author read it;
+  the Pi 4's memory cites Raspberry Pi's product brief. A decision of the
+  rApp takes about 17.4 s on the Xeon, and one of the device agent about
+  20.6 s on the Raspberry Pi 4 (gate G3).
 - Tutorial 04, scenario B from the cache: 30 s of the rApp at the MEC,
   replayed from five recorded answers kept in git
   (`data/cache/tutorial/`, in `data/registry.toml`), with no server and no
   GPU, to the recording's `kpm_sha256`.
-- Tests: the profiles and links of scenario B against their sources; every
-  `f3-b-*` variant in ns-3 with the fake server, a decision that finds its
-  node full and waits, and the replay of tutorial 04's cache; short runs of
-  the rApp at the MEC and of the device agent against the real servers
-  (`-m llm`, in the container).
 - Study `studies/f3-gate`, gate G3 (F3 step 8): the 12 runs of ADR-0003
   (four experiments, seeds 1 to 3), recorded once against llama.cpp's
   servers on CPU and replayed with no server. `gate.py` records and replays
   them, resumable; `analyze.py` checks G3.1 to G3.4, working every decision
   out again from the profiles, the cache and the time model with no code of
   `deltasim`, and `--self-check` finds two planted errors; `figure.py`
-  draws each task's wait at the MEC (G3.4). All four checks pass. The recorded
-  answers are on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), CC-BY-4.0, as four `.jsonl.gz` files
-  listed in `data/registry.toml`; a replay reads them as they are.
+  draws each task's wait at the MEC (G3.4). All four checks pass. The
+  recorded answers are on Zenodo
+  ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)),
+  CC-BY-4.0, as four `.jsonl.gz` files listed in `data/registry.toml`, and
+  the four experiments name them in `llm.cache`
+  (`data/cache/llm/<experiment>.jsonl.gz`): `deltasim data fetch
+  cache/llm/<experiment>.jsonl.gz` downloads one, a run of seeds 1 to 3
+  replays it as it is, and a replay or `deltasim validate` of one not yet
+  downloaded names that command. To record, give a plain file: `--set
+  llm.cache=data/cache/llm/<name>.jsonl`.
 - The dependency group `plots` (matplotlib), for `figure.py`:
   `uv run --group plots python studies/f3-gate/figure.py`.
 - How-to [reproduce a figure of scenario B from the published
   cache](docs/how-to/reproduce-scenario-b-from-the-cache.md).
+- Tests: a fake LLM server that answers an instance of an agent's schema;
+  the profiles and links of scenario B against their sources; in ns-3, the
+  rApp and the device agent with their shadows, every `f3-b-*` variant with
+  the fake server, a decision that finds its node full and waits, and the
+  replay of tutorial 04's cache. The pytest marker `llm` is for tests
+  against the real servers, outside CI (`uv run pytest -m llm`): a short run
+  recorded twice and replayed, the example's rApp, and short runs of the
+  rApp at the MEC and of the device agent (in the container).
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -178,10 +250,6 @@ break compatibility; configs and outputs carry their own `schema_version`.
   code read, are removed: where an agent runs is the experiment's
   `runs_on` (ADR-0003, decision 4). An agent class that sets `placement`
   still works, as a plain class attribute.
-- An agent entry's `decision_ms` takes a number, as before, or `profile`;
-  with `profile`, `decision_ms` in `actions.csv` and `tasks.csv` varies per
-  decision. A `SetPlacement` decided late (d_obs > 0 on a node) is taken by
-  the edge model at t_dec + d_obs, and its `t_apply` is unchanged.
 - `deltasim validate` no longer requires an agent's `decision_ms` to be at
   most its `period_ms` (a busy agent skips steps instead). It refuses an
   `obs-delay` of `period_ms` or more for an agent that decides per step on a
@@ -198,60 +266,10 @@ break compatibility; configs and outputs carry their own `schema_version`.
   returns actions or asks an LLM; one that only looks, such as
   `greedy-latency`'s, leaves no row in `decisions.csv`. It is not called at
   the steps while the agent is deciding a task.
-- ADR-0003: the formula of decision 2 is amended to t_leave =
-  max(t_arrival + d_obs, t_free) + agent delay + Δ + d_action, so that a
-  task does not wait for its observation once more after a busy agent is
-  free; what PR 5 settled is in its consequences.
-- An LLM agent decides with `decision_ms: profile` by default: without an
-  `llm_profile` the experiment is refused, with `decision_ms: 0` named as
-  the way to the ideal agent. The profile must be of the model the agent
-  asks. Other agents still default to `decision_ms: 0`.
-- `chat(..., check=f)` of the LLM service runs the agent's own check of an
-  answer, and its reason is the answer's `invalid` in `llm_calls.jsonl`,
-  beside `length` and `json`. `deltasim validate` prints each LLM agent's
-  prompt and shadows.
-- ADR-0003: the rows of the shadows are a file of their own, `shadows.csv`,
-  not rows of `decisions.csv`; what PR 6 settled is in its consequences.
-- ADR-0003: check G3.4 is amended. The 12 runs of the gate check that
-  tasks that find an inference at the MEC wait longer; that a decision that
-  finds its node full waits is an ns-3 test with a load set by `--set`,
-  since a realistic load fills the MEC for about 0.7 % of the decisions.
-  What PR 7 settled is in its consequences.
-- `deltasim data fetch` says sizes in the unit that fits (kB, MB or GB).
-- The prompts of the LLM agents state the agent's goal in one sentence:
-  the lowest latency of every task (scenario B), or the highest downlink
-  throughput with the lowest PDCP delay (the split). The rApps' tables and
-  the device agent's fields leave out the LTE SINR, which this build of
-  ns-O-RAN never measures; the observation keeps the field. Since the
-  prompts are part of every key, tutorial 04's cache is recorded again.
-- The theoretical profiles of scenario B take η_B = 0.929, from the
-  author's two DDR4-2400 modules in dual channel (38.4 GB/s), not DDR4-3200:
-  r_d is 23.2 tokens/s on the Xeon and 9.27 on the Raspberry Pi 4. The
-  Xeon's 32 GB/s is Intel ARK's, as the author read it; the Pi 4's memory
-  cites Raspberry Pi's product brief. The headers of `f3-b-fixed-placement`
-  and `f3-b-greedy-latency` give the fixed Δ of gate G3 (17404 and
-  20645 ms).
-- ADR-0003: what PR 8 settled (gate G3, the edge's TCP, the published
-  cache) is in its consequences.
-- The four experiments of gate G3 name the published caches in
-  `llm.cache` (`data/cache/llm/<experiment>.jsonl.gz`): `deltasim data fetch
-  cache/llm/<experiment>.jsonl.gz` downloads one, and a run of seeds 1 to 3
-  replays it. To record, give a plain file: `--set
-  llm.cache=data/cache/llm/<name>.jsonl`. A replay or `deltasim validate` of
-  a published cache not yet downloaded names the `deltasim data fetch`
-  command.
-- The agents reference, ADR-0003 and the study of G3 say what "rApp" means
-  in DeltaSim: the agent's loop (longer than 1 s) and where it runs, not
-  its interfaces. Its actions reach ns-3 and the edge model directly, with
-  no A1 policy and no xApp in between, so the rApp variants measure the
-  cost of a slow decision loop, not an O-RAN deployment.
-- The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
-  are AMD's specification, as the author gave them; the idle and maximum
-  power stay hypotheses, with no power meter.
-- Roadmap: F3 is in progress, with its order of work, its cut list and the
-  checks of G3. ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7)
-  note the amendments of ADR-0003; the time model and the architecture point
-  to what F3 changes.
+- ADR-0001 (decision 5) and ADR-0002 (decisions 3, 4 and 7) note the
+  amendments of ADR-0003; the time model and the architecture point to what
+  F3 changes. The roadmap gives F3's order of work, its cut list and the
+  checks of G3.
 
 ### Fixed
 - `uv run pytest` after a plain `uv sync`, without the ns3 extra, failed on a
@@ -721,7 +739,8 @@ scenario A are accepted provisionally until reviewed with the advisor.
 - The error for a `sim_time_s` that is not a multiple of the control period
   shows both values and the nearest valid times.
 
-[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/eliezerroman/deltasim/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/eliezerroman/deltasim/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/eliezerroman/deltasim/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eliezerroman/deltasim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eliezerroman/deltasim/releases/tag/v0.1.0

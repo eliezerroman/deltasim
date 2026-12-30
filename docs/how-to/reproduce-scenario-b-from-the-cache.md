@@ -4,20 +4,42 @@ Gate G3 ([studies/f3-gate](../../studies/f3-gate/README.md)) ran its LLM
 agents once against real LLM servers and published every answer they got
 on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
 With those answers, anyone can run the same runs again, with no LLM
-server, no model and no GPU, and get the same results. This guide does it for the figure of check G3.4, the wait at the MEC with
-the rApp there and in the cloud, and then for all 12 runs of the gate.
+server, no model and no GPU, and get the same results. This guide does it
+for the figure of check G3.4, the wait at the MEC with the rApp there and
+in the cloud, and then for all 12 runs of the gate, with release v0.4.0.
 
 ## What you need
 
 - Docker, set up as in [tutorial 01](../tutorials/01-first-experiment.md),
-  with DeltaSim's image `latest` (built from `main`), and uv.
+  and uv.
 - About 100 MB of disk for the two runs of the figure, and 500 MB for the
   12.
 - Network access to zenodo.org, for the answers (27 kB for the figure,
   113 kB for the 12 runs).
 - About 26 minutes for the figure, its two runs side by side, and about
   76 minutes for the 12, three at a time (25.7 and 75.6 minutes in a
-  container with 4 vCPUs).
+  container with 4 vCPUs, 17.7 minutes for the figure on a Ryzen 5 5500).
+
+## 0. Take release v0.4.0
+
+The runs match the gate's only with its prompts, profiles and experiments,
+which are in the clone, and its ns-3 and time model, which are in the
+image. Clone the tag and pin its image:
+
+```bash
+git clone --branch v0.4.0 https://github.com/eliezerroman/deltasim.git
+```
+
+```bash
+cd deltasim
+```
+
+```bash
+export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.4.0
+```
+
+Every `docker compose` that `gate.py` starts then runs that image, which
+the first run downloads. In a new terminal, export it again.
 
 ## 1. Download the answers
 
@@ -128,17 +150,17 @@ not run again.
 ## When a check fails
 
 - **A run stops at an answer missing from the cache:** the experiment's
-  prompts, models or parameters are not those of the gate. Use the commit
-  the gate names in its [README](../../studies/f3-gate/README.md#results).
+  prompts, models or parameters are not those of the gate. Check that the
+  clone is at the tag (`git describe --tags` prints `v0.4.0`) and has no
+  changes (`git status`).
 - **`f3-b-rapp-cloud`, seed 1, stops at 41 s, the MEC having lost its
   connection to a UE:** the image is older than the gate, whose own fix
-  gave the edge's TCP Linux's 15 retransmission timeouts. Pull `latest`
-  again (`docker compose -f docker/compose.yaml pull deltasim`), or build
-  the image from your clone, which builds ns-3 and takes a while:
-  `docker compose -f docker/compose.yaml build deltasim`.
-- **`as published` lists a run:** your clone or your image is not the
-  gate's. The list names what differs: the KPM hash, a count, or the first
-  row of `decisions.csv` or `mec_tasks.csv` that differs.
+  gave the edge's TCP Linux's 15 retransmission timeouts. Check that
+  `echo $DELTASIM_IMAGE` prints the image of step 0; without it, compose
+  takes `latest`, which can be an old copy, or newer than the gate.
+- **`as published` lists a run:** your clone or your image is not
+  v0.4.0's. The list names what differs: the KPM hash, a count, or the
+  first row of `decisions.csv` or `mec_tasks.csv` that differs.
 
 To record the answers again, with your own servers or models, see
 [record and replay LLM answers](record-llm-answers.md).

@@ -284,6 +284,11 @@ nsoran are not modified.
   now take Linux's 15 (`tcp_retries2`, the attribute
   `ns3::deltasim::EdgeOffload::TcpDataRetries`); runs without such an outage
   are unchanged. The fatal message names the UE and the instant.
+- Tutorial 02 and the how-to [add an agent](docs/how-to/add-an-agent.md)
+  showed `actions.csv` without its last columns (`task_id`, of 0.3.0, and
+  now `decision_id` and `agent_wait_ms`), and tutorial 02 said that the row
+  of `summary.csv` ends with the KPM hash; tutorial 01's list of a run's
+  files gains `decisions.csv`.
 
 ## [0.3.0] - 2026-12-21
 

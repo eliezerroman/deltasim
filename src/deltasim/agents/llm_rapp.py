@@ -202,9 +202,11 @@ def num(value: float | None, digits: int = 1) -> str:
     return f"{value:.{digits}f}"
 
 
+# The tables leave out the LTE SINR, which this build of ns-O-RAN never
+# measures (docs/reference/observation.md): a column that is always empty
+# only costs tokens. The observation keeps the field.
 SPLIT_HEADER = (
-    "imsi,nr_sinr_db,nr_buffer_bytes,lte_sinr_db,pdcp_mbps,pdcp_delay_ms,"
-    "lte_packets,nr_packets,lte_fraction"
+    "imsi,nr_sinr_db,nr_buffer_bytes,pdcp_mbps,pdcp_delay_ms,lte_packets,nr_packets,lte_fraction"
 )
 
 
@@ -220,7 +222,6 @@ def split_table(obs: Observation, policy: Policy, order: Sequence[int]) -> str:
                     str(imsi),
                     num(ue.nr.sinr_db),
                     num(ue.nr.buffer_bytes, 0),
-                    num(ue.lte.sinr_db),
                     num(ue.pdcp.tx_mbps, 2),
                     num(ue.pdcp.delay_ms, 2),
                     num(ue.pdcp.lte_packets, 0),
@@ -232,7 +233,7 @@ def split_table(obs: Observation, policy: Policy, order: Sequence[int]) -> str:
     return "\n".join(lines)
 
 
-PLACEMENT_HEADER = "imsi,node,nr_sinr_db,lte_sinr_db,pdcp_mbps,target"
+PLACEMENT_HEADER = "imsi,node,nr_sinr_db,pdcp_mbps,target"
 
 
 def placement_table(obs: Observation, policy: Policy, order: Sequence[int]) -> str:
@@ -247,7 +248,6 @@ def placement_table(obs: Observation, policy: Policy, order: Sequence[int]) -> s
                     str(imsi),
                     f"{UE_NODE_PREFIX}{imsi}",
                     num(ue.nr.sinr_db),
-                    num(ue.lte.sinr_db),
                     num(ue.pdcp.tx_mbps, 2),
                     target,
                 ]

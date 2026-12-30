@@ -10,10 +10,15 @@
 # undecided at the end. That is the result, not a failure: every variant has
 # the same task rate, so that they compare.
 #
-# Record the answers (both LLM servers running, docs/how-to/record-llm-answers.md):
-#   deltasim run configs/experiments/f3-b-device.yaml --llm-cache record
-# Then every run replays them. For the ideal agent, which decides in no time:
-#   deltasim run configs/experiments/f3-b-device.yaml --set agents.0.decision_ms=0
+# llm.cache names the answers of gate G3 (studies/f3-gate), published on Zenodo
+# (https://doi.org/10.5281/zenodo.25761608). Download them once:
+#   deltasim data fetch cache/llm/f3-b-device.jsonl.gz
+# Then a run of seeds 1 to 3, up to the gate's 120 s, replays them with no server.
+# To record your own (both LLM servers running, docs/how-to/record-llm-answers.md),
+# into a plain .jsonl, which every run that names it then replays:
+#   deltasim run configs/experiments/f3-b-device.yaml --set llm.cache=data/cache/llm/my-f3-b-device.jsonl --llm-cache record
+# The ideal agent, which decides in no time, asks other questions: record it the
+# same way, with --set agents.0.decision_ms=0.
 schema_version: 1
 name: f3-b-device
 description: >-
@@ -45,7 +50,7 @@ llm:
   models:
     - {name: qwen3-1.7b, file: models/Qwen3-1.7B-Q4_K_M.gguf, url: "http://llm-agent:8080"}
     - {name: qwen3-8b, file: models/Qwen3-8B-Q4_K_M.gguf, url: "http://llm-shadow:8080"}
-  cache: data/cache/llm/f3-b-device.jsonl
+  cache: data/cache/llm/f3-b-device.jsonl.gz   # published: see the header
 seeds: [1]
 output:
   root: runs

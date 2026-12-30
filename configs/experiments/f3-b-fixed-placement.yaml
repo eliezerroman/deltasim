@@ -4,11 +4,11 @@
 # review of scenario A with the advisor.
 #
 # Baseline: every UE's tasks on the MEC host, set once, with Δ = 0. The other
-# targets and a fixed Δ, here the rApp's on the Xeon (about 17 s), change only
-# the command:
+# targets and a fixed Δ, here the rApp's on the Xeon (17.4 s, the mean of its
+# 42 decisions in gate G3), change only the command:
 #   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.params.target=device
 #   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.params.target=cloud
-#   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.decision_ms=17180
+#   deltasim run configs/experiments/f3-b-fixed-placement.yaml --set agents.0.decision_ms=17404
 schema_version: 1
 name: f3-b-fixed-placement
 description: Scenario B with every UE's tasks sent to the MEC host, set once.

@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from deltasim import runner
+from deltasim.agents.llm_rapp import SPLIT_HEADER
 from deltasim.config import load_experiment
 from deltasim.outputs.schema import SHADOWS, SUMMARY
 from tests.integration.test_llm_record_replay import comparable
@@ -144,10 +145,11 @@ def test_each_decision_has_its_shadows_at_the_right_observation(
         assert (a["step"], a["t_ms"], a["task_id"]) == (m["step"], m["t_ms"], m["task_id"])
     # The agent sees noisy throughputs; the observation shadow the true ones, 0 in the
     # fixture, with the policy that was in force when the agent decided.
-    assert any(float(row[4]) != 0 for row in table(agent_calls[1]))
+    pdcp = SPLIT_HEADER.split(",").index("pdcp_mbps")
+    assert any(float(row[pdcp]) != 0 for row in table(agent_calls[1]))
     for shadow, agent in zip(obs_calls, agent_calls, strict=False):
         assert shadow["messages"][1]["content"].startswith(f"Time: {shadow['t_ms']:g} ms.")
-        assert all(float(row[4]) == 0 for row in table(shadow))
+        assert all(float(row[pdcp]) == 0 for row in table(shadow))
         assert [row[-1] for row in table(shadow)] == [row[-1] for row in table(agent)]
 
     (row,) = read(run_dir / SUMMARY.file)

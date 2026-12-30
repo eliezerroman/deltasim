@@ -17,8 +17,10 @@ size or SHA-256 is deleted. Downloaded files stay out of git (`.gitignore`).
   `docker/compose.yaml` (Qwen3-1.7B, 1.3 GB, and Qwen3-8B, 5.0 GB; Apache
   2.0). A replay of the LLM cache does not need them.
 - `cache/`: LLM response caches. A run records into the file its experiment
-  names (`llm.cache`), and the cache of gate G3 will be published on Zenodo
-  and listed in the registry ([how-to](../docs/how-to/record-llm-answers.md)).
+  names (`llm.cache`) ([how-to](../docs/how-to/record-llm-answers.md)). The
+  caches of gate G3 are on Zenodo, listed in the registry as
+  `cache/llm/<experiment>.jsonl.gz`, and downloaded here by `deltasim data
+  fetch` ([how-to](../docs/how-to/reproduce-scenario-b-from-the-cache.md)).
   `cache/tutorial/` is kept in git: the five answers that
   [tutorial 04](../docs/tutorials/04-scenario-b-from-the-cache.md) replays
   (15 kB), listed in the registry with their SHA-256.

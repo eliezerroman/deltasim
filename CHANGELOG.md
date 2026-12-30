@@ -142,8 +142,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
 - LLM profiles `qwen3-1-7b-xeon-e5645` and `qwen3-1-7b-raspberry-pi-4`,
   theoretical, with η calibrated on the author's measurement of Qwen3-1.7B
   on the Ryzen 5 5500 and checked on the measured Qwen3-8B (−9 % prefill,
-  +2 % decode). A decision of the rApp takes about 17.2 s on the Xeon, and
-  one of the device agent about 19.5 s on the Raspberry Pi 4.
+  +2 % decode). A decision of the rApp takes about 17.4 s on the Xeon, and
+  one of the device agent about 20.6 s on the Raspberry Pi 4 (gate G3).
 - Tutorial 04, scenario B from the cache: 30 s of the rApp at the MEC,
   replayed from five recorded answers kept in git
   (`data/cache/tutorial/`, in `data/registry.toml`), with no server and no
@@ -153,6 +153,19 @@ break compatibility; configs and outputs carry their own `schema_version`.
   node full and waits, and the replay of tutorial 04's cache; short runs of
   the rApp at the MEC and of the device agent against the real servers
   (`-m llm`, in the container).
+- Study `studies/f3-gate`, gate G3 (F3 step 8): the 12 runs of ADR-0003
+  (four experiments, seeds 1 to 3), recorded once against llama.cpp's
+  servers on CPU and replayed with no server. `gate.py` records and replays
+  them, resumable; `analyze.py` checks G3.1 to G3.4, working every decision
+  out again from the profiles, the cache and the time model with no code of
+  `deltasim`, and `--self-check` finds two planted errors; `figure.py`
+  draws each task's wait at the MEC (G3.4). All four checks pass. The recorded
+  answers are on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), CC-BY-4.0, as four `.jsonl.gz` files
+  listed in `data/registry.toml`; a replay reads them as they are.
+- The dependency group `plots` (matplotlib), for `figure.py`:
+  `uv run --group plots python studies/f3-gate/figure.py`.
+- How-to [reproduce a figure of scenario B from the published
+  cache](docs/how-to/reproduce-scenario-b-from-the-cache.md).
 
 ### Changed
 - `deltasim`'s container can write `data/cache/` (`--llm-cache record`); the
@@ -205,6 +218,33 @@ break compatibility; configs and outputs carry their own `schema_version`.
   since a realistic load fills the MEC for about 0.7 % of the decisions.
   What PR 7 settled is in its consequences.
 - `deltasim data fetch` says sizes in the unit that fits (kB, MB or GB).
+- The prompts of the LLM agents state the agent's goal in one sentence:
+  the lowest latency of every task (scenario B), or the highest downlink
+  throughput with the lowest PDCP delay (the split). The rApps' tables and
+  the device agent's fields leave out the LTE SINR, which this build of
+  ns-O-RAN never measures; the observation keeps the field. Since the
+  prompts are part of every key, tutorial 04's cache is recorded again.
+- The theoretical profiles of scenario B take η_B = 0.929, from the
+  author's two DDR4-2400 modules in dual channel (38.4 GB/s), not DDR4-3200:
+  r_d is 23.2 tokens/s on the Xeon and 9.27 on the Raspberry Pi 4. The
+  Xeon's 32 GB/s is Intel ARK's, as the author read it; the Pi 4's memory
+  cites Raspberry Pi's product brief. The headers of `f3-b-fixed-placement`
+  and `f3-b-greedy-latency` give the fixed Δ of gate G3 (17404 and
+  20645 ms).
+- ADR-0003: what PR 8 settled (gate G3, the edge's TCP, the published
+  cache) is in its consequences.
+- The four experiments of gate G3 name the published caches in
+  `llm.cache` (`data/cache/llm/<experiment>.jsonl.gz`): `deltasim data fetch
+  cache/llm/<experiment>.jsonl.gz` downloads one, and a run of seeds 1 to 3
+  replays it. To record, give a plain file: `--set
+  llm.cache=data/cache/llm/<name>.jsonl`. A replay or `deltasim validate` of
+  a published cache not yet downloaded names the `deltasim data fetch`
+  command.
+- The agents reference, ADR-0003 and the study of G3 say what "rApp" means
+  in DeltaSim: the agent's loop (longer than 1 s) and where it runs, not
+  its interfaces. Its actions reach ns-3 and the edge model directly, with
+  no A1 policy and no xApp in between, so the rApp variants measure the
+  cost of a slow decision loop, not an O-RAN deployment.
 - The profile `ryzen-5-5500`: the base clock (3.6 GHz) and the TDP (65 W)
   are AMD's specification, as the author gave them; the idle and maximum
   power stay hypotheses, with no power meter.
@@ -216,6 +256,16 @@ break compatibility; configs and outputs carry their own `schema_version`.
 ### Fixed
 - `uv run pytest` after a plain `uv sync`, without the ns3 extra, failed on a
   test of the ns-3 adapter that needs nsoran; it is now skipped there.
+- The edge's TCP sockets gave up on a connection after ns-3's 6
+  retransmission timeouts in a row. With Linux's minimum retransmission
+  timeout of 200 ms (F2), and ns-3 setting the RTO back from its backoff
+  whenever a socket sends an empty segment (as a server acknowledging a UE's
+  uploads), the 6 ran out 9.2 s after the last new ACK in gate G3: the MEC's
+  connection to a UE gave up during a radio outage of scenario B, and the
+  run stopped (a lost connection is fatal, so that no task vanishes). They
+  now take Linux's 15 (`tcp_retries2`, the attribute
+  `ns3::deltasim::EdgeOffload::TcpDataRetries`); runs without such an outage
+  are unchanged. The fatal message names the UE and the instant.
 
 ## [0.3.0] - 2026-12-21
 

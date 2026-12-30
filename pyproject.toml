@@ -47,6 +47,10 @@ dev = [
   "types-PyYAML",
   "pre-commit>=3.7",
 ]
+# The figure of gate G3 (studies/f3-gate/figure.py): uv sync --group plots
+plots = [
+  "matplotlib>=3.9",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/deltasim"]

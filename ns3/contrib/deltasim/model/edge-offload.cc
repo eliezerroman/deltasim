@@ -43,6 +43,25 @@ EdgeOffload::GetTypeId()
                           TimeValue(MilliSeconds(200)),
                           MakeTimeAccessor(&EdgeOffload::m_tcpMinRto),
                           MakeTimeChecker(MilliSeconds(1)))
+            // Linux's limit goes with Linux's MinRto. ns-3's default, 6, ran out
+            // 9.2 s after the last new ACK on a connection at the MEC, during a
+            // radio outage of scenario B (gate G3, ADR-0003): the MEC kept
+            // acknowledging the UE's uploads, and each empty segment it sent set
+            // ns-3's RTO back from its backoff. A lost connection stops the run
+            // (TaskServer).
+            .AddAttribute("TcpDataRetries",
+                          "Retransmission timeouts in a row, with no new ACK, after which the "
+                          "edge's TCP sockets give up on a connection. 15 is Linux's "
+                          "tcp_retries2 default (TCP_RETR2, include/net/tcp.h), a hypothetical "
+                          "924.6 s with Linux's timers (Documentation/networking/ip-sysctl.rst, "
+                          "which notes RFC 1122's at least 100 s). ns-3's default is 6. ns-3 "
+                          "doubles the RTO at each timeout but sets it back whenever the socket "
+                          "sends an empty segment (SendEmptyPacket), as a server does to "
+                          "acknowledge a UE's uploads, so its timeouts can come far faster than "
+                          "Linux's.",
+                          UintegerValue(15),
+                          MakeUintegerAccessor(&EdgeOffload::m_tcpDataRetries),
+                          MakeUintegerChecker<uint32_t>())
             .AddAttribute("SegmentSize",
                           "TCP segment size of the edge's sockets (bytes)",
                           UintegerValue(1400),
@@ -62,7 +81,8 @@ EdgeOffload::GetTypeId()
 }
 
 EdgeOffload::EdgeOffload()
-    : m_segmentSize(1400),
+    : m_tcpDataRetries(15),
+      m_segmentSize(1400),
       m_port(9000)
 {
 }
@@ -89,7 +109,13 @@ EdgeOffload::Install(Ptr<Node> pgw, const NetDeviceContainer& ueDevs, Ptr<Contro
     for (const EdgeHostNode& h : hosts)
     {
         Ptr<TaskServer> server = CreateObject<TaskServer>();
-        server->Setup(h.name, m_port, m_recorder, notify, m_segmentSize, m_tcpMinRto);
+        server->Setup(h.name,
+                      m_port,
+                      m_recorder,
+                      notify,
+                      m_segmentSize,
+                      m_tcpMinRto,
+                      m_tcpDataRetries);
         h.node->AddApplication(server);
         server->SetStartTime(Seconds(0));
         m_servers[h.name] = server;
@@ -101,7 +127,13 @@ EdgeOffload::Install(Ptr<Node> pgw, const NetDeviceContainer& ueDevs, Ptr<Contro
         NS_ABORT_MSG_IF(ue == nullptr, "EdgeOffload: UE devices must be McUeNetDevices");
         m_recorder->Watch(ue);
         Ptr<TaskOffloadApp> app = CreateObject<TaskOffloadApp>();
-        app->Setup(ue->GetImsi(), addresses, m_recorder, notify, m_segmentSize, m_tcpMinRto);
+        app->Setup(ue->GetImsi(),
+                   addresses,
+                   m_recorder,
+                   notify,
+                   m_segmentSize,
+                   m_tcpMinRto,
+                   m_tcpDataRetries);
         ue->GetNode()->AddApplication(app);
         app->SetStartTime(m_connectAt);
         m_apps[ue->GetImsi()] = app;

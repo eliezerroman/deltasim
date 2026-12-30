@@ -7,7 +7,9 @@ description: >-
   scenario B (raspberry-pi-4-fp32), for the agent that decides each task on
   its device. A roofline whose two efficiencies were fitted on the author's
   desktop (qwen3-1-7b-ryzen-5-5500) and are assumed to carry over to the
-  Cortex-A72; its power was not measured with an LLM.
+  Cortex-A72; its power was not measured with an LLM. The board is taken to
+  have 4 GB, enough for the 1.3 GB of weights; the size enters no
+  calculation.
 model:
   file: models/Qwen3-1.7B-Q4_K_M.gguf
   params:
@@ -34,14 +36,19 @@ peak_flops:
       fused multiply-add (FMLA, Q-form) at a throughput of 1 per cycle, Arm's
       Cortex-A72 Software Optimization Guide (ARM UAN 0016A, section 3.15,
       page 27; https://documentation-service.arm.com/static/5ed75eeeca06a95ce53f93c7).
+      Boards sold now run at 1.8 GHz (the product brief cited below); 1.5 GHz
+      is the clock of the board that measured MobileNetV2.
 memory_bandwidth_bytes_per_s:
   value: 1.28e+10
   source:
     hypothesis: >-
-      3200 MT/s x 4 B: LPDDR4 at 3200 (DeepEdgeBench, Table I) on a 32-bit
-      bus. No source read states the width of the bus, and the Raspberry Pi
-      documentation of the BCM2711 says LPDDR4-2400, which would give
-      9.6 GB/s.
+      3200 MT/s x 4 B: LPDDR4 at 3200 (DeepEdgeBench, Table I, and the
+      author, 2026-12-28) on a 32-bit bus. Raspberry Pi's product brief
+      (https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008344-DS-2-raspberry-pi-4-product-brief.pdf,
+      published October 2026, read on 2026-12-28) gives 1, 2, 3, 4 or 8 GB of
+      LPDDR4 without its speed. No source read states the width of the bus,
+      and the Raspberry Pi documentation of the BCM2711 says LPDDR4-2400,
+      which would give 9.6 GB/s.
 efficiency_flops:
   value: 0.907
   source:
@@ -49,7 +56,7 @@ efficiency_flops:
       η_F of the Ryzen 5 5500 with Qwen3-1.7B, worked out in
       qwen3-1-7b-xeon-e5645; assumed to carry over to the Cortex-A72
 efficiency_bandwidth:
-  value: 0.697
+  value: 0.929
   source:
     derived: >-
       η_B of the Ryzen 5 5500 with Qwen3-1.7B, worked out in

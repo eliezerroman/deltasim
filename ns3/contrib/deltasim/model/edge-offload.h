@@ -35,7 +35,7 @@ namespace deltasim
  * TCP on the edge's sockets (and only there; scenario A has no other TCP):
  * ns-3's defaults (Cubic, SACK, initial window of 10 segments, delayed ACK
  * every 2 segments) except SegmentSize, 1400 bytes as in the F2 spike
- * (ns-3's default is 536), and MinRto, see the attribute.
+ * (ns-3's default is 536), MinRto and DataRetries, see the attributes.
  */
 class EdgeOffload : public Object
 {
@@ -70,6 +70,7 @@ class EdgeOffload : public Object
     std::string m_hosts;
     Time m_connectAt;
     Time m_tcpMinRto;
+    uint32_t m_tcpDataRetries;
     uint32_t m_segmentSize;
     uint16_t m_port;
     std::string m_transfersFile;

@@ -9,6 +9,7 @@
 #include "ns3/uinteger.h"
 
 #include <sstream>
+#include <string>
 
 namespace ns3
 {
@@ -30,7 +31,8 @@ TaskServer::GetTypeId()
 
 TaskServer::TaskServer()
     : m_port(0),
-      m_segmentSize(0)
+      m_segmentSize(0),
+      m_dataRetries(0)
 {
 }
 
@@ -42,7 +44,8 @@ TaskServer::Setup(const std::string& name,
                   Ptr<EdgeRecorder> recorder,
                   EdgeNotify notify,
                   uint32_t segmentSize,
-                  Time minRto)
+                  Time minRto,
+                  uint32_t dataRetries)
 {
     m_name = name;
     m_port = port;
@@ -50,6 +53,7 @@ TaskServer::Setup(const std::string& name,
     m_notify = std::move(notify);
     m_segmentSize = segmentSize;
     m_minRto = minRto;
+    m_dataRetries = dataRetries;
 }
 
 void
@@ -57,9 +61,11 @@ TaskServer::StartApplication()
 {
     m_listen = Socket::CreateSocket(GetNode(), TcpSocketFactory::GetTypeId());
     // Accepted sockets are copies of the listening one (TcpSocketBase's copy
-    // constructor keeps the segment size and MinRto), so set them here.
+    // constructor keeps the segment size, MinRto and DataRetries), so set
+    // them here.
     m_listen->SetAttribute("SegmentSize", UintegerValue(m_segmentSize));
     m_listen->SetAttribute("MinRto", TimeValue(m_minRto));
+    m_listen->SetAttribute("DataRetries", UintegerValue(m_dataRetries));
     NS_ABORT_MSG_IF(m_listen->Bind(InetSocketAddress(Ipv4Address::GetAny(), m_port)) != 0,
                     "TaskServer " << m_name << ": cannot bind port " << m_port);
     m_listen->Listen();
@@ -89,9 +95,15 @@ TaskServer::Accepted(Ptr<Socket> s, const Address&)
 }
 
 void
-TaskServer::Lost(Ptr<Socket>)
+TaskServer::Lost(Ptr<Socket> s)
 {
-    NS_FATAL_ERROR("TaskServer " << m_name << ": lost a connection to a UE (TCP gave up)");
+    // A task in flight would vanish without a trace, so stop the run.
+    auto it = m_conns.find(s);
+    const uint64_t imsi = it == m_conns.end() ? 0 : it->second.imsi;
+    NS_FATAL_ERROR("TaskServer " << m_name << ": lost the connection to "
+                                 << (imsi ? "UE " + std::to_string(imsi) : std::string("a UE"))
+                                 << " (TCP gave up) at " << Simulator::Now().GetNanoSeconds()
+                                 << " ns");
 }
 
 void
@@ -111,8 +123,12 @@ TaskServer::Recv(Ptr<Socket> s)
     Ptr<Packet> p;
     while ((p = s->Recv()) && p->GetSize() > 0)
     {
-        c.parser.Feed(p, [this, s](const std::vector<uint8_t>& h) {
+        c.parser.Feed(p, [this, s, &c](const std::vector<uint8_t>& h) {
             const TaskHeader t = TaskHeader::Parse(h);
+            if (c.imsi == 0)
+            {
+                c.imsi = m_recorder->ImsiOf(t.id);
+            }
             NS_ABORT_MSG_IF(m_waiting.count(t.id) || m_returning.count(t.id),
                             "TaskServer " << m_name << ": task " << t.id << " arrived twice");
             m_recorder->End(t.id, EdgeRecorder::UP);

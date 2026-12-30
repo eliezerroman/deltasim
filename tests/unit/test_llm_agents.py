@@ -167,10 +167,9 @@ def test_the_split_question_is_a_table_of_the_ues_and_a_bounded_list() -> None:
     assert q.order == (1, 2) and q.key == "k-3"
     assert q.fields["t_ms"] == "200"
     assert q.fields["ue_table"].splitlines() == [
-        "imsi,nr_sinr_db,nr_buffer_bytes,lte_sinr_db,pdcp_mbps,pdcp_delay_ms,"
-        "lte_packets,nr_packets,lte_fraction",
-        "1,20.0,1500,15.0,12.35,4.50,10,30,0.50",
-        "2,20.0,1500,15.0,12.35,4.50,10,30,0.50",
+        "imsi,nr_sinr_db,nr_buffer_bytes,pdcp_mbps,pdcp_delay_ms,lte_packets,nr_packets,lte_fraction",
+        "1,20.0,1500,12.35,4.50,10,30,0.50",
+        "2,20.0,1500,12.35,4.50,10,30,0.50",
     ]
     array = q.schema["properties"]["lte_fraction"]
     assert (array["minItems"], array["maxItems"]) == (2, 2)
@@ -272,9 +271,9 @@ def test_the_placement_question_has_the_ues_the_nodes_and_the_targets() -> None:
     q = agent.question(o, agent.context(o, 2))
     assert q is not None
     assert q.fields["ue_table"].splitlines() == [
-        "imsi,node,nr_sinr_db,lte_sinr_db,pdcp_mbps,target",
-        "1,ue-1,20.0,15.0,12.35,device",
-        "2,ue-2,20.0,15.0,12.35,device",
+        "imsi,node,nr_sinr_db,pdcp_mbps,target",
+        "1,ue-1,20.0,12.35,device",
+        "2,ue-2,20.0,12.35,device",
     ]
     assert q.fields["node_table"] == node_table(EDGE)
     assert node_table(EDGE).splitlines() == [

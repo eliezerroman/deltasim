@@ -31,6 +31,7 @@ TaskOffloadApp::GetTypeId()
 TaskOffloadApp::TaskOffloadApp()
     : m_imsi(0),
       m_segmentSize(0),
+      m_dataRetries(0),
       m_started(false)
 {
 }
@@ -43,7 +44,8 @@ TaskOffloadApp::Setup(uint64_t imsi,
                       Ptr<EdgeRecorder> recorder,
                       EdgeNotify notify,
                       uint32_t segmentSize,
-                      Time minRto)
+                      Time minRto,
+                      uint32_t dataRetries)
 {
     NS_ABORT_MSG_IF(hosts.empty(), "TaskOffloadApp: no hosts");
     m_imsi = imsi;
@@ -56,6 +58,7 @@ TaskOffloadApp::Setup(uint64_t imsi,
     m_notify = std::move(notify);
     m_segmentSize = segmentSize;
     m_minRto = minRto;
+    m_dataRetries = dataRetries;
 }
 
 void
@@ -67,6 +70,7 @@ TaskOffloadApp::StartApplication()
         Ptr<Socket> s = Socket::CreateSocket(GetNode(), TcpSocketFactory::GetTypeId());
         s->SetAttribute("SegmentSize", UintegerValue(m_segmentSize));
         s->SetAttribute("MinRto", TimeValue(m_minRto));
+        s->SetAttribute("DataRetries", UintegerValue(m_dataRetries));
         NS_ABORT_MSG_IF(s->Bind() != 0, "TaskOffloadApp: bind failed (UE " << m_imsi << ")");
         s->SetConnectCallback(MakeCallback(&TaskOffloadApp::Connected, this),
                               MakeCallback(&TaskOffloadApp::ConnectFailed, this));
@@ -135,8 +139,10 @@ TaskOffloadApp::ConnectFailed(Ptr<Socket>)
 void
 TaskOffloadApp::Lost(Ptr<Socket>)
 {
+    // A task in flight would vanish without a trace, so stop the run.
     NS_FATAL_ERROR("TaskOffloadApp: UE " << m_imsi
-                                         << " lost its connection to a host (TCP gave up)");
+                                         << " lost its connection to a host (TCP gave up) at "
+                                         << Simulator::Now().GetNanoSeconds() << " ns");
 }
 
 void

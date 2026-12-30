@@ -42,13 +42,16 @@ class TaskServer : public Application
      * \param notify passes events to the ControlBridge
      * \param segmentSize TCP segment size of the accepted connections (bytes)
      * \param minRto TCP minimum retransmission timeout of the accepted connections
+     * \param dataRetries TCP retransmission timeouts in a row after which an
+     *        accepted connection gives up
      */
     void Setup(const std::string& name,
                uint16_t port,
                Ptr<EdgeRecorder> recorder,
                EdgeNotify notify,
                uint32_t segmentSize,
-               Time minRto);
+               Time minRto,
+               uint32_t dataRetries);
 
     /// Send the task's result at \p at (>= now). The task must have arrived.
     void ScheduleReturn(uint64_t taskId, Time at);
@@ -58,6 +61,7 @@ class TaskServer : public Application
     {
         RecordParser parser{TASK_HEADER_BYTES, 8};
         SendQueue out;
+        uint64_t imsi{0}; // the UE, known once its first task arrives
     };
 
     struct Waiting
@@ -82,6 +86,7 @@ class TaskServer : public Application
     EdgeNotify m_notify;
     uint32_t m_segmentSize;
     Time m_minRto;
+    uint32_t m_dataRetries;
     Ptr<Socket> m_listen;
     std::map<Ptr<Socket>, Conn> m_conns;
     std::map<uint64_t, Waiting> m_waiting; // arrived, return not asked for yet

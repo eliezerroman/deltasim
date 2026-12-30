@@ -5,8 +5,9 @@
 #
 # Baseline: each task placed when it arrives where its estimated completion
 # time is smallest (greedy-latency, per task), with Δ = 0. With a fixed Δ,
-# here the LLM device agent's on the Raspberry Pi 4 (about 19 s a task):
-#   deltasim run configs/experiments/f3-b-greedy-latency.yaml --set agents.0.decision_ms=19450
+# here the LLM device agent's on the Raspberry Pi 4 (20.6 s a task, the mean
+# of its 108 decisions in gate G3):
+#   deltasim run configs/experiments/f3-b-greedy-latency.yaml --set agents.0.decision_ms=20645
 schema_version: 1
 name: f3-b-greedy-latency
 description: Scenario B with every task placed when it arrives by greedy-latency.

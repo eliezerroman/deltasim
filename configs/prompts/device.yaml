@@ -3,17 +3,21 @@ name: device
 description: >-
   The LLM device agent's prompt for where one task runs (scenario B), from
   the F3 spike (studies/f3-spike/spike_agent.py), where it took 279 to 285
-  tokens. Fields: t_ms, task_id, task_class, d_in_bytes, d_out_bytes,
-  deadline, nr_sinr_db, lte_sinr_db, pdcp_mbps, node_table.
+  tokens; since PR 8 (gate G3), it states the goal and leaves out the LTE
+  SINR, which this build of ns-O-RAN never measures. Fields: t_ms, task_id,
+  task_class, d_in_bytes, d_out_bytes, deadline, nr_sinr_db, pdcp_mbps,
+  node_table.
 system: >-
   You are an agent on a user's device in a 5G network with a MEC host near
   the base station and a cloud host farther away. For each task, you choose
   where it runs: on the device, at the MEC or in the cloud. A task that runs
   elsewhere first uploads its input over the radio and then downloads its
-  result. Answer only with JSON that follows the schema.
+  result. Your goal is the lowest latency of every task, from its arrival to
+  its result: upload, wait, execution and download. Answer only with JSON
+  that follows the schema.
 user: |-
   Time: {t_ms} ms. Task {task_id} of class {task_class}: input {d_in_bytes} bytes, result {d_out_bytes} bytes, deadline {deadline}.
-  Your radio: NR SINR {nr_sinr_db} dB, LTE SINR {lte_sinr_db} dB, PDCP downlink throughput {pdcp_mbps} Mb/s.
+  Your radio: NR SINR {nr_sinr_db} dB, PDCP downlink throughput {pdcp_mbps} Mb/s.
   Nodes: slots, busy slots, queued tasks, wait for a free slot (ms), execution time of this class (ms).
   {node_table}
   Where does this task run?

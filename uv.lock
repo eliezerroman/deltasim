@@ -335,6 +335,9 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
+plots = [
+    { name = "matplotlib" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -353,6 +356,7 @@ dev = [
     { name = "ruff", specifier = ">=0.6" },
     { name = "types-pyyaml" },
 ]
+plots = [{ name = "matplotlib", specifier = ">=3.9" }]
 
 [[package]]
 name = "dill"

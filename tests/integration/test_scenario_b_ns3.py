@@ -186,7 +186,7 @@ def test_a_decision_that_finds_its_node_full_waits_and_holds_the_tasks(
 
 
 TUTORIAL_CACHE = REPO / "data" / "cache" / "tutorial" / "f3-b-rapp-mec-30s.jsonl"
-TUTORIAL_KPM = "8cae1125ada0afe1000cee3627523fb9961cb0982ff432ccc157ca7d400954ff"
+TUTORIAL_KPM = "b31ffad7a627d7cd3a03df037ee91d7135b19eb636fe5089cdd0909e55678ce2"
 """The kpm_sha256 of the recording (docs/tutorials/04-scenario-b-from-the-cache.md)."""
 
 

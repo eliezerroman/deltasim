@@ -33,16 +33,43 @@ description = "Qwen3-8B in Q4_K_M: the model of the model shadow (ADR-0003)"
 # in your clone against its SHA-256.
 
 ["cache/tutorial/f3-b-rapp-mec-30s.jsonl"]
-url = "https://raw.githubusercontent.com/eliezerroman/deltasim/76da54d837dd141ebfa3f1f9a4c5d795745e9168/data/cache/tutorial/f3-b-rapp-mec-30s.jsonl"
-sha256 = "bce56520ca8338303e0cda348907a6e52bfb8e6735efae90c15e1ad962da1665"
-size = 14496
+url = "https://raw.githubusercontent.com/eliezerroman/deltasim/248123c4eac7949a903a6c1accd0bb52dbf323b8/data/cache/tutorial/f3-b-rapp-mec-30s.jsonl"
+sha256 = "57d9c536d95f3a4ad9e481112ac62852c1d041dff51a27fa64938c3a8734a56b"
+size = 14839
 license = "CC-BY-4.0"
 description = "LLM answers of f3-b-rapp-mec for 30 s simulated, with both shadows: the cache of tutorial 04"
 
 # ------------------------------------------------------- published LLM caches
-# Added with the first published cache (F3, PR 8). Example:
-# ["cache/llm/scenario-b.jsonl.gz"]
-# url = "https://zenodo.org/records/<id>/files/scenario-b.jsonl.gz"
-# sha256 = "<64 hex chars>"
-# license = "CC-BY-4.0"
-# description = "LLM answers recorded for the runs of scenario B"
+# The answers of gate G3 (studies/f3-gate), seeds 1 to 3, on Zenodo:
+# https://doi.org/10.5281/zenodo.25761608 (record 25761608, CC-BY-4.0), with
+# the README in studies/f3-gate/zenodo/. Written with gzip -n -9; a replay
+# reads them as they are. Sizes and SHA-256 checked on 2026-12-29 against the
+# files downloaded from these URLs.
+
+["cache/llm/f3-llm-rapp-split.jsonl.gz"]
+url = "https://zenodo.org/records/25761608/files/f3-llm-rapp-split.jsonl.gz"
+sha256 = "308a5174f76fc8ea49fdc63c8b8f724dacfa756c36caaf2dd8c2d46bdec54a05"
+size = 31147
+license = "CC-BY-4.0"
+description = "LLM answers of f3-llm-rapp-split in gate G3, seeds 1 to 3: the split rApp of scenario A, 60 s"
+
+["cache/llm/f3-b-rapp-cloud.jsonl.gz"]
+url = "https://zenodo.org/records/25761608/files/f3-b-rapp-cloud.jsonl.gz"
+sha256 = "40f0b6838152596ce3b5b1e2e9e130bbba65f69fb1e64d43f7159c39e5b002d9"
+size = 13539
+license = "CC-BY-4.0"
+description = "LLM answers of f3-b-rapp-cloud in gate G3, seeds 1 to 3: the placement rApp in the cloud, scenario B"
+
+["cache/llm/f3-b-rapp-mec.jsonl.gz"]
+url = "https://zenodo.org/records/25761608/files/f3-b-rapp-mec.jsonl.gz"
+sha256 = "f89492f1adf393365e18eba60cccfbea97ef3eec83d15118a9b8029004f3026e"
+size = 13531
+license = "CC-BY-4.0"
+description = "LLM answers of f3-b-rapp-mec in gate G3, seeds 1 to 3: the placement rApp at the MEC, scenario B"
+
+["cache/llm/f3-b-device.jsonl.gz"]
+url = "https://zenodo.org/records/25761608/files/f3-b-device.jsonl.gz"
+sha256 = "17e94890f4da0cd88238dbd9646e2e17d04c4f833c1836027c1ba3024ed98f89"
+size = 55078
+license = "CC-BY-4.0"
+description = "LLM answers of f3-b-device in gate G3, seeds 1 to 3: the agent of each UE, scenario B"

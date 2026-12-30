@@ -210,10 +210,21 @@ ideal agent, which decides in no time.
 | --- | --- | --- | --- |
 | `llm-rapp-split` | `llm-rapp`, `action: split` | at its steps, the LTE fraction of every UE (`SetLteSplit`) | `t_ms`, `ue_table` |
 | `llm-rapp-placement` | `llm-rapp`, `action: placement` | at its steps, the target of every UE's tasks (`SetPlacement`); needs the edge | `t_ms`, `ue_table`, `node_table` |
-| `llm-device` | `llm-device` | per task, where it runs (`PlaceTask`); needs the edge | `t_ms`, `task_id`, `task_class`, `d_in_bytes`, `d_out_bytes`, `deadline`, `nr_sinr_db`, `lte_sinr_db`, `pdcp_mbps`, `node_table` |
+| `llm-device` | `llm-device` | per task, where it runs (`PlaceTask`); needs the edge | `t_ms`, `task_id`, `task_class`, `d_in_bytes`, `d_out_bytes`, `deadline`, `nr_sinr_db`, `pdcp_mbps`, `node_table` |
 
 Each prompt is a file of `configs/prompts/` named by `params.prompt`; the
 [prompts reference](prompts.md) gives its format and what each field holds.
+
+**What "rApp" means here.** In DeltaSim, "rApp" names the agent's control
+loop (longer than 1 s, as in the non-RT RIC) and where it runs (the cloud or
+the MEC), not its interfaces. Its actions reach ns-3 and the edge model
+directly, at t_apply. In O-RAN, an rApp would state a policy over A1, an
+xApp in the near-RT RIC would enforce it over E2, and where a UE's tasks run
+would be a decision of the edge's orchestration, outside the RAN. Those
+steps are left out ([ADR-0003](../adr/0003-llm-agents-and-scenario-b.md),
+what PR 8 settled); their delay can be given as the action's `delay_ms`. The
+rApp variants measure the cost of a slow decision loop, not an O-RAN
+deployment.
 
 ### A decision
 

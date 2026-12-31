@@ -7,6 +7,41 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
+### Added
+
+- `tests/docs` runs the commands of the README, the tutorials, the how-tos
+  and the agents reference, in one shell session per document, and compares
+  each output a document shows with what its command prints (`…` stands for
+  any text). A marker after each title gives the document's group:
+  `python` runs in CI on every push (`uv run pytest -m docs`), `image` in
+  the DeltaSim image of the commit (`pytest -m docs_image`), `long` weekly
+  and on tags (`pytest -m docs_long`, the G3 how-to with seed 1), `skip`
+  never, with a reason. CONTRIBUTING says how to write one.
+- `scripts/release.py`: `prepare X.Y.Z --date D` sets the version, the date,
+  the changelog section and the citation of a release; `doi` and `start`
+  add its DOI and the next development version afterwards; `check`, run by
+  CI on every push and tag, says whether the files agree.
+
+### Changed
+
+- "ns-3 tests" runs on every pull request to `main` and every push to it, as
+  well as weekly, on tags and by hand, with one job per document of the
+  `image` group beside the integration tests; a new push to a pull request
+  stops the run of the previous one. The ns-3 base image is built by a
+  reusable workflow (`ns3-base.yml`) that both "ns-3 tests" and "Container
+  images" call, so a pull request that changes the base builds and
+  publishes it under the hash of its inputs before its tests run.
+- mypy is strict for every module, `scripts/` and `tests/docs/` included,
+  instead of a list of seven.
+- The release steps in CONTRIBUTING use `scripts/release.py`.
+
+### Fixed
+
+- The how-to on hardware profiles breaks the profile on purpose and then
+  said to put it back by running step 1 again, which nothing did; it now
+  keeps a copy and moves it back, so its later steps run on a valid file.
+  `tests/docs` found it.
+
 ## [0.4.0] - 2026-12-31
 
 DOI: [10.5281/zenodo.25839037](https://doi.org/10.5281/zenodo.25839037).

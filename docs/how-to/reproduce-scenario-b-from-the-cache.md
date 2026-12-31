@@ -50,13 +50,15 @@ uv run deltasim data fetch cache/llm/f3-b-rapp-mec.jsonl.gz cache/llm/f3-b-rapp-
 ```
 
 ```text
+…
 get     cache/llm/f3-b-rapp-mec.jsonl.gz (13.53 kB) from https://zenodo.org/records/25761608/files/f3-b-rapp-mec.jsonl.gz
 ok      cache/llm/f3-b-rapp-mec.jsonl.gz (SHA-256 checked)
 get     cache/llm/f3-b-rapp-cloud.jsonl.gz (13.54 kB) from https://zenodo.org/records/25761608/files/f3-b-rapp-cloud.jsonl.gz
 ok      cache/llm/f3-b-rapp-cloud.jsonl.gz (SHA-256 checked)
 ```
 
-`data/registry.toml` gives each file's URL and SHA-256, and `data fetch`
+The first `uv run` in the clone creates its environment, and says so
+first. `data/registry.toml` gives each file's URL and SHA-256, and `data fetch`
 checks both. The experiments `f3-b-rapp-mec` and `f3-b-rapp-cloud` name
 these files in `llm.cache`, and a replay reads them compressed.
 
@@ -71,12 +73,14 @@ uv run python studies/f3-gate/gate.py replay --experiments f3-b-rapp-mec f3-b-ra
 
 ```text
 2 runs, 0 already done, 2 to run
-[  24.6 min] replay f3-b-rapp-mec-s1: runs/f3-gate/replay/f3-b-rapp-mec-s1/f3-b-rapp-mec/<time>-<hash>: ok
-[  25.7 min] replay f3-b-rapp-cloud-s1: runs/f3-gate/replay/f3-b-rapp-cloud-s1/f3-b-rapp-cloud/<time>-<hash>: ok
+[  … min] replay f3-b-rapp-…-s1: runs/f3-gate/replay/f3-b-rapp-…-s1/f3-b-rapp-…/…: ok
+[  … min] replay f3-b-rapp-…-s1: runs/f3-gate/replay/f3-b-rapp-…-s1/f3-b-rapp-…/…: ok
 all 2 runs ok
 ```
 
-A line comes when its run ends, so the order and the minutes can differ.
+A line comes when its run ends: one for `mec` and one for `cloud`, in
+either order, after about 25 minutes, with the run's folder
+(`<time>-<hash>`) at the end.
 
 Each run goes through the `deltasim` service of `docker/compose.yaml`,
 with `--llm-cache replay`: an answer missing from the cache would stop the

@@ -1,0 +1,77 @@
+# The ns-3 base image (deltasim-ns3) for this commit, built only if it is not
+# published yet. Called by "Container images" (ns3-image.yml) and by
+# "ns-3 tests" (ns3.yml); its output is the image the DeltaSim image builds on.
+#
+# The tag is a hash of the files the base is built from, so a change of the
+# pinned ns-3 or ns-O-RAN versions gets a new base, and every other commit
+# reuses the published one. A pull request from a branch of this repository
+# builds and publishes it (~10 min) under that hash; one from a fork cannot
+# publish, and says so.
+name: ns-3 base image
+on:
+  workflow_call:
+    inputs:
+      rebuild:
+        description: "Build it even if one exists for these inputs"
+        type: boolean
+        default: false
+    outputs:
+      image:
+        description: "The base image for this commit, ghcr.io/<owner>/deltasim-ns3:<hash>"
+        value: ${{ jobs.base.outputs.image }}
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    outputs:
+      image: ${{ steps.key.outputs.image }}
+    env:
+      BASE: ghcr.io/${{ github.repository_owner }}/deltasim-ns3
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Base image for these ns-3 inputs
+        id: key
+        # Keep this file list in sync with the COPY lines of docker/ns3.Dockerfile.
+        run: |
+          echo "image=$BASE:${{ hashFiles('ns3/upstream.lock', 'ns3/scripts/fetch-ns3.sh', 'ns3/scripts/build-ns3.sh', 'docker/ns3.Dockerfile') }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Is it already published?
+        id: need
+        env:
+          REBUILD: ${{ inputs.rebuild }}
+          KEY: ${{ steps.key.outputs.image }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$REBUILD" != true ] && docker buildx imagetools inspect "$KEY" > /dev/null 2>&1; then
+            echo "Reusing $KEY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ "$FORK" = true ]; then
+            echo "::error::This pull request changes the ns-3 base image ($KEY is not published)," \
+              "and a pull request from a fork cannot publish it. A maintainer can run" \
+              "\"Container images\" on a branch of this repository with the same changes."
+            exit 1
+          else
+            echo "Building $KEY"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Free disk space (the ns-3 build tree takes several GB)
+        if: steps.need.outputs.build == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v4.4.1
+        if: steps.need.outputs.build == 'true'
+      - name: Build and push the ns-3 base image
+        if: steps.need.outputs.build == 'true'
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/ns3.Dockerfile
+          push: true
+          tags: |
+            ${{ steps.key.outputs.image }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.BASE) || '' }}

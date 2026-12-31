@@ -3,26 +3,32 @@ cff-version: 1.2.0
 message: "If you use DeltaSim in your research, please cite it as below."
 title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
 type: software
-version: 0.3.0
-date-released: 2026-12-21
-doi: 10.5281/zenodo.25503317
+version: 0.4.0
+date-released: 2026-12-30
 abstract: >-
   DeltaSim lets researchers test decision-making agents (heuristics, RL
   policies, LLMs) on a simulated O-RAN network with edge computing. It runs
   ns-O-RAN (ns-3 with mmWave and an O-RAN E2 interface) in lockstep with a
-  Python orchestrator, and is designed to apply the cost of deciding (the time
-  and energy an agent spends, computed from the profile of the hardware it runs
-  on) in simulated time. Version 0.3.0 adds the edge: tasks generated at the
-  UEs run on the UE itself, on a MEC host or in the cloud. ns-3 carries each
-  task and its result over TCP, and SimPy runs the tasks on FIFO nodes with
-  hardware profiles in YAML, every value with its source. Agents place tasks
-  per UE or decide each task at its arrival, after the delays of the
-  observation, of their decision and of the action; every task is logged with
-  its latency by part and its energy, every node with its load. It builds on
-  0.2.0 (typed actions applied at their simulated instant, degraded
-  observations, a heuristic xApp, a replay backend) and 0.1.0 (lockstep loop,
-  scenario A, validated YAML, run manifests, determinism test, container
-  images).
+  Python orchestrator and applies the cost of deciding in simulated time: the
+  time an agent spends, computed from the profile of the hardware it runs on.
+  Version 0.4.0 adds LLM agents: an rApp that sets each UE's split between
+  LTE and NR or places each UE's tasks, and an agent on each UE that places
+  each task, both asking a model served by llama.cpp. A decision takes the
+  time its tokens take on a hardware profile; an agent placed on a node (a
+  cloud host, a MEC host or the UE) decides as a job in that node's queue,
+  competing with the tasks there, and an agent still deciding skips steps or
+  queues tasks.
+  Answers are recorded once and replayed without a server, and shadow agents
+  ask the same question again with the true observation or a larger model,
+  without acting. Scenario B adds a MEC and a cloud host with sourced link
+  delays. Gate G3 recorded 12 runs, replayed them with no server, and checked
+  every decision's time to the nanosecond; its recorded answers are published
+  (doi:10.5281/zenodo.25761608). It builds on 0.3.0 (tasks run on the UE, a
+  MEC host or the cloud, carried over TCP in ns-3, on FIFO nodes with sourced
+  hardware profiles), 0.2.0 (typed actions applied at their simulated
+  instant, degraded observations, a heuristic xApp, a replay backend) and
+  0.1.0 (lockstep loop, scenario A, validated YAML, run manifests,
+  determinism test, container images).
 license: GPL-2.0-or-later
 repository-code: "https://github.com/eliezerroman/deltasim"
 keywords: [O-RAN, ns-3, edge computing, multi-agent systems, LLM agents, simulation]

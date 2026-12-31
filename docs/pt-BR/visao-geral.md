@@ -12,7 +12,7 @@ O ns-3 (ns-O-RAN) e o Python se alternam a cada período de controle T
 observação, consulta os agentes e devolve as ações, que o ns-3 aplica cada uma
 no seu próprio instante simulado.
 
-## O que já funciona (v0.3.0)
+## O que já funciona (v0.4.0)
 
 - **Cenário A**: uma célula LTE e uma NR, UEs em caminhada aleatória, com o
   tráfego de descida de cada UE dividido entre LTE e NR.
@@ -65,8 +65,10 @@ de tempo ([estudo](../../studies/f3-gate/README.md), em inglês). As respostas
 gravadas estão no Zenodo
 ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), e um
 how-to mostra como reproduzir uma figura a partir delas
-([how-to](../how-to/reproduce-scenario-b-from-the-cache.md), em inglês). A
-versão 0.4.0 vem a seguir ([ROADMAP](../../ROADMAP.md)).
+([how-to](../how-to/reproduce-scenario-b-from-the-cache.md), em inglês). O
+autor reproduziu essa figura na própria máquina, sem GPU, em 17,7 minutos.
+Com a versão 0.4.0, a fase F3 está concluída; o cenário C (F4) vem a seguir
+([ROADMAP](../../ROADMAP.md), em inglês).
 
 ## Por onde começar
 
@@ -74,6 +76,7 @@ versão 0.4.0 vem a seguir ([ROADMAP](../../ROADMAP.md)).
 - Primeiro experimento: [tutorial 01](../tutorials/01-first-experiment.md).
 - Um agente sem ns-3, em poucos minutos: [tutorial 02](../tutorials/02-agent-without-ns3.md).
 - Tarefas na borda (offloading): [tutorial 03](../tutorials/03-edge-offloading.md).
+- Agentes LLM a partir de um cache, sem GPU: [tutorial 04](../tutorials/04-scenario-b-from-the-cache.md).
 - Um perfil de hardware novo: [how-to](../how-to/add-a-hardware-profile.md).
 - Como as peças se encaixam: [arquitetura](../explanation/architecture.md) e
   [modelo de tempo](../explanation/time-model.md).

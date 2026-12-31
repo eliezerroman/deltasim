@@ -12,15 +12,15 @@ the work allows. When time runs short, scope is cut in the order of the
 | F0 Foundation | done, v0.1.0 | repo, scenario A, lockstep env, no-op agent, YAML validation, manifest, Docker images, CI | G0: same seed → same KPMs, other seed → other KPMs; wall time of a 60 s episode recorded | a colleague runs Tutorial 01 from the README alone on a clean machine |
 | F1 Control loop | done, v0.2.0 | ControlBridge (t_apply), typed actions, `applied.csv`, degradations, log schema v1, heuristic xApp, replay backend | G1: an action sent with 500 ms delay is applied at the right simulated instant; the heuristic xApp beats a fixed 50/50 split without degradations, and every configured degradation reaches the agent, changes what it does and is recorded in the log | someone adds an agent following the how-to in under an hour; the replay tutorial runs without Docker |
 | F2 Edge and offloading | done, v0.3.0 | SimPy edge model (tasks and task classes, FIFO nodes, N hosts such as MEC and cloud), hardware profiles v0 (measured and theoretical, a source for every value), radio energy with promotion and tail, TaskOffloadApp over TCP with event-driven pauses, placement by policy (default) or per task, `tasks.csv` and `edge_state.csv` ([ADR-0002](docs/adr/0002-edge-and-offloading.md)) | G2: every task has its latency by component, energy and node load recorded; offloading latency rises when SINR falls, with no rule written for it | a new hardware profile is a YAML file, validated with clear errors |
-| F3 LLM agents, scenario B | in progress | inference client + response cache, Δ from tokens and profile, busy agent, LLM rApp, device agent, shadow agent, scenario B with sourced links to the MEC and the cloud ([ADR-0003](docs/adr/0003-llm-agents-and-scenario-b.md)) | G3: scenarios A and B run end to end with 3 seeds; a rerun with a full cache reproduces them without the LLM server, byte for byte; every decision's Δ matches its tokens and profile; the node's queue shows in Δ | someone reproduces a scenario B figure from the published cache without a GPU |
+| F3 LLM agents, scenario B | done, v0.4.0 | inference client + response cache, Δ from tokens and profile, busy agent, LLM rApp, device agent, shadow agent, scenario B with sourced links to the MEC and the cloud ([ADR-0003](docs/adr/0003-llm-agents-and-scenario-b.md)) | G3: scenarios A and B run end to end with 3 seeds; a rerun with a full cache reproduces them without the LLM server, byte for byte; every decision's Δ matches its tokens and profile; the node's queue shows in Δ | someone reproduces a scenario B figure from the published cache without a GPU |
 | F4 Scenario C, pilot | planned | negotiation protocol, scenario C, `deltasim sweep`, `deltasim collect`, pilot campaign, power analysis | G4: every hypothesis has an effect estimate with a confidence interval; seeds for the final campaign computed | a sweep starts with one command and resumes after a crash |
 | F5 Campaign, release | planned | final campaign, figures from logs, v1.0.0 with DOI | G5: every dissertation figure regenerates with one command from published logs | someone outside regenerates one figure from the published logs |
 
-## Status (v0.3.0)
+## Status (v0.4.0)
 
-- **F0, F1 and F2 are done.** Gate G0 passed in F0. Gate G2 passed in F2, as
-  a functional check (below). Gate G1 passed, with a caveat. Part 1: an
-  action sent with 500 ms of delay is applied at its simulated instant (an
+- **F0 to F3 are done.** Gate G0 passed in F0. Gates G2 and G3 passed in F2
+  and F3, as functional checks (below). Gate G1 passed, with a caveat. Part
+  1: an action sent with 500 ms of delay is applied at its simulated instant (an
   integration test in ns-3). Part 2 ran as a functional check, not as an
   experiment, in [studies/f1-gate](studies/f1-gate/README.md): the xApp
   beats the 50/50 split on every seed, and every degradation reaches it,
@@ -76,7 +76,7 @@ the work allows. When time runs short, scope is cut in the order of the
   [add a hardware profile](docs/how-to/add-a-hardware-profile.md).
 - **F3**, LLM agents and scenario B, as decided in
   [ADR-0003](docs/adr/0003-llm-agents-and-scenario-b.md) on 2026-12-22,
-  comes in this order:
+  came in this order:
   1. these decisions in the repository (ADR-0003, roadmap,
      `docs/references.bib`);
   2. a throwaway spike with a real LLM server (`studies/f3-spike`): the
@@ -108,12 +108,35 @@ the work allows. When time runs short, scope is cut in the order of the
      `configs/experiments/f3-b-*.yaml`, and tutorial 04 from a small cache in
      git, with no GPU and no server;
      [tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md));
-  8. gate G3 and v0.4.0: G3 passed on 2026-12-28, its 12 runs recorded once
-     and replayed with no server, with the cache on Zenodo
-     ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608);
-     [studies/f3-gate](studies/f3-gate/README.md),
-     [how-to](docs/how-to/reproduce-scenario-b-from-the-cache.md)); v0.4.0
-     comes next, and its DOI after it.
+  8. gate G3 (passed on 2026-12-28, as a functional check:
+     [studies/f3-gate](studies/f3-gate/README.md)) and v0.4.0.
+- **Gate G3 passed on 2026-12-28**, as a functional check
+  ([studies/f3-gate](studies/f3-gate/README.md)): the 12 runs of four
+  experiments (the LLM rApp of the split on scenario A, and on scenario B
+  the rApp at the MEC, the rApp in the cloud and the agent on each UE;
+  seeds 1 to 3) ran end to end against llama.cpp's servers on CPU; replayed
+  with the servers down, each is byte-identical to its recording outside a
+  closed list of fields; every decision's Δ, worked out again from its
+  tokens, its profile and its node's queue, matches to the nanosecond; and
+  tasks at the MEC wait 0.93 to 1.31 ms on average with the rApp there,
+  against 0.015 to 0.025 ms with it in the cloud. The recorded answers are
+  on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
+  The usability criterion was run by the author on 2026-12-30, on their own
+  machine with no GPU (Ryzen 5 5500):
+  [the how-to](docs/how-to/reproduce-scenario-b-from-the-cache.md)
+  reproduced the figure of G3.4 from the published answers in 17.7 min,
+  and its runs matched the published results. A run by someone else stays
+  postponed, as decided on 2026-12-16.
+- **For the review of scenario A with the advisor**, from F3: ns-3 sets a
+  TCP socket's retransmission timeout back from its backoff whenever it
+  sends an empty segment, which made a MEC connection give up in G3 until
+  the edge's sockets took Linux's 15 retries (ADR-0003, what PR 8 settled);
+  it goes with the stalls of G2. Also: whether the dissertation keeps the
+  name "rApp" for a decision loop with no A1 policy and no xApp, whether an
+  xApp between the rApp and the network comes in a later phase, and the
+  provisional defaults of scenario B (6 UEs, 200 m, 1 task/s per UE, the
+  rApp every 2 s).
+- **F4**, scenario C and the pilot campaign, comes next.
 
 ## Cut list (first to go first)
 

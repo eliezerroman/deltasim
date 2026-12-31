@@ -16,7 +16,7 @@ DeltaSim runs [ns-O-RAN](https://github.com/wineslab/ns-o-ran-ns3-mmwave)
 orchestrator, through the [nsoran](https://github.com/wineslab/ns-o-ran-gym-environment)
 package.
 
-> **Status: pre-alpha (v0.3.0, phases F0 to F2 done).** Scenario A runs in
+> **Status: pre-alpha (v0.4.0, phases F0 to F3 done).** Scenario A runs in
 > lockstep with agents that steer each UE's downlink between LTE and NR: typed
 > observations, a heuristic xApp, degradations of what agents see and of when
 > their actions take effect, a replay backend for writing agents without ns-3,
@@ -29,8 +29,9 @@ package.
 > without a server, with shadows that ask their questions again
 > ([agents](docs/reference/agents.md#llm-agents)). Scenario B puts an LLM
 > rApp at the MEC or in the cloud, or an agent on each UE, and replays from a
-> cache with no GPU ([tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md));
-> gate G3 comes next, see [ROADMAP.md](ROADMAP.md).
+> cache with no GPU ([tutorial 04](docs/tutorials/04-scenario-b-from-the-cache.md)).
+> Gate G3 passed, and its recorded answers are published; scenario C comes
+> next, see [ROADMAP.md](ROADMAP.md).
 > Interfaces may change before v1.0.
 
 ## Statement of need
@@ -60,7 +61,7 @@ writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 `summary.csv` and one folder per seed. The
 [first tutorial](docs/tutorials/01-first-experiment.md) explains every file.
 `latest` follows `main`; to rerun a release exactly, pin its image, e.g.
-`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.3.0` before the command.
+`export DELTASIM_IMAGE=ghcr.io/eliezerroman/deltasim:0.4.0` before the command.
 
 The same command with `configs/experiments/f1-sinr-threshold.yaml` runs the
 heuristic xApp, which sends a UE's traffic over LTE while its NR signal is
@@ -147,8 +148,13 @@ configuration and its hash, the pinned upstream commits
 every output file. The same configuration and seed give the same KPM files,
 byte for byte, in the same container image; `tests/regression/` checks this.
 Random degradations draw from the seed too, so a degraded run is just as
-reproducible. The studies behind the project's choices, with their scripts
-and results, are in [studies/](studies/).
+reproducible. Runs of LLM agents replay their answers from a cache keyed by
+the request and the model's file, so they need no LLM server and no GPU;
+gate G3's answers are on Zenodo
+([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)), and a
+[how-to](docs/how-to/reproduce-scenario-b-from-the-cache.md) reproduces its
+figure from them. The studies behind the project's choices, with their
+scripts and results, are in [studies/](studies/).
 
 ## Citing
 

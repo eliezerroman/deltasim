@@ -38,9 +38,9 @@ about a minute and a half.
 d=$(ls -td runs/replay-a/*/ | head -1); cat "$d"summary.csv
 ```
 
-The row ends with `b1c7e6677d4b…,,,`. The KPM hash is the recording's, the
-same as the reference in tutorial 01: the agent saw exactly that network. The
-three `dl_` columns, the outcome, are empty. The next step says why.
+In the row, `kpm_sha256` is `b1c7e6677d4b…`, the recording's, the same as
+the reference in tutorial 01: the agent saw exactly that network. The three
+`dl_` columns after it, the outcome, are empty. The next step says why.
 
 ## 3. Open loop
 
@@ -52,9 +52,9 @@ head -3 "$d"seed-0001/actions.csv
 ```
 
 ```text
-action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status,target,task_class
-1,1,fixed-split,SetLteSplit,1,0.5,0,0,0,0,0,,,,,open_loop,,
-2,1,fixed-split,SetLteSplit,2,0.5,0,0,0,0,0,,,,,open_loop,,
+action_id,k,agent,type,imsi,lte_fraction,delay_ms,agent_delay_ms,obs_delay_ms,decision_ms,action_delay_ms,t_obs_ms,t_dec_ms,t_apply_ms,t_applied_ms,status,target,task_class,task_id,decision_id,agent_wait_ms
+1,1,fixed-split,SetLteSplit,1,0.5,0,0,0,0,0,,,,,open_loop,,,,1,0
+2,1,fixed-split,SetLteSplit,2,0.5,0,0,0,0,0,,,,,open_loop,,,,1,0
 ```
 
 Every action has the status `open_loop`, and the columns ns-3 would fill
@@ -217,8 +217,8 @@ applied each action. Compare them with the recording, in which nobody acted:
 cat data/recordings/scenario-a-noop/summary.csv
 ```
 
-On our machine the two rows ended like this (the columns are
-`dl_throughput_mbps,dl_delay_ms,dl_delivery`):
+On our machine the two rows had these values in
+`dl_throughput_mbps,dl_delay_ms,dl_delivery`:
 
 ```text
 weak-nr (ns-3, closed loop):   60.036,16.073,0.9971

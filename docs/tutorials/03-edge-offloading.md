@@ -1,5 +1,7 @@
 # Tutorial 03 · Tasks at the edge
 
+<!-- docs-test: image -->
+
 You will run scenario A with inference tasks at every UE, sent to a MEC host,
 follow one task from the UE to the host and back, and compare three places to
 run them: on the UE, on the MEC host and in the cloud. About 15 minutes, with

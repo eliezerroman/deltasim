@@ -1,5 +1,7 @@
 # Add an agent
 
+<!-- docs-test: image -->
+
 An agent turns observations into actions. You will change the built-in
 baseline without writing code, write an agent of your own in a file outside
 DeltaSim, and check what it did. About 20 minutes; the runs take a few
@@ -28,6 +30,7 @@ uv run deltasim run configs/experiments/f1-fixed-split.yaml --set 'agents.0.para
 
 Bad values stop the run before ns-3 starts, with the file and the field:
 
+<!-- docs-test: fails -->
 ```bash
 uv run deltasim validate configs/experiments/f1-fixed-split.yaml --set agents.0.params.lte_fraction=1.5
 ```

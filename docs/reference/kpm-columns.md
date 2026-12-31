@@ -1,5 +1,7 @@
 # KPM columns
 
+<!-- docs-test: skip: its one command is a template with placeholders -->
+
 Every column of the KPM files ns-O-RAN writes in scenario A, the values it
 takes, and what DeltaSim reads from it. Every column is in
 [`ue.raw`](observation.md#every-column-ueraw) under the key shown with its

@@ -1,5 +1,7 @@
 # Add a degradation
 
+<!-- docs-test: python -->
+
 A degradation changes what passes between the network and the agents. You
 will use a built-in one without writing code, write one of your own in a file
 outside DeltaSim, check what it did, and write one that delays actions. About

@@ -1,5 +1,7 @@
 # Reproduce a figure of scenario B from the published cache
 
+<!-- docs-test: long -->
+
 Gate G3 ([studies/f3-gate](../../studies/f3-gate/README.md)) ran its LLM
 agents once against real LLM servers and published every answer they got
 on Zenodo ([10.5281/zenodo.25761608](https://doi.org/10.5281/zenodo.25761608)).
@@ -131,14 +133,17 @@ task's wait at the MEC, and the grey bands are the rApp's inferences.
 The other experiments are the split rApp of scenario A and the agent on
 each UE of scenario B:
 
+<!-- docs-test: skip: the 12 runs take about 76 minutes; CI runs the two of the figure -->
 ```bash
 uv run deltasim data fetch cache/llm/f3-llm-rapp-split.jsonl.gz cache/llm/f3-b-device.jsonl.gz
 ```
 
+<!-- docs-test: skip: the 12 runs take about 76 minutes; CI runs the two of the figure -->
 ```bash
 uv run python studies/f3-gate/gate.py replay --jobs 3
 ```
 
+<!-- docs-test: skip: the 12 runs take about 76 minutes; CI runs the two of the figure -->
 ```bash
 uv run python studies/f3-gate/analyze.py
 ```

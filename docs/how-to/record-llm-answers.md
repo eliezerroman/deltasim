@@ -1,5 +1,7 @@
 # Record and replay LLM answers
 
+<!-- docs-test: skip: needs the llama.cpp servers and about 7 GB of models; pytest -m llm checks the client by hand -->
+
 An agent that asks an LLM ([LLM agents](../reference/agents.md#llm-agents),
 or `self.llm` in your own, [LLM servers](../reference/agents.md#llm-servers))
 gets its answers through a cache: one JSON line per answer, keyed by the

@@ -4,7 +4,7 @@ message: "If you use DeltaSim in your research, please cite it as below."
 title: "DeltaSim: testing agents on a simulated O-RAN edge, with the cost of deciding"
 type: software
 version: 0.4.0
-date-released: 2026-12-30
+date-released: 2026-12-31
 abstract: >-
   DeltaSim lets researchers test decision-making agents (heuristics, RL
   policies, LLMs) on a simulated O-RAN network with edge computing. It runs

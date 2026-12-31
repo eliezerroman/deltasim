@@ -7,7 +7,7 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-30
+## [0.4.0] - 2026-12-31
 
 Phase F3 (LLM agents and scenario B): agents can ask an LLM, and a decision
 costs, in simulated time, what its tokens take on the hardware it runs on.

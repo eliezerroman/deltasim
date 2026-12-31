@@ -668,8 +668,8 @@ applies an action when its decision ends, at t_apply.
     `data/registry.toml`, which `deltasim data fetch` downloads and checks.
     A replay reads them as they are; recording reads and appends to a plain
     `.jsonl`, so recording again takes `--set llm.cache=<file>.jsonl`.
-    DeltaSim's own DOI for the code comes with release 0.4.0, the first
-    with gate G3.
+    Release 0.4.0, the first with gate G3, replays them as published
+    ([10.5281/zenodo.25839037](https://doi.org/10.5281/zenodo.25839037)).
 - Left out of F3: negotiation between agents, scenario C, `deltasim sweep`
   and `deltasim collect` (F4); reusing the KV cache across decisions; retries
   after an invalid answer; delays that vary (jitter); tasks in the replay

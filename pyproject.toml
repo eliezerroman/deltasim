@@ -76,11 +76,7 @@ allowed-confusables = ["×", "–", "−", "α"]
 [tool.mypy]
 python_version = "3.11"
 warn_unused_configs = true
-check_untyped_defs = true
 ignore_missing_imports = true
-files = ["src/deltasim"]
-
-# Public contracts are fully typed; the rest is checked but not strict.
-[[tool.mypy.overrides]]
-module = ["deltasim.config.*", "deltasim.plugins", "deltasim.outputs.*", "deltasim.types", "deltasim.agents.base", "deltasim.degradations.base", "deltasim.backends.base"]
+# Every module is strict, so a new one is strict from its first line.
 strict = true
+files = ["src/deltasim"]

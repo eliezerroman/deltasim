@@ -215,3 +215,9 @@ def test_copy_repository_takes_tracked_and_new_files_but_not_ignored(tmp_path: P
     copy_repository(repo, dest)
     copied = sorted(p.name for p in dest.rglob("*") if p.is_file())
     assert copied == [".gitignore", "kept.txt", "new.txt"]
+
+
+def test_matches_a_long_output_without_recursion() -> None:
+    lines = "\n".join(str(i) for i in range(5000))
+    assert matches("0\n…\n4999", lines)
+    assert not matches("0\n…\n5000", lines)

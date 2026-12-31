@@ -242,7 +242,13 @@ def add_doi(texts: dict[str, str], doi: str) -> dict[str, str]:
     )
     readme = texts["README.md"]
     if state.badge_doi:
-        readme = readme.replace(state.badge_doi, doi)
+        # Only the badge: the previous release's row of the table keeps its DOI.
+        readme = re.sub(
+            r"(\[!\[DOI\]\(https://zenodo\.org/badge/DOI/)\S+?(\.svg\)\]\(https://doi\.org/)[^)\s]+\)",
+            lambda m: f"{m.group(1)}{doi}{m.group(2)}{doi})",
+            readme,
+            count=1,
+        )
     row = f"| {version} | [{doi}](https://doi.org/{doi}) |"
     if f"| {version} |" not in readme:
         readme = re.sub(

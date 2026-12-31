@@ -392,23 +392,19 @@ def matches(expected: str, actual: str) -> bool:
         else re.compile(".*".join(re.escape(part) for part in line.split(ELLIPSIS)))
         for line in want
     ]
-    memo: dict[tuple[int, int], bool] = {}
-
-    def fit(i: int, j: int) -> bool:
-        if (i, j) in memo:
-            return memo[i, j]
-        if i == len(patterns):
-            ok = j == len(got)
-        elif patterns[i] is None:
-            ok = fit(i + 1, j) or (j < len(got) and fit(i, j + 1))
-        else:
-            pattern = patterns[i]
-            assert pattern is not None
-            ok = j < len(got) and bool(pattern.fullmatch(got[j])) and fit(i + 1, j + 1)
-        memo[i, j] = ok
-        return ok
-
-    return fit(0, 0)
+    # can[j]: the patterns from i on fit the output lines from j on. Filled
+    # from the last pattern back, so no recursion however long the output.
+    n = len(got)
+    can = [j == n for j in range(n + 1)]
+    for pattern in reversed(patterns):
+        nxt = can
+        can = [False] * (n + 1)
+        for j in range(n, -1, -1):
+            if pattern is None:  # any number of lines: none, or one and still any
+                can[j] = nxt[j] or (j < n and can[j + 1])
+            else:
+                can[j] = j < n and bool(pattern.fullmatch(got[j])) and nxt[j + 1]
+    return can[0]
 
 
 def problems(doc: Doc, results: Sequence[Result]) -> list[str]:

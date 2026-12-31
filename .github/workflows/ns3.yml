@@ -44,7 +44,8 @@ jobs:
         run: |
           uv sync --frozen --all-extras
           for group in image long; do
-            uv run pytest tests/docs -m "docs_$group" --collect-only -q \
+            # Status 5: no document in the group, an empty list.
+            { uv run pytest tests/docs -m "docs_$group" --collect-only -q || [ $? = 5 ]; } \
               | sed -n 's/^tests\/docs\/test_docs\.py::test_[a-z]*_document\[\(.*\)\]$/\1/p' > "$group.txt"
             echo "$group: $(tr '\n' ' ' < "$group.txt")"
             echo "$group=$(jq -R . "$group.txt" | jq -cs .)" >> "$GITHUB_OUTPUT"

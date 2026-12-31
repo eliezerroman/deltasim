@@ -106,7 +106,12 @@ def test_doi_then_start_keep_the_files_in_step(texts: dict[str, str]) -> None:
     out = release.add_doi(release.prepare(texts, "0.5.0", "2027-05-22"), "10.5281/zenodo.999")
     assert "date-released: 2027-05-22\ndoi: 10.5281/zenodo.999\n" in out["CITATION.cff"]
     readme = out["README.md"]
-    assert "zenodo.org/badge/DOI/10.5281/zenodo.999.svg" in readme
+    assert (
+        "zenodo.org/badge/DOI/10.5281/zenodo.999.svg)](https://doi.org/10.5281/zenodo.999)"
+        in readme
+    )
+    previous = release.read(texts).cited_doi
+    assert f"| {release.read(texts).cited} | [{previous}](https://doi.org/{previous}) |" in readme
     assert (
         "| --- | --- |\n| 0.5.0 | [10.5281/zenodo.999](https://doi.org/10.5281/zenodo.999) |\n"
         in readme

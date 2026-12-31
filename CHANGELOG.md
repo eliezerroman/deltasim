@@ -9,6 +9,8 @@ break compatibility; configs and outputs carry their own `schema_version`.
 
 ## [0.4.0] - 2026-12-31
 
+DOI: [10.5281/zenodo.25839037](https://doi.org/10.5281/zenodo.25839037).
+
 Phase F3 (LLM agents and scenario B): agents can ask an LLM, and a decision
 costs, in simulated time, what its tokens take on the hardware it runs on.
 An LLM profile gives that time from the `usage` of each answer, measured on

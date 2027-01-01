@@ -4,9 +4,9 @@
 Run inside the container:  pytest -m ns3 tests/regression -s
 It also prints the wall time per episode, which G0 must record.
 
-The comparison is between runs made in the same environment. Golden hashes
-stored in the repository are only meaningful for the pinned container image,
-because compiler and libm versions can change the last digit of a float.
+The comparison is between runs made in the same environment, because compiler
+and libm versions could change the last digit of a float. The reference hashes
+of test_reference_kpm.py were the same on every machine measured so far.
 """
 
 from __future__ import annotations

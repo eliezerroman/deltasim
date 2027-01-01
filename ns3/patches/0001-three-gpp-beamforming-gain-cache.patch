@@ -12,8 +12,9 @@ signal between two nodes. For each sub-band f and each cluster c it
 computed cos and sin of -2 pi f tau_c, and for each cluster the sines and
 cosines of its four angles. None of these change from one signal to the
 next: the sub-bands are fixed, and the delays and angles change only when
-the channel parameters are drawn again. In 0.6 s of DeltaSim's scenario A
-these sines and cosines were 54.5% of all instructions (callgrind).
+the channel parameters are drawn again. In 0.6 s of DeltaSim's scenario A,
+sin and cos were 54.5% of all instructions (callgrind); with this patch,
+which changes nothing else, they are 4.3%.
 
 What
 ----
@@ -32,12 +33,13 @@ received PSD is the same bit for bit, and DeltaSim's reference KPM hashes
 (docs/explanation/performance.md) do not change. The Doppler term itself
 is still computed for every signal: it depends on time and on the speeds.
 
-ns-3.49 also caches these terms ("about 8-11x faster per link, with
-unchanged results", its release notes), but the current ns-3 code also
-uses another formula (the sub-band's offset from the carrier instead of
-its absolute frequency), so it is not ported here. ns-3.49 also had to fix
-its cache, which was kept when the delays changed in place; the
-value-by-value check above is there to avoid that.
+ns-3.49 made this model and ThreeGppChannelModel "about 8-11x faster per
+link, with unchanged results" (its RELEASE_NOTES.md), and it caches the
+delay phasors too. That code is not ported here: the current ns-3 code
+also uses another formula (the sub-band's offset from the carrier instead
+of its absolute frequency), which would change DeltaSim's results. Its
+release notes also fix that cache, which was kept when the delays changed
+in place; the value-by-value check above is there to avoid that.
 
 diff --git a/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc b/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc
 index e428761..4ff3c4b 100644

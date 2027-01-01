@@ -10,7 +10,7 @@ patch".
 
 | Patch | Files | Why |
 | --- | --- | --- |
-| [0001-three-gpp-beamforming-gain-cache.patch](0001-three-gpp-beamforming-gain-cache.patch) | `src/spectrum/model/three-gpp-spectrum-propagation-loss-model.{h,cc}` | The 3GPP channel computed the same sines and cosines again for every signal: 54.5% of the instructions of scenario A. About 2.5x faster wall time. |
+| [0001-three-gpp-beamforming-gain-cache.patch](0001-three-gpp-beamforming-gain-cache.patch) | `src/spectrum/model/three-gpp-spectrum-propagation-loss-model.{h,cc}` | The 3GPP channel computed the same sines and cosines again for every signal. In scenario A, sin and cos were 54.5% of the instructions, 4.3% with the patch; about 2.4 times faster. |
 
 ## Who applies them
 

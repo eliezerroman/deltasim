@@ -1,5 +1,7 @@
 # Agents (reference)
 
+<!-- docs-test: image -->
+
 An agent turns observations into actions: at every control step it reads
 `obs` ([observation reference](observation.md)) and returns zero or more
 actions. With the edge on, an agent can instead decide where each task runs

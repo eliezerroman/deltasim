@@ -1,5 +1,7 @@
 # Run DeltaSim without Docker
 
+<!-- docs-test: skip: building ns-3 natively takes about an hour; the image builds it with the same scripts -->
+
 Two cases: you already have ns-O-RAN built (A), or you start from nothing (B).
 Both end with `deltasim doctor`, which checks the machine and the ns-3 tree and
 prints the command that fixes whatever is missing.

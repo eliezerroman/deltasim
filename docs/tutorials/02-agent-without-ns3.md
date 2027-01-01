@@ -1,5 +1,7 @@
 # Tutorial 02 · Develop an agent without ns-3
 
+<!-- docs-test: python -->
+
 You will install DeltaSim with Python only, replay a recorded run of
 scenario A, write an agent that reacts to the NR signal quality, and read
 what it decided. About 15 minutes, with no Docker and no ns-3. Tested on

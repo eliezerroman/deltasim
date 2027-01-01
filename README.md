@@ -1,5 +1,7 @@
 # DeltaSim
 
+<!-- docs-test: image -->
+
 [![CI](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml/badge.svg)](https://github.com/eliezerroman/deltasim/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25839037.svg)](https://doi.org/10.5281/zenodo.25839037)
 

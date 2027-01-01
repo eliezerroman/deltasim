@@ -1,5 +1,7 @@
 # Configure the edge
 
+<!-- docs-test: image -->
+
 The edge adds tasks to an experiment: every UE generates inference tasks, and
 an agent decides where each UE's tasks run, on the UE itself or on a host
 behind the core network. This guide turns the edge on in an experiment, picks
@@ -66,6 +68,7 @@ The fingerprints identify the content of each file: when one changes, so does
 its fingerprint, in the output and in `manifest.json`. A mistake stops
 before ns-3 starts, with the field named:
 
+<!-- docs-test: fails -->
 ```bash
 ds validate configs/experiments/f2-fixed-placement.yaml --set edge.start_ms=200
 ```

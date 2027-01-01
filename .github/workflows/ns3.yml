@@ -1,41 +1,66 @@
-# Integration and determinism (gate G0) inside the DeltaSim image.
-# Manual, weekly and on tags: an ns-3 episode is too slow for every push.
+# Everything that needs ns-3, in the DeltaSim image built from this commit:
+#   ns3   the integration tests and gate G0 (determinism)
+#   docs  the commands of each document of tests/docs (groups python and
+#         image), one job per document, compared with the output it shows
+#   long  the documents of group long (the G3 how-to, ~30 min): weekly, on
+#         tags and by hand only
+# On every pull request to main, so a change that breaks a document or an
+# episode is seen before the merge; a new push to the pull request stops the
+# run of the previous one.
 name: ns-3 tests
 on:
-  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
   schedule:
     - cron: "17 4 * * 1"   # Mondays 04:17 UTC
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
   packages: read
+concurrency:
+  group: ns3-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  base:
+    permissions:
+      contents: read
+      packages: write   # publishes the base when this commit changes it
+    uses: ./.github/workflows/ns3-base.yml
+
+  documents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      image: ${{ steps.list.outputs.image }}
+      long: ${{ steps.list.outputs.long }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: The documents of each group, as a JSON list for the jobs below
+        id: list
+        run: |
+          uv sync --frozen --all-extras
+          for group in image long; do
+            # Status 5: no document in the group, an empty list.
+            { uv run pytest tests/docs -m "docs_$group" --collect-only -q || [ $? = 5 ]; } \
+              | sed -n 's/^tests\/docs\/test_docs\.py::test_[a-z]*_document\[\(.*\)\]$/\1/p' > "$group.txt"
+            echo "$group: $(tr '\n' ' ' < "$group.txt")"
+            echo "$group=$(jq -R . "$group.txt" | jq -cs .)" >> "$GITHUB_OUTPUT"
+          done
+
   ns3:
+    needs: base
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.8.0
+      - uses: ./.github/actions/deltasim-image
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # The base published for these ns-3 inputs (same file list as in ns3-image.yml);
-      # if "Container images" has not built it yet, this step fails with "not found".
-      - name: Build the DeltaSim image on the published ns-3 base
-        uses: docker/build-push-action@v7.4.0
-        with:
-          context: .
-          file: docker/Dockerfile
-          build-args: |
-            NS3_IMAGE=ghcr.io/${{ github.repository_owner }}/deltasim-ns3:${{ hashFiles('ns3/upstream.lock', 'ns3/scripts/fetch-ns3.sh', 'ns3/scripts/build-ns3.sh', 'docker/ns3.Dockerfile') }}
-            GIT_COMMIT=${{ github.sha }}
-          tags: deltasim:ci
-          load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          base: ${{ needs.base.outputs.image }}
+          save-cache: "true"
       # The runtime image holds src/ and configs/ only. The tests also read data/
       # (the registry, the recorded runs, the cache of tutorial 04), as the test
       # image of docker/Dockerfile has them: copy both from the checkout.
@@ -44,3 +69,65 @@ jobs:
           docker run --rm --shm-size=256m -v "$PWD:/opt/deltasim-src:ro" -w /opt/deltasim
           deltasim:ci bash -c "cp -r /opt/deltasim-src/tests /opt/deltasim-src/data . && uv sync --frozen --all-extras
           && uv run pytest -m ns3 -s tests/integration tests/regression"
+
+  docs:
+    needs: [base, documents]
+    if: needs.documents.outputs.image != '[]'
+    name: docs (${{ matrix.doc }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        doc: ${{ fromJSON(needs.documents.outputs.image) }}
+    env:
+      DELTASIM_IMAGE: deltasim:ci
+      DOC: ${{ matrix.doc }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/deltasim-image
+        with:
+          base: ${{ needs.base.outputs.image }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen --all-extras
+      - name: Run the document's commands
+        run: uv run pytest -s -m docs_image "tests/docs/test_docs.py::test_image_document[$DOC]"
+        env:
+          DOCS_TEST_LOG_DIR: ${{ runner.temp }}/docs-logs
+      - name: Keep the full output
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: docs-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/docs-logs
+
+  long:
+    needs: documents
+    if: >-
+      needs.documents.outputs.long != '[]' && (github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
+    name: long (${{ matrix.doc }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        doc: ${{ fromJSON(needs.documents.outputs.long) }}
+    env:
+      DOC: ${{ matrix.doc }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen --all-extras
+      # A long document pins its own release and image (the G3 how-to clones
+      # v0.4.0 and runs its image), so it needs no image of this commit.
+      - name: Run the document's commands
+        run: uv run pytest -s -m docs_long "tests/docs/test_docs.py::test_long_document[$DOC]"
+        env:
+          DOCS_TEST_LOG_DIR: ${{ runner.temp }}/docs-logs
+      - name: Keep the full output
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: long-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/docs-logs

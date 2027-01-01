@@ -1,5 +1,7 @@
 # Tutorial 01 · Your first experiment
 
+<!-- docs-test: image -->
+
 You will run scenario A with an agent that does nothing, read what DeltaSim
 wrote, and check that the same seed gives the same network. About 20 minutes
 plus the image download.
@@ -26,6 +28,7 @@ Ten simulated seconds at one step every 100 ms are 100 periods; ns-3 stops at
 the end of the last one before reporting it, so the agent acts 99 times.
 Now break it on purpose, with a typo:
 
+<!-- docs-test: fails -->
 ```bash
 docker compose -f docker/compose.yaml run --rm deltasim \
     deltasim validate configs/experiments/f0-noop.yaml --set scenario.params.uess=3

@@ -1,5 +1,7 @@
 # Add a hardware profile
 
+<!-- docs-test: image -->
+
 A hardware profile says how fast a device runs each task and how much power
 it draws: a YAML file in `configs/profiles/`, chosen by its name. This guide
 writes a profile for a board of your own, validates it, reads the errors the
@@ -82,12 +84,14 @@ or a source does. The `manifest.json` of every run records it, in
 
 The validator names the file and, for each problem, the field and what to
 do. Break the profile in three places, a value without its source, a negative
-time and a misspelled key:
+time and a misspelled key, keeping a copy of the file:
 
 ```bash
+cp configs/profiles/my-board.yaml my-board.yaml.orig
 sed -i -e '/the board idle/d' -e 's/value: 120/value: -120/' -e 's/^slots: 1/slot: 1/' configs/profiles/my-board.yaml
 ```
 
+<!-- docs-test: fails -->
 ```bash
 ds validate configs/profiles/my-board.yaml
 ```
@@ -100,11 +104,16 @@ configuration error in configs/profiles/my-board.yaml:
 ```
 
 It exits with status 2, and every problem of the file comes at once. Put the
-file back by running the command of step 1 again. Other checks: `name` must
-be the file's name; the energy of a task (or its power) must be at least the
-idle power over the task's time; a task class the profile names must have
-its file; a power above `power_ceiling_w`, with every slot busy, is a
-warning, not an error.
+file back:
+
+```bash
+mv my-board.yaml.orig configs/profiles/my-board.yaml
+```
+
+Other checks: `name` must be the file's name; the energy of a task (or its
+power) must be at least the idle power over the task's time; a task class
+the profile names must have its file; a power above `power_ceiling_w`, with
+every slot busy, is a warning, not an error.
 
 ## 4. Run an experiment on it
 

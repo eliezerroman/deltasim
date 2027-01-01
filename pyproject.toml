@@ -57,10 +57,13 @@ packages = ["src/deltasim"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not ns3 and not llm'"
+addopts = "-ra --strict-markers -m 'not ns3 and not llm and not docs and not docs_image and not docs_long'"
 markers = [
   "ns3: needs a built ns-O-RAN tree (DELTASIM_NS3_PATH); run inside the container with -m ns3",
   "llm: needs the LLM servers of docker/compose.yaml and their models; run with -m llm",
+  "docs: runs the tutorials and how-tos that need only Python (tests/docs); run with -m docs",
+  "docs_image: runs every tutorial and how-to that needs the DeltaSim image named by DELTASIM_IMAGE; -m docs_image",
+  "docs_long: runs the how-tos too long for every pull request (weekly in CI); run with -m docs_long",
 ]
 
 [tool.ruff]
@@ -76,11 +79,7 @@ allowed-confusables = ["×", "–", "−", "α"]
 [tool.mypy]
 python_version = "3.11"
 warn_unused_configs = true
-check_untyped_defs = true
 ignore_missing_imports = true
-files = ["src/deltasim"]
-
-# Public contracts are fully typed; the rest is checked but not strict.
-[[tool.mypy.overrides]]
-module = ["deltasim.config.*", "deltasim.plugins", "deltasim.outputs.*", "deltasim.types", "deltasim.agents.base", "deltasim.degradations.base", "deltasim.backends.base"]
+# Every module is strict, so a new one is strict from its first line.
 strict = true
+files = ["src/deltasim", "scripts", "tests/docs"]

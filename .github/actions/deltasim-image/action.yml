@@ -1,0 +1,31 @@
+# The DeltaSim image of this commit, built on the ns-3 base that ns3-base.yml
+# gives, and loaded into the runner's Docker as deltasim:ci. Not published.
+name: DeltaSim image
+description: Builds the DeltaSim image of this commit and loads it as deltasim:ci
+inputs:
+  base:
+    description: The ns-3 base image, the output of ns3-base.yml
+    required: true
+  save-cache:
+    description: Write the build's layers to the Actions cache too (one job per run is enough)
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v4.4.1
+    - uses: docker/login-action@v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - uses: docker/build-push-action@v7.4.0
+      with:
+        context: .
+        file: docker/Dockerfile
+        build-args: |
+          NS3_IMAGE=${{ inputs.base }}
+          GIT_COMMIT=${{ github.sha }}
+        tags: deltasim:ci
+        load: true
+        cache-from: type=gha,scope=deltasim
+        cache-to: ${{ inputs.save-cache == 'true' && 'type=gha,scope=deltasim,mode=max' || '' }}

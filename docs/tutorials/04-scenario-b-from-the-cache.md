@@ -1,5 +1,7 @@
 # Tutorial 04 · Scenario B from the cache
 
+<!-- docs-test: image -->
+
 You will run scenario B with an LLM rApp on the MEC host that decides where
 each UE's tasks run, without an LLM server: its answers come from a small
 cache that was recorded with the real models. You will see what its decisions

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Clone ns-O-RAN, oran-interface and e2sim at the commits in ns3/upstream.lock.
+# Clone ns-O-RAN, oran-interface and e2sim at the commits in ns3/upstream.lock,
+# then apply DeltaSim's patches to ns-O-RAN (ns3/patches, see its README.md).
 # Usage: ns3/scripts/fetch-ns3.sh <destination-dir>
 # Creates <dest>/ns-3 (with contrib/oran-interface) and <dest>/e2sim.
 set -euo pipefail
@@ -32,3 +33,4 @@ mkdir -p "$dest"
 checkout ns-o-ran-ns3-mmwave "$dest/ns-3"
 checkout sim-ns3-o-ran-e2 "$dest/ns-3/contrib/oran-interface"
 checkout ns-o-ran-e2-sim "$dest/e2sim"
+"$(dirname "$0")/apply-patches.sh" "$dest/ns-3"

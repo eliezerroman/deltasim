@@ -38,16 +38,18 @@ uv run deltasim doctor
 ```
 
 On a tree that has never seen DeltaSim, the only failures should be that the
-scenario is not in `scratch/` and the `deltasim` module is not in `contrib/`.
-Link both (symbolic links, nothing is copied) and build.
-`ns3/scripts/build-ns3.sh` keeps your tree's options and only re-runs CMake so
-that it finds the new module:
+scenario is not in `scratch/` and the `deltasim` module is not in `contrib/`,
+and the only warning that DeltaSim's patch to ns-O-RAN is not applied. Apply
+the patch, link the scenario and the module (symbolic links, nothing is
+copied) and build. `ns3/scripts/build-ns3.sh` keeps your tree's options and
+only re-runs CMake so that it finds the new module:
 
 ```bash
+ns3/scripts/apply-patches.sh "$DELTASIM_NS3_PATH"
 ns3/scripts/link-into-ns3.sh "$DELTASIM_NS3_PATH"
 ns3/scripts/build-ns3.sh "$DELTASIM_NS3_PATH"
 uv run deltasim doctor          # ends with "Ready to run experiments"
-uv run pytest -m ns3 -s         # integration tests and gate G0, 1-2 minutes
+uv run pytest -m ns3 -s         # integration tests and gate G0, about 10 minutes
 uv run deltasim run configs/experiments/f0-noop.yaml
 ```
 
@@ -59,6 +61,14 @@ Good to know:
 - Because the scenario and the module are links, `git pull` in `deltasim`
   also updates them in ns-3. `deltasim doctor` tells you when they need a
   rebuild.
+- DeltaSim patches ns-O-RAN so that it runs faster and computes the same
+  results: [`ns3/patches/README.md`](../../ns3/patches/README.md) says what
+  each patch changes, why, and how to remove it. `apply-patches.sh` skips a
+  patch that is already applied, so run it again after a `git pull` that adds
+  one (`doctor` warns until you do), then rebuild. It stops without changing
+  anything if your tree's files differ from the pinned commit. Every run
+  records the patches and whether each was applied in `manifest.json`
+  (`ns3_tree`).
 - If `doctor` warns that your ns-3 or `oran-interface` commit differs from
   `ns3/upstream.lock`, experiments still run, but numbers may differ from
   published ones. The warning prints the `git checkout` that matches them;
@@ -75,8 +85,9 @@ Good to know:
 
 ## B. From nothing
 
-This fetches the pinned commits (about 200 MB), installs e2sim and builds
-ns-O-RAN without examples and tests:
+This fetches the pinned commits (about 200 MB), applies DeltaSim's patches
+to ns-O-RAN ([`ns3/patches`](../../ns3/patches/README.md)), installs e2sim and
+builds ns-O-RAN without examples and tests:
 
 ```bash
 sudo apt-get install -y build-essential g++-11 cmake ninja-build ccache git \

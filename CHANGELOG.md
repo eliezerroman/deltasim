@@ -21,6 +21,17 @@ break compatibility; configs and outputs carry their own `schema_version`.
   the changelog section and the citation of a release; `doi` and `start`
   add its DOI and the next development version afterwards; `check`, run by
   CI on every push and tag, says whether the files agree.
+- `ns3/patches`: DeltaSim's first patch to ns-O-RAN. The 3GPP channel's
+  beamforming gain keeps, per link, the sines and cosines it used to
+  compute again for every signal, and reuses them only while the sub-bands,
+  delays and angles are exactly the same (in scenario A, sin and cos were
+  54.5% of the instructions, 4.3% with the patch). Scenario A runs about 2.4 times faster and its KPM hashes do not
+  change. `fetch-ns3.sh` and the image apply the patches;
+  `ns3/scripts/apply-patches.sh` applies them to a tree fetched before.
+  `deltasim doctor` warns about a patch that is not applied, and
+  `manifest.json` records each patch under `ns3_tree.patches`.
+- A test of the ns3 group checks that 10 s of scenario A, seeds 1 and 2,
+  give the reference KPM hashes of the performance page.
 
 ### Changed
 

@@ -37,6 +37,42 @@ What follows from the 60 s row:
 - The whole three-seed command took 18 min 31.8 s by `time`, 0.7 s more than
   the sum of the three episodes.
 
+## DeltaSim's patch to ns-O-RAN
+
+[`ns3/patches/0001`](../../ns3/patches/README.md) keeps, per link, the terms
+of the 3GPP beamforming gain that do not change from one signal to the next
+(the delay phasors and the sines and cosines of the cluster angles), and
+computes `longTerm[c] * doppler[c]` once per cluster instead of once per
+sub-band and cluster. Measured on 2027-01-01 in a cloud container, 4 vCPU
+Xeon 2.8 GHz, 15 GB, in the DeltaSim image (release build), at the same
+commit without and with the patch:
+
+| Measure | Without the patch | With it |
+| --- | --- | --- |
+| Scenario A, 10 s, lockstep, seeds 1, 2: wall time | 84.7, 83.7 s | 35.1, 34.5 s (2.4 times faster) |
+| Same: wall s per simulated s | 8.55, 8.45 | 3.55, 3.49 |
+| Scenario A, 0.6 s, offline: instructions (callgrind) | 28.4 × 10⁹ | 11.4 × 10⁹ |
+| Same: share of `sin` and `cos` (libm `sincos`) | 54.5% | 4.3% |
+| Same: `ThreeGppSpectrumPropagationLossModel::DoCalcRxPowerSpectralDensity`, with what it calls | 21.0 × 10⁹ (73.9%) | 4.0 × 10⁹ (35.0%) |
+| Scenario A, 2 s: peak resident memory of the ns-3 process (`VmHWM`) | 53.5 MB | 54.7 MB |
+| Scenario B with 32 UEs, 2 s: the same | 99.5 MB | 106.1 MB |
+| The two runs of the G3 figure (scenario B, rApp at the MEC and in the cloud, seed 1), side by side | 25.7 min (image 0.4.0, measured for the [G3 how-to](../how-to/reproduce-scenario-b-from-the-cache.md)) | 11.4 and 11.9 min |
+| KPM hashes: scenario A, 10 s (seeds 1, 2) and 60 s (seeds 1–3) | the reference ones below | the same |
+
+Also with the patch: the test suites of ns-3 that use the model
+(`three-gpp-channel`, `two-ray-splm-suite` and the five `mmwave-*` suites,
+default build with asserts) pass, as they do without it; the ns3 group of the
+tests passes, with the scenario B recording of tutorial 04 (the same
+`kpm_sha256`); and the two runs of the G3 figure replayed from the published
+cache match the published results (`analyze.py`: G3.3 and G3.4 pass, "as published:
+pass").
+
+After the patch, the largest costs of the same 0.6 s are, with what they
+call: the 3GPP channel 35.0% (26.9% in `CalcBeamformingGain`, mostly the
+Doppler term of each signal), the mmWave CQI report and error model 21%
+(`MmWaveEesmErrorModel::MappingSinrBler` 17.6%, of which 8.5% copies a
+`std::map` of BLER curves on every call), and the LTE CQI report 11.7%.
+
 ## Reference KPM hashes
 
 The same seed gives the same `kpm_sha256` on different machines and builds:
@@ -53,7 +89,10 @@ upstream commits from `ns3/upstream.lock`:
 | 60 s | 3 | `7f58d5afdc417a832caa2f431bffb1e5bcbd3717189f0d7a7058849535c88331` | desktop |
 
 A different hash for the same episode means a different ns-3 or scenario
-code: check `ns3_tree` in `manifest.json` and run `deltasim doctor`.
+code: check `ns3_tree` in `manifest.json` and run `deltasim doctor`. The 10 s
+hashes are checked by `tests/regression/test_reference_kpm.py` (the ns3
+group, on every pull request). With the patch of ns-O-RAN they are the same
+(section above).
 
 ## Other measured facts
 

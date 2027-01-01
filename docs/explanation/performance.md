@@ -17,6 +17,7 @@ time of a 60 s episode of scenario A, measured **in the container**
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | optimized (`-march=native`, since replaced) | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.4 s | 7.1 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, non-root | release | scenario A, 1 s, lockstep, seed 1 (includes start-up) | 6.0 s | 6.7 |
 | 2026-12-13 | GitHub Actions `ubuntu-24.04` runner, DeltaSim image, root (G0 test) | release | scenario A, 2 s, lockstep, seeds 1, 1, 2 | 10.3–11.7 s | 5.4–6.2 |
+| 2027-01-01 | cloud container, 4 vCPU Xeon 2.8 GHz, 15 GB, DeltaSim image **with patch 0001** via `docker compose`, non-root | release | scenario A, 60 s, lockstep, T = 100 ms, seeds 1, 2, 3 (G0) | 228.1, 226.2, 212.7 s (mean 222.3 s) | 3.81, 3.78, 3.55 (mean 3.71) |
 
 Wall time is the `wall_time_s` column of `summary.csv`: the episode from
 ns-3's start to its end, Python included. A simulated episode of

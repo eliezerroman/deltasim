@@ -146,8 +146,10 @@ Step by step: [add an agent](docs/how-to/add-an-agent.md),
 
 Every run writes `manifest.json` with the DeltaSim commit, the resolved
 configuration and its hash, the pinned upstream commits
-([ns3/upstream.lock](ns3/upstream.lock)), the container digest and the hash of
-every output file. The same configuration and seed give the same KPM files,
+([ns3/upstream.lock](ns3/upstream.lock)) and DeltaSim's patches to them
+([ns3/patches](ns3/patches/README.md), which make ns-3 faster without
+changing its results), the container digest and the hash of every output
+file. The same configuration and seed give the same KPM files,
 byte for byte, in the same container image; `tests/regression/` checks this.
 Random degradations draw from the seed too, so a degraded run is just as
 reproducible. Runs of LLM agents replay their answers from a cache keyed by

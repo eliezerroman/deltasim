@@ -26,6 +26,7 @@ from deltasim.backends.ns3.tree import (
     pinned_commits,
     read_build_lock,
     tree_commits,
+    tree_patches,
 )
 
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -108,6 +109,8 @@ def check_tree(tree: Path | None, repo: Path | None, programs: Sequence[str]) ->
                 )
             )
 
+    checks.extend(check_patches(tree, repo))
+
     if not oran_interface_dir(tree).is_dir():
         checks.append(
             Check(FAIL, "contrib/oran-interface is missing", f"clone it as in {DOC}, then rebuild")
@@ -139,6 +142,27 @@ def check_tree(tree: Path | None, repo: Path | None, programs: Sequence[str]) ->
 
     checks.extend(check_module(tree, repo, lock))
     checks.extend(check_programs(tree, repo, lock, programs))
+    return checks
+
+
+def check_patches(tree: Path, repo: Path | None) -> list[Check]:
+    """DeltaSim's patches to ns-O-RAN (ns3/patches): each one applied to the tree."""
+    checks = []
+    fix = f"ns3/scripts/apply-patches.sh {tree}, then ns3/scripts/build-ns3.sh {tree}"
+    for patch in tree_patches(tree, repo) or []:
+        name = patch["name"]
+        if patch["applied"]:
+            checks.append(Check(OK, f"patch {name}: applied"))
+        elif patch["applied"] is None:
+            checks.append(Check(WARN, f"patch {name}: cannot tell if it is applied (git failed)"))
+        else:
+            checks.append(
+                Check(
+                    WARN,
+                    f"patch {name}: not applied; DeltaSim is tested with it (ns3/patches)",
+                    fix,
+                )
+            )
     return checks
 
 

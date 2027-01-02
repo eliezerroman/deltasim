@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from deltasim.backends.ns3.tree import (
     build_lock_path,
@@ -142,6 +145,58 @@ def test_other_commit_is_a_warning_with_the_checkout_command(tmp_path: Path) -> 
     assert other.status == WARN and "checkout 8c42089d" in other.fix
     info = tree_info(tree, REPO)
     assert info["commits"]["ns-3"] and info["matches_lock"] is False
+
+
+def patch_checks(tree: Path, repo: Path) -> list[tuple[str, str, str]]:
+    checks = check_tree(tree, repo, [PROGRAM])
+    return [(c.status, c.what, c.fix) for c in checks if c.what.startswith("patch ")]
+
+
+def test_a_patch_is_checked_and_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "repo"
+    (repo / "ns3" / "patches").mkdir(parents=True)
+    shutil.copy(REPO / "ns3" / "upstream.lock", repo / "ns3" / "upstream.lock")
+    patch = repo / "ns3" / "patches" / "0001-faster.patch"
+    patch.write_text(
+        "A header that says why, as in ns3/patches.\n\n"
+        "--- a/src/model.cc\n+++ b/src/model.cc\n@@ -1 +1 @@\n-slow\n+fast\n"
+    )
+    tree = fake_tree(tmp_path)
+    (tree / "src").mkdir()
+    (tree / "src" / "model.cc").write_text("slow\n")
+    sha256 = hashlib.sha256(patch.read_bytes()).hexdigest()
+
+    ((status, what, fix),) = patch_checks(tree, repo)
+    assert (status, what) == (
+        WARN,
+        "patch 0001-faster.patch: not applied; DeltaSim is tested with it (ns3/patches)",
+    )
+    assert fix.startswith(f"ns3/scripts/apply-patches.sh {tree}, then ")
+    assert tree_info(tree, repo)["patches"] == [
+        {"name": "0001-faster.patch", "sha256": sha256, "applied": False}
+    ]
+
+    subprocess.run(["git", "-C", str(tree), "apply", str(patch)], check=True)
+    assert patch_checks(tree, repo) == [(OK, "patch 0001-faster.patch: applied", "")]
+    assert tree_info(tree, repo)["patches"][0]["applied"] is True
+
+    monkeypatch.setenv("PATH", "")  # no git
+    assert patch_checks(tree, repo)[0][:2] == (
+        WARN,
+        "patch 0001-faster.patch: cannot tell if it is applied (git failed)",
+    )
+    assert tree_info(tree, repo)["patches"][0]["applied"] is None
+
+
+def test_inside_the_image_the_patches_of_the_image_are_used(tmp_path: Path) -> None:
+    # The working folder (/work) has ns3/upstream.lock but no ns3/patches.
+    work = tmp_path / "work"
+    (work / "ns3").mkdir(parents=True)
+    shutil.copy(REPO / "ns3" / "upstream.lock", work / "ns3" / "upstream.lock")
+    patches = tree_info(fake_tree(tmp_path), work)["patches"]
+    ours = sorted(p.name for p in (REPO / "ns3" / "patches").glob("*.patch"))
+    assert ours and [p["name"] for p in patches] == ours
+    assert not any(p["applied"] for p in patches)  # the fake tree has none of ns-3's files
 
 
 def test_report_and_run_checks(tmp_path: Path) -> None:

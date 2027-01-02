@@ -1,0 +1,291 @@
+DeltaSim patch 0001: cache the time-independent terms of the 3GPP beamforming gain
+
+Applies to ns-o-ran-ns3-mmwave 8c42089d0859 (ns-3.38), files
+src/spectrum/model/three-gpp-spectrum-propagation-loss-model.{h,cc}.
+Applied by ns3/scripts/apply-patches.sh; see ns3/patches/README.md for how
+it was checked and how to remove it.
+
+Why
+---
+ThreeGppSpectrumPropagationLossModel::CalcBeamformingGain runs for every
+signal between two nodes. For each sub-band f and each cluster c it
+computed cos and sin of -2 pi f tau_c, and for each cluster the sines and
+cosines of its four angles. None of these change from one signal to the
+next: the sub-bands are fixed, and the delays and angles change only when
+the channel parameters are drawn again. In 0.6 s of DeltaSim's scenario A,
+sin and cos were 54.5% of all instructions (callgrind); with this patch,
+which changes nothing else, they are 4.3%.
+
+What
+----
+1. LinkTerms, one per link, holds the delay phasors of every sub-band and
+   cluster and the sine and cosine of every cluster angle, together with
+   the sub-bands (spectrum model UID), delays and angles they were
+   computed from. GetLinkTerms reuses an entry only when all three are
+   exactly the same, value by value, so a channel update that rewrites the
+   parameters in place also refreshes it.
+2. longTerm[c] * doppler[c] is computed once per cluster, not once per
+   sub-band and cluster.
+3. The four angle vectors are no longer copied for every signal.
+
+The products and sums are the same as before, in the same order, so the
+received PSD is the same bit for bit, and DeltaSim's reference KPM hashes
+(docs/explanation/performance.md) do not change. The Doppler term itself
+is still computed for every signal: it depends on time and on the speeds.
+
+ns-3.49 made this model and ThreeGppChannelModel "about 8-11x faster per
+link, with unchanged results" (its RELEASE_NOTES.md), and it caches the
+delay phasors too. That code is not ported here: the current ns-3 code
+also uses another formula (the sub-band's offset from the carrier instead
+of its absolute frequency), which would change DeltaSim's results. Its
+release notes also fix that cache, which was kept when the delays changed
+in place; the value-by-value check above is there to avoid that.
+
+diff --git a/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc b/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc
+index e428761..4ff3c4b 100644
+--- a/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc
++++ b/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.cc
+@@ -32,6 +32,7 @@
+ #include "ns3/simulator.h"
+ #include "ns3/string.h"
+ 
++#include <algorithm>
+ #include <map>
+ 
+ namespace ns3
+@@ -55,6 +56,7 @@ void
+ ThreeGppSpectrumPropagationLossModel::DoDispose()
+ {
+     m_longTermMap.clear();
++    m_linkTermsMap.clear();
+     m_channelModel->Dispose();
+     m_channelModel = nullptr;
+ }
+@@ -170,32 +172,36 @@ ThreeGppSpectrumPropagationLossModel::CalcBeamformingGain(
+     NS_ASSERT(numCluster <= channelParams->m_angle[MatrixBasedChannelModel::AOD_INDEX].size());
+     NS_ASSERT(numCluster <= longTerm.GetSize());
+ 
++    // DeltaSim patch: the sines and cosines of the cluster angles and the delay phasors
++    // depend only on the channel parameters and the sub-bands, so they come from
++    // GetLinkTerms instead of being computed for every signal. The products and sums
++    // below are the same as before, in the same order, so the result is bit for bit
++    // the same.
++    const LinkTerms& terms = GetLinkTerms(tempPsd, channelParams, numCluster);
++
+     // check if channelParams structure is generated in direction s-to-u or u-to-s
+     bool isSameDirection = (channelParams->m_nodeIds == channelMatrix->m_nodeIds);
+ 
+-    MatrixBasedChannelModel::DoubleVector zoa;
+-    MatrixBasedChannelModel::DoubleVector zod;
+-    MatrixBasedChannelModel::DoubleVector aoa;
+-    MatrixBasedChannelModel::DoubleVector aod;
+-
+     // if channel params is generated in the same direction in which we
+     // generate the channel matrix, angles and zenith od departure and arrival are ok,
+     // just set them to corresponding variable that will be used for the generation
+     // of channel matrix, otherwise we need to flip angles and zeniths of departure and arrival
+-    if (isSameDirection)
+-    {
+-        zoa = channelParams->m_angle[MatrixBasedChannelModel::ZOA_INDEX];
+-        zod = channelParams->m_angle[MatrixBasedChannelModel::ZOD_INDEX];
+-        aoa = channelParams->m_angle[MatrixBasedChannelModel::AOA_INDEX];
+-        aod = channelParams->m_angle[MatrixBasedChannelModel::AOD_INDEX];
+-    }
+-    else
+-    {
+-        zod = channelParams->m_angle[MatrixBasedChannelModel::ZOA_INDEX];
+-        zoa = channelParams->m_angle[MatrixBasedChannelModel::ZOD_INDEX];
+-        aod = channelParams->m_angle[MatrixBasedChannelModel::AOA_INDEX];
+-        aoa = channelParams->m_angle[MatrixBasedChannelModel::AOD_INDEX];
+-    }
++    const uint8_t zoaIndex =
++        isSameDirection ? MatrixBasedChannelModel::ZOA_INDEX : MatrixBasedChannelModel::ZOD_INDEX;
++    const uint8_t zodIndex =
++        isSameDirection ? MatrixBasedChannelModel::ZOD_INDEX : MatrixBasedChannelModel::ZOA_INDEX;
++    const uint8_t aoaIndex =
++        isSameDirection ? MatrixBasedChannelModel::AOA_INDEX : MatrixBasedChannelModel::AOD_INDEX;
++    const uint8_t aodIndex =
++        isSameDirection ? MatrixBasedChannelModel::AOD_INDEX : MatrixBasedChannelModel::AOA_INDEX;
++    const MatrixBasedChannelModel::DoubleVector& sinZoa = terms.m_sinAngle[zoaIndex];
++    const MatrixBasedChannelModel::DoubleVector& cosZoa = terms.m_cosAngle[zoaIndex];
++    const MatrixBasedChannelModel::DoubleVector& sinZod = terms.m_sinAngle[zodIndex];
++    const MatrixBasedChannelModel::DoubleVector& cosZod = terms.m_cosAngle[zodIndex];
++    const MatrixBasedChannelModel::DoubleVector& sinAoa = terms.m_sinAngle[aoaIndex];
++    const MatrixBasedChannelModel::DoubleVector& cosAoa = terms.m_cosAngle[aoaIndex];
++    const MatrixBasedChannelModel::DoubleVector& sinAod = terms.m_sinAngle[aodIndex];
++    const MatrixBasedChannelModel::DoubleVector& cosAod = terms.m_cosAngle[aodIndex];
+ 
+     for (uint16_t cIndex = 0; cIndex < numCluster; cIndex++)
+     {
+@@ -215,12 +221,10 @@ ThreeGppSpectrumPropagationLossModel::CalcBeamformingGain(
+ 
+         // cluster angle angle[direction][n], where direction = 0(aoa), 1(zoa).
+         double tempDoppler =
+-            factor * ((sin(zoa[cIndex] * M_PI / 180) * cos(aoa[cIndex] * M_PI / 180) * uSpeed.x +
+-                       sin(zoa[cIndex] * M_PI / 180) * sin(aoa[cIndex] * M_PI / 180) * uSpeed.y +
+-                       cos(zoa[cIndex] * M_PI / 180) * uSpeed.z) +
+-                      (sin(zod[cIndex] * M_PI / 180) * cos(aod[cIndex] * M_PI / 180) * sSpeed.x +
+-                       sin(zod[cIndex] * M_PI / 180) * sin(aod[cIndex] * M_PI / 180) * sSpeed.y +
+-                       cos(zod[cIndex] * M_PI / 180) * sSpeed.z) +
++            factor * ((sinZoa[cIndex] * cosAoa[cIndex] * uSpeed.x +
++                       sinZoa[cIndex] * sinAoa[cIndex] * uSpeed.y + cosZoa[cIndex] * uSpeed.z) +
++                      (sinZod[cIndex] * cosAod[cIndex] * sSpeed.x +
++                       sinZod[cIndex] * sinAod[cIndex] * sSpeed.y + cosZod[cIndex] * sSpeed.z) +
+                       2 * alpha * D);
+         doppler[cIndex] = std::complex<double>(cos(tempDoppler), sin(tempDoppler));
+     }
+@@ -229,28 +233,97 @@ ThreeGppSpectrumPropagationLossModel::CalcBeamformingGain(
+ 
+     // apply the doppler term and the propagation delay to the long term component
+     // to obtain the beamforming gain
+-    auto vit = tempPsd->ValuesBegin();      // psd iterator
+-    auto sbit = tempPsd->ConstBandsBegin(); // band iterator
++    //
++    // DeltaSim patch: longTerm[c] * doppler[c] does not depend on the sub-band, so it is
++    // computed once per cluster instead of once per sub-band and cluster.
++    std::vector<std::complex<double>> longTermDoppler(numCluster);
++    for (uint16_t cIndex = 0; cIndex < numCluster; cIndex++)
++    {
++        longTermDoppler[cIndex] = longTerm[cIndex] * doppler[cIndex];
++    }
++    auto vit = tempPsd->ValuesBegin(); // psd iterator
++    size_t bandIndex = 0;              // sub-band index, for the delay phasors
+     while (vit != tempPsd->ValuesEnd())
+     {
+         if ((*vit) != 0.00)
+         {
+             std::complex<double> subsbandGain(0.0, 0.0);
+-            double fsb = (*sbit).fc; // center frequency of the sub-band
++            const std::complex<double>* delayPhasors =
++                &terms.m_delayPhasors[bandIndex * numCluster];
+             for (uint16_t cIndex = 0; cIndex < numCluster; cIndex++)
+             {
+-                double delay = -2 * M_PI * fsb * (channelParams->m_delay[cIndex]);
+-                subsbandGain = subsbandGain + longTerm[cIndex] * doppler[cIndex] *
+-                                                  std::complex<double>(cos(delay), sin(delay));
++                subsbandGain = subsbandGain + longTermDoppler[cIndex] * delayPhasors[cIndex];
+             }
+             *vit = (*vit) * (norm(subsbandGain));
+         }
+         vit++;
+-        sbit++;
++        bandIndex++;
+     }
+     return tempPsd;
+ }
+ 
++const ThreeGppSpectrumPropagationLossModel::LinkTerms&
++ThreeGppSpectrumPropagationLossModel::GetLinkTerms(
++    Ptr<const SpectrumValue> psd,
++    Ptr<const MatrixBasedChannelModel::ChannelParams> channelParams,
++    uint16_t numCluster) const
++{
++    // DeltaSim patch. The key only finds the entry of the link. The entry is reused only if
++    // its sub-bands, delays and angles are exactly the ones of this signal and link, value by
++    // value, so a channel update that rewrites the parameters in place is also seen.
++    uint64_t key = MatrixBasedChannelModel::GetKey(channelParams->m_nodeIds.first,
++                                                   channelParams->m_nodeIds.second);
++    Ptr<LinkTerms>& entry = m_linkTermsMap[key];
++    const SpectrumModelUid_t uid = psd->GetSpectrumModelUid();
++    // stored holds the first numCluster values of current when they are the same
++    auto sameValues = [numCluster](const MatrixBasedChannelModel::DoubleVector& stored,
++                                   const MatrixBasedChannelModel::DoubleVector& current) {
++        return stored.size() == numCluster &&
++               std::equal(stored.begin(), stored.end(), current.begin());
++    };
++    if (entry && entry->m_spectrumModelUid == uid &&
++        sameValues(entry->m_delay, channelParams->m_delay) &&
++        entry->m_angle.size() == channelParams->m_angle.size() &&
++        std::equal(entry->m_angle.begin(),
++                   entry->m_angle.end(),
++                   channelParams->m_angle.begin(),
++                   sameValues))
++    {
++        return *entry;
++    }
++
++    entry = Create<LinkTerms>();
++    entry->m_spectrumModelUid = uid;
++    entry->m_delay.assign(channelParams->m_delay.begin(),
++                          channelParams->m_delay.begin() + numCluster);
++    for (const auto& angle : channelParams->m_angle)
++    {
++        entry->m_angle.emplace_back(angle.begin(), angle.begin() + numCluster);
++        entry->m_sinAngle.emplace_back(numCluster);
++        entry->m_cosAngle.emplace_back(numCluster);
++        for (uint16_t cIndex = 0; cIndex < numCluster; cIndex++)
++        {
++            // the same expressions as the original code in CalcBeamformingGain
++            entry->m_sinAngle.back()[cIndex] = sin(angle[cIndex] * M_PI / 180);
++            entry->m_cosAngle.back()[cIndex] = cos(angle[cIndex] * M_PI / 180);
++        }
++    }
++    entry->m_delayPhasors.resize(psd->GetValuesN() * numCluster);
++    size_t bandIndex = 0;
++    for (auto sbit = psd->ConstBandsBegin(); sbit != psd->ConstBandsEnd(); sbit++, bandIndex++)
++    {
++        double fsb = (*sbit).fc; // center frequency of the sub-band
++        for (uint16_t cIndex = 0; cIndex < numCluster; cIndex++)
++        {
++            // the same expression as the original code in CalcBeamformingGain
++            double delay = -2 * M_PI * fsb * (channelParams->m_delay[cIndex]);
++            entry->m_delayPhasors[bandIndex * numCluster + cIndex] =
++                std::complex<double>(cos(delay), sin(delay));
++        }
++    }
++    return *entry;
++}
++
+ PhasedArrayModel::ComplexVector
+ ThreeGppSpectrumPropagationLossModel::GetLongTerm(
+     Ptr<const MatrixBasedChannelModel::ChannelMatrix> channelMatrix,
+diff --git a/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.h b/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.h
+index 6dd259a..c865738 100644
+--- a/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.h
++++ b/src/spectrum/model/three-gpp-spectrum-propagation-loss-model.h
+@@ -190,8 +190,45 @@ class ThreeGppSpectrumPropagationLossModel : public PhasedArraySpectrumPropagati
+         const Vector& sSpeed,
+         const Vector& uSpeed) const;
+ 
++    /**
++     * DeltaSim patch: the terms of one link that depend only on its channel parameters
++     * and on the sub-bands of the signal, not on time. CalcBeamformingGain used to compute
++     * them again for every signal; they are now computed once and reused until the cluster
++     * delays, the cluster angles or the sub-bands change.
++     */
++    struct LinkTerms : public SimpleRefCount<LinkTerms>
++    {
++        /** the sub-bands the terms were computed for */
++        SpectrumModelUid_t m_spectrumModelUid;
++        /** the cluster delays they were computed for */
++        MatrixBasedChannelModel::DoubleVector m_delay;
++        /** the cluster angles they were computed for, in degrees, as in ChannelParams */
++        MatrixBasedChannelModel::Double2DVector m_angle;
++        /** exp(-j 2 pi f_sb tau_c) of each sub-band and cluster, [sub-band * clusters + cluster] */
++        std::vector<std::complex<double>> m_delayPhasors;
++        /** the sine of each angle of m_angle */
++        MatrixBasedChannelModel::Double2DVector m_sinAngle;
++        /** the cosine of each angle of m_angle */
++        MatrixBasedChannelModel::Double2DVector m_cosAngle;
++    };
++
++    /**
++     * DeltaSim patch: the time-independent terms of this link, computed again only when the
++     * sub-bands, the cluster delays or the cluster angles differ from the ones they were
++     * computed for.
++     * \param psd a PSD on the sub-bands of the signal
++     * \param channelParams the channel params of the link
++     * \param numCluster the number of clusters
++     * \return the terms
++     */
++    const LinkTerms& GetLinkTerms(Ptr<const SpectrumValue> psd,
++                                  Ptr<const MatrixBasedChannelModel::ChannelParams> channelParams,
++                                  uint16_t numCluster) const;
++
+     mutable std::unordered_map<uint64_t, Ptr<const LongTerm>>
+         m_longTermMap;                           //!< map containing the long term components
++    mutable std::unordered_map<uint64_t, Ptr<LinkTerms>>
++        m_linkTermsMap; //!< DeltaSim patch: the time-independent terms of each link
+     Ptr<MatrixBasedChannelModel> m_channelModel; //!< the model to generate the channel matrix
+ };
+ } // namespace ns3

@@ -40,7 +40,9 @@ TAIL = """\
 
 `schema_version`, `deltasim_version`, `experiment`, `git` (commit, dirty),
 `upstream` (commits from `ns3/upstream.lock`, nsoran version), `ns3_tree`
-(path and commits of the ns-3 tree the run really used, and `matches_lock`),
+(path and commits of the ns-3 tree the run really used, `matches_lock`, and
+`patches`: each patch of `ns3/patches` with its `name`, `sha256` and whether
+it is `applied`, null if git could not tell),
 `container` (image, digest), `python`, `platform`, `config_sha256`,
 `lock_sha256`, `seeds`, `started_utc`, `finished_utc`, `status`, `episodes`,
 `files` (SHA-256 of every output file except the raw `ns3/` folders),

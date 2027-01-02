@@ -30,9 +30,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install && uv sync --frozen --all-extras --no-install-project --no-dev
 
 # 2) ns-3 code of DeltaSim: incremental build of the scenarios and the module.
+# The base image has the patches of ns3/patches already (apply-patches.sh skips
+# them); a base built before a patch was added gets it here.
 COPY ns3/ ./ns3/
 RUN --mount=type=cache,target=/root/.ccache \
-    ns3/scripts/link-into-ns3.sh /opt/ns-3 && CC=gcc-11 CXX=g++-11 ns3/scripts/build-ns3.sh /opt/ns-3
+    ns3/scripts/apply-patches.sh /opt/ns-3 && ns3/scripts/link-into-ns3.sh /opt/ns-3 \
+    && CC=gcc-11 CXX=g++-11 ns3/scripts/build-ns3.sh /opt/ns-3
 
 # 3) The Python package itself.
 COPY src/ ./src/

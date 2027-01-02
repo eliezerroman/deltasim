@@ -4,7 +4,8 @@
   confirmed with the advisor on 2026-12-17, with the amendments of
   [ADR-0002](0002-edge-and-offloading.md) to decisions 3 and 5, and of
   [ADR-0003](0003-llm-agents-and-scenario-b.md) to decision 5 on
-  2026-12-22. The check of
+  2026-12-22. Decision 1 was amended by
+  [ADR-0004](0004-patches-to-ns-o-ran.md) on 2027-01-01. The check of
   the license with Inova Unicamp (decision 9) is still open.
 - Date: 2026-12-13
 - Deciders: Eliezer, advisor
@@ -36,7 +37,8 @@ reproducible runs. Facts checked in the code before deciding:
    module through public APIs. Fallback if a spike proves this impossible: a
    short numbered patch series in `ns3/patches/`, applied with `git apply`.
    Rejected: a fork (opaque diff, rebase cost), git submodules (heavy clones,
-   confusing for newcomers).
+   confusing for newcomers). *Amended by ADR-0004: patches that make ns-O-RAN
+   faster and keep its results bit for bit are allowed, in that series.*
 2. **nsoran is a pinned dependency** (`nsoran==0.0.2`, optional extra `ns3`),
    touched only by `backends/ns3/nsoran_adapter.py`, which neutralises the
    behaviours above. Fork only if a blocking bug stays unanswered upstream for

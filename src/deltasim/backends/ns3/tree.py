@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Inspect an ns-O-RAN tree without running it: commits, build lock, e2sim.
+"""Inspect an ns-O-RAN tree without running it: commits, patches, build lock, e2sim.
 
 Used by ``deltasim doctor`` and by the run manifest, so that a run on a native
 install records the ns-3 commit it really used, not only the pinned one.
@@ -9,6 +9,7 @@ Nothing here imports nsoran.
 from __future__ import annotations
 
 import ast
+import hashlib
 import subprocess
 import sys
 import tomllib
@@ -17,6 +18,10 @@ from typing import Any
 
 # Names used in reports -> entries of ns3/upstream.lock.
 PINNED = {"ns-3": "ns-o-ran-ns3-mmwave", "oran-interface": "sim-ns3-o-ran-e2"}
+
+# The checkout this package runs from: the repository itself on a native
+# install (uv installs the project in editable mode), /opt/deltasim in the image.
+PACKAGE_CHECKOUT = Path(__file__).resolve().parents[4]
 
 
 def oran_interface_dir(tree: Path) -> Path:
@@ -50,6 +55,48 @@ def pinned_commits(repo: Path | None) -> dict[str, str]:
 
 def tree_commits(tree: Path) -> dict[str, str | None]:
     return {"ns-3": git_commit(tree), "oran-interface": git_commit(oran_interface_dir(tree))}
+
+
+def patch_files(repo: Path | None) -> list[Path] | None:
+    """DeltaSim's patches to ns-O-RAN (ns3/patches/*.patch) in the order they apply;
+    None if no ns3/patches folder is found.
+
+    Inside the image the working folder (/work) holds no ns3/patches: the image's
+    own copy is used, the one its ns-3 tree was patched with.
+    """
+    for root in (repo, PACKAGE_CHECKOUT):
+        if root is not None and (root / "ns3" / "patches").is_dir():
+            return sorted((root / "ns3" / "patches").glob("*.patch"))
+    return None
+
+
+def patch_applied(tree: Path, patch: Path) -> bool | None:
+    """Whether ``patch`` is applied to the files of ``tree`` (it would apply in reverse);
+    None if git cannot be run."""
+    try:
+        reverse = subprocess.run(
+            ["git", "-C", str(tree), "apply", "--check", "--reverse", str(patch.resolve())],
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return reverse.returncode == 0
+
+
+def tree_patches(tree: Path, repo: Path | None) -> list[dict[str, Any]] | None:
+    """Each patch's ``name``, ``sha256`` and ``applied``; None if no patches are found."""
+    patches = patch_files(repo)
+    if patches is None:
+        return None
+    return [
+        {
+            "name": patch.name,
+            "sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),
+            "applied": patch_applied(tree, patch),
+        }
+        for patch in patches
+    ]
 
 
 def build_lock_path(tree: Path) -> Path:
@@ -104,4 +151,5 @@ def tree_info(tree: Path, repo: Path | None) -> dict[str, Any]:
         "path": str(tree.resolve()),
         "commits": commits,
         "matches_lock": bool(pinned) and all(commits.get(k) == v for k, v in pinned.items()),
+        "patches": tree_patches(tree, repo),
     }

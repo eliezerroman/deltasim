@@ -33,7 +33,7 @@ jobs:
         id: key
         # Keep this file list in sync with the COPY lines of docker/ns3.Dockerfile.
         run: |
-          echo "image=$BASE:${{ hashFiles('ns3/upstream.lock', 'ns3/scripts/fetch-ns3.sh', 'ns3/scripts/build-ns3.sh', 'docker/ns3.Dockerfile') }}" >> "$GITHUB_OUTPUT"
+          echo "image=$BASE:${{ hashFiles('ns3/upstream.lock', 'ns3/scripts/fetch-ns3.sh', 'ns3/scripts/apply-patches.sh', 'ns3/patches/*.patch', 'ns3/scripts/build-ns3.sh', 'docker/ns3.Dockerfile') }}" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io

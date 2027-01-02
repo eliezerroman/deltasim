@@ -5,12 +5,15 @@ deltasim validate configs/experiments/f0-noop.yaml
 deltasim validate configs/profiles/jetson-nano-tensorrt.yaml
 deltasim run configs/experiments/f0-noop.yaml --set 'seeds=[1]'
 deltasim run <experiment with an llm section> --llm-cache record
+deltasim sweep configs/sweeps/cell-radius.yaml --jobs 4
+deltasim collect runs/sweeps/cell-radius
 deltasim plugins
 deltasim config-schema > experiment.schema.json
 deltasim digest runs/f0-noop/<run>/seed-0001
 deltasim kpm-columns runs/f0-noop/<run>/seed-0001
 deltasim doctor --ns3-path ~/ns-3-mmwave-oran
 deltasim docs outputs > docs/reference/outputs.md
+deltasim docs sweeps > docs/reference/sweeps.md
 deltasim data fetch models/Qwen3-1.7B-Q4_K_M.gguf
 deltasim data fetch --experiment <experiment with an llm section>
 """
@@ -19,8 +22,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 from pathlib import Path
+from types import FrameType
 
 from deltasim.config import ConfigError, load_experiment
 from deltasim.config.edge import DEVICE, ResolvedEdge
@@ -63,6 +68,52 @@ def main(argv: list[str] | None = None) -> int:
                 "the response cache; record asks the LLM servers for what it lacks",
             )
 
+    p = sub.add_parser(
+        "sweep",
+        help="run every point of a sweep file on every seed, several at a time",
+        description="Run what is left of a sweep (docs/reference/sweeps.md): every run is "
+        "checked first, runs go in parallel, and the same command resumes after a crash.",
+    )
+    p.add_argument("sweep_file", type=Path, help="a file of configs/sweeps/")
+    p.add_argument(
+        "--jobs",
+        type=int,
+        default=None,
+        help="runs at the same time (default: the CPUs this process may use)",
+    )
+    p.add_argument(
+        "--set",
+        dest="overrides",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="a change for every run, after the file's; not a factor",
+    )
+    p.add_argument(
+        "--output-root",
+        type=Path,
+        default=None,
+        help="where the sweep's folder goes (default: the file's output.root, runs/sweeps)",
+    )
+    p.add_argument("--configs-dir", type=Path, default=None)
+    p.add_argument(
+        "--ns3-path",
+        type=Path,
+        default=None,
+        help="built ns-O-RAN tree (default: $DELTASIM_NS3_PATH)",
+    )
+    p.add_argument(
+        "--llm-cache",
+        choices=["record", "replay"],
+        default=None,
+        help="for the runs with an llm section, as in deltasim run",
+    )
+    p.add_argument("--dry-run", action="store_true", help="list the runs left to run and stop")
+    p = sub.add_parser("collect", help="join the summaries of a sweep into one table")
+    p.add_argument("sweep_dir", type=Path, help="the sweep's folder, e.g. runs/sweeps/<name>")
+    p.add_argument(
+        "--out", type=Path, default=None, help="the table (default: <sweep_dir>/results.csv)"
+    )
     sub.add_parser("plugins", help="list registered agents and degradations")
     sub.add_parser("config-schema", help="print the JSON Schema of experiment files")
     p = sub.add_parser("digest", help="print the SHA-256 of every KPM file in a directory")
@@ -107,8 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("docs", help="print a reference page generated from the code")
     p.add_argument(
         "page",
-        choices=["outputs"],
-        help="outputs: the output files and their columns (docs/reference/outputs.md)",
+        choices=["outputs", "sweeps"],
+        help="outputs: the output files and their columns (docs/reference/outputs.md); "
+        "sweeps: the sweep file, folders and table (docs/reference/sweeps.md)",
     )
 
     args = parser.parse_args(argv)
@@ -185,6 +237,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{run_dir}: {manifest['status']}")
         return 0 if manifest["status"] == "ok" else 1
 
+    if args.command == "sweep":
+        return _sweep(args)
+    if args.command == "collect":
+        from deltasim.sweep.collect import collect
+        from deltasim.sweep.spec import SweepError
+
+        try:
+            out, counts = collect(args.sweep_dir, args.out)
+        except SweepError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"{counts}; wrote {out}")
+        return 0 if counts.ok == counts.runs else 1
+
     if args.command == "plugins":
         from deltasim.agents import registry as agents
         from deltasim.degradations import registry as degradations
@@ -215,6 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "data":
         return _fetch(args.keys, args.experiment, args.data_dir)
     if args.command == "docs":
+        if args.page == "sweeps":
+            from deltasim.sweep.reference import sweeps_markdown
+
+            print(sweeps_markdown(), end="")
+            return 0
         from deltasim.outputs.reference import outputs_markdown
 
         print(outputs_markdown(), end="")
@@ -228,6 +299,90 @@ def main(argv: list[str] | None = None) -> int:
         print(report(checks))
         return 1 if any(c.status == FAIL for c in checks) else 0
     return 1  # unreachable: argparse enforces the sub-commands
+
+
+class _Stopped(Exception):
+    """SIGINT or SIGTERM while no run is going (deltasim sweep handles its own)."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _stop(signum: int, frame: FrameType | None) -> None:
+    raise _Stopped(signum)
+
+
+def _sweep(args: argparse.Namespace) -> int:
+    """``deltasim sweep``. In the container it is process 1, which ignores a signal it does
+    not handle: while it checks the runs, SIGINT and SIGTERM end it."""
+    handlers = {sig: signal.signal(sig, _stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return _checked_sweep(args)
+    except _Stopped as exc:
+        print(f"Stopped by {signal.Signals(exc.signum).name}.", file=sys.stderr)
+        return 128 + exc.signum
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+
+
+def _checked_sweep(args: argparse.Namespace) -> int:
+    from deltasim.runner import missing_ns3
+    from deltasim.sweep.execute import default_jobs, run_sweep
+    from deltasim.sweep.spec import (
+        PlannedRun,
+        SweepError,
+        count,
+        expand,
+        plan,
+        read_sweep,
+        sweep_record,
+    )
+
+    if args.jobs is not None and args.jobs < 1:
+        print("--jobs must be 1 or more", file=sys.stderr)
+        return 2
+    try:
+        sweep = read_sweep(args.sweep_file)
+        runs = expand(sweep, args.overrides)
+        print(f"Checking {count(len(runs))} of {args.sweep_file}...", flush=True)
+        planned = plan(runs, args.configs_dir)
+    except (ConfigError, SweepError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    problem = next(filter(None, (missing_ns3(p.resolved, args.ns3_path) for p in planned)), None)
+    if problem and not args.dry_run:  # before anything is written
+        print(problem, file=sys.stderr)
+        return 2
+    if args.llm_cache is not None and not any(p.resolved.llm for p in planned):
+        print(
+            f"--llm-cache {args.llm_cache}: no run of {args.sweep_file} has an llm section, so "
+            "none asks an LLM; leave the option out",
+            file=sys.stderr,
+        )
+        return 2
+
+    def options(p: PlannedRun) -> list[str]:
+        extra = []
+        if args.configs_dir is not None:
+            extra += ["--configs-dir", str(args.configs_dir)]
+        if args.ns3_path is not None:
+            extra += ["--ns3-path", str(args.ns3_path)]
+        if args.llm_cache is not None and p.resolved.llm is not None:
+            extra += ["--llm-cache", args.llm_cache]
+        return extra
+
+    sweep_dir = (args.output_root or sweep.output.root) / sweep.name
+    return run_sweep(
+        planned,
+        sweep_dir,
+        sweep_record(sweep, args.sweep_file, args.overrides, planned),
+        jobs=args.jobs or default_jobs(),
+        options=options,
+        dry_run=args.dry_run,
+        say=lambda line: print(line, flush=True),
+    )
 
 
 def _fetch(keys: list[str], experiment: Path | None, data_dir: Path) -> int:

@@ -1,0 +1,15 @@
+# The grid of the F2 gate (studies/f2-gate): the fixed-placement baseline at
+# three sizes of the square where the UEs walk, on four seeds. 12 runs of
+# 10 s; see docs/how-to/run-a-sweep.md.
+#   deltasim sweep configs/sweeps/cell-radius.yaml
+#   deltasim collect runs/sweeps/cell-radius
+schema_version: 1
+name: cell-radius
+description: Task latency of the fixed-placement baseline against the size of the cell.
+experiment: configs/experiments/f2-fixed-placement.yaml
+set:
+  scenario.params.sim_time_s: 10
+  edge.tasks.0.arrival.rate_hz: 0.5
+factors:
+  scenario.params.cell_radius_m: [100, 200, 400]
+seeds: [1, 2, 3, 4]

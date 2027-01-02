@@ -125,6 +125,8 @@ jobs:
           EOF
       - name: The output reference matches the installed package
         run: docker run --rm deltasim:test deltasim docs outputs | diff - docs/reference/outputs.md
+      - name: The sweep reference matches the installed package
+        run: docker run --rm deltasim:test deltasim docs sweeps | diff - docs/reference/sweeps.md
       - name: The time model in ns-3 (every action applied 200 ms after its decision)
         run: |
           docker run --rm --shm-size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp \

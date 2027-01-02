@@ -70,6 +70,7 @@ flowchart LR
 | ns-3 module | `ns3/contrib/deltasim/` | stable core (from F1) |
 | Config | `src/deltasim/config/` | stable; files in `configs/` are yours |
 | Runner, manifest | `src/deltasim/runner.py`, `outputs/` | stable |
+| Sweeps | `src/deltasim/sweep/` | stable; sweep files in `configs/sweeps/` are yours |
 | EdgeAgenticEnv, typed observation | `src/deltasim/env.py`, `observation.py` | stable core |
 | Backends | `src/deltasim/backends/` | stable protocol, two implementations |
 | Edge co-simulation | `src/deltasim/edge/` | stable core; devices, radios and tasks are files in `configs/` |
@@ -256,6 +257,7 @@ flowchart TD
     SRC --> S2["backends/ env.py runner.py<br/>observation.py timing.py"]
     SRC --> S4["edge/<br/>tasks, profiles, nodes, radio,<br/>placement, cosim"]
     SRC --> S3["outputs/ kpm.py cli.py"]
+    SRC --> S5["sweep/<br/>sweep files, parallel runs, results.csv"]
 ```
 
 ## Why it is built this way

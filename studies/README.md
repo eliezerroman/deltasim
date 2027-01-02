@@ -16,3 +16,8 @@ versioned); the tables and numbers the README quotes are in its `results/`.
 
 The same seed gives the same numbers on any machine (gate G0), so a study's
 results can be checked by running its scripts again.
+
+The `sweep.py` scripts of the studies above came before `deltasim sweep`
+(F4) and stay as they are, since their results came from them. A new study
+puts its grid in a sweep file and its analysis on the `results.csv` of
+`deltasim collect` ([how-to](../docs/how-to/run-a-sweep.md)).

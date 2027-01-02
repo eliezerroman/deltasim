@@ -59,6 +59,12 @@ no seu próprio instante simulado.
   sem servidor ([tutorial 04](../tutorials/04-scenario-b-from-the-cache.md),
   em inglês).
 
+- **Varreduras** (F4): `deltasim sweep` roda um experimento em todas as
+  combinações de alguns parâmetros e sementes, várias execuções ao mesmo
+  tempo, e retoma de onde parou depois de um Ctrl-C ou de uma queda;
+  `deltasim collect` junta os resultados numa tabela só
+  ([how-to](../how-to/run-a-sweep.md), em inglês).
+
 O gate G3 passou em 2026-12-28: as 12 execuções dos agentes LLM, gravadas
 uma vez e reproduzidas sem servidor, com cada decisão conferida pelo modelo
 de tempo ([estudo](../../studies/f3-gate/README.md), em inglês). As respostas
@@ -78,6 +84,7 @@ Com a versão 0.4.0, a fase F3 está concluída; o cenário C (F4) vem a seguir
 - Tarefas na borda (offloading): [tutorial 03](../tutorials/03-edge-offloading.md).
 - Agentes LLM a partir de um cache, sem GPU: [tutorial 04](../tutorials/04-scenario-b-from-the-cache.md).
 - Um perfil de hardware novo: [how-to](../how-to/add-a-hardware-profile.md).
+- Uma varredura de parâmetros numa máquina com vários núcleos: [how-to](../how-to/run-a-sweep.md).
 - Como as peças se encaixam: [arquitetura](../explanation/architecture.md) e
   [modelo de tempo](../explanation/time-model.md).
 - Por que é assim: [ADR-0001](../adr/0001-structural-decisions.md).

@@ -68,6 +68,9 @@ writes `runs/f0-noop/<timestamp>-<hash>/` with `manifest.json`,
 The same command with `configs/experiments/f1-sinr-threshold.yaml` runs the
 heuristic xApp, which sends a UE's traffic over LTE while its NR signal is
 weak; `deltasim validate <file>` checks an experiment without running it.
+`deltasim sweep configs/sweeps/cell-radius.yaml` runs an experiment over a
+grid of values and seeds, several runs at a time, and resumes after a crash
+([how-to](docs/how-to/run-a-sweep.md)).
 
 Without Docker, on Ubuntu 22.04 and with or without an ns-O-RAN tree you
 already have, see [docs/how-to/build-from-source.md](docs/how-to/build-from-source.md).

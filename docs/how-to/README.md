@@ -11,5 +11,5 @@
 | Add a scenario | F2 |
 | [Record and replay LLM answers](record-llm-answers.md) (with and without a GPU) | F3 |
 | [Reproduce a figure of scenario B from the published cache](reproduce-scenario-b-from-the-cache.md) | F3 |
-| Run a parameter sweep on a multi-core machine | F4 |
+| [Run a parameter sweep on a multi-core machine](run-a-sweep.md) | F4 |
 | Regenerate the dissertation figures | F5 |

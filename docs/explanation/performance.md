@@ -33,9 +33,9 @@ What follows from the 60 s rows of the desktop:
   at 60 s: start-up is negligible, and the time is ns-3's own work.
 - T stays at 100 ms. Lockstep with Python adds little on top of ns-3 alone:
   for the same 2 s in the debug build, 16.1–20.0 s against 15.8–18.0 s.
-- ns-3 uses one core per episode, so independent runs go in parallel: the
-  study scripts in `studies/` do it, and `deltasim sweep` (F4) will. On the
-  4 vCPU VM, 4 runs at a time took 9.9 wall seconds per simulated second each
+- ns-3 uses one core per episode, so independent runs go in parallel:
+  `deltasim sweep` does it ([below](#sweeps)), as the study scripts in
+  `studies/` did before it. On the 4 vCPU VM, 4 runs at a time took 9.9 wall seconds per simulated second each
   (8.2–8.3 alone): 105 runs of 10 s in 44 min instead of about 2.4 h one
   after another. One run per core is the most that helps.
 - The whole three-seed command took 18 min 31.8 s by `time`, 0.7 s more than
@@ -77,6 +77,29 @@ call: the 3GPP channel 35.0% (26.9% in `CalcBeamformingGain`, mostly the
 Doppler term of each signal), the mmWave CQI report and error model 21%
 (`MmWaveEesmErrorModel::MappingSinrBler` 17.6%, of which 8.5% copies a
 `std::map` of BLER curves on every call), and the LTE CQI report 11.7%.
+
+## Sweeps
+
+`deltasim sweep` ([how-to](../how-to/run-a-sweep.md)) runs one `deltasim run`
+per run, several at a time. Measured on 2027-01-02 in the cloud container
+(4 vCPU Xeon 2.8 GHz, 15 GB, DeltaSim image with patch 0001 via
+`docker compose`), scenario A, 10 s, one run per seed:
+
+| Runs at a time (`--jobs`) | Runs | Sweep | Mean wall time of a run | Runs per hour | Peak memory of the container |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 4 (seeds 1–4) | 2.4 min | 35.7 s | 99 | 0.20 GB |
+| 2 | 8 (seeds 1–8) | 2.5 min | 35.4 s | 195 | 0.37 GB |
+| 4 | 8 (seeds 1–8) | 1.2 min | 35.3 s | 388 | 0.68 GB |
+
+- 4 at a time on 4 vCPU do 3.9 times the work of one: a run takes as long
+  with three others beside it as alone, and starting and checking the runs
+  costs nothing that shows.
+- Every seed gave the same `kpm_sha256` at 1, 2 and 4 at a time, and seeds 1
+  and 2 the [reference ones](#reference-kpm-hashes).
+- The peak memory is that of the container's cgroup (page cache included):
+  about 0.17 GB per run of scenario A. Scenario B with 32 UEs, 5 s, seeds
+  1–4, 4 at a time: 305–324 s a run and 1.15 GB in all, about 0.29 GB per
+  run.
 
 ## Reference KPM hashes
 

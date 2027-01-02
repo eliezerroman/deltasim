@@ -25,8 +25,9 @@ break compatibility; configs and outputs carry their own `schema_version`.
   beamforming gain keeps, per link, the sines and cosines it used to
   compute again for every signal, and reuses them only while the sub-bands,
   delays and angles are exactly the same (in scenario A, sin and cos were
-  54.5% of the instructions, 4.3% with the patch). Scenario A runs about 2.4 times faster and its KPM hashes do not
-  change. `fetch-ns3.sh` and the image apply the patches;
+  54.5% of the instructions, 4.3% with the patch). Scenario A runs 2.1 times
+  faster on a 6-core desktop (G0: 173.5 s for 60 s instead of 370.4 s) and
+  2.4 times in a cloud container, and its KPM hashes do not change. `fetch-ns3.sh` and the image apply the patches;
   `ns3/scripts/apply-patches.sh` applies them to a tree fetched before.
   `deltasim doctor` warns about a patch that is not applied, and
   `manifest.json` records each patch under `ns3_tree.patches`.

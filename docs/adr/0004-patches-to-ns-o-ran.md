@@ -56,7 +56,7 @@ ADR of its own.
 
 ## Consequences
 
-- Patch 0001 (the beamforming gain) makes scenario A about 2.4 times faster,
+- Patch 0001 (the beamforming gain) makes scenario A 2.1 to 2.4 times faster,
   with the same hashes ([performance](../explanation/performance.md)).
 - Bumping ns-O-RAN now also means carrying the patches over: each must still
   apply, or be dropped if upstream has the same change, and the reference
